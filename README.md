@@ -4,6 +4,8 @@ AI-native photobook creation: build books programmatically with AI agents via CL
 
 Documents are plain JSON files in a Git-friendly project folder — no proprietary formats, no lock-in. Agents do the heavy lifting (import, layout, fill), you do the final visual pass.
 
+![Photobook Studio editor — spread canvas with frame controls, pages panel, and toolbar](docs/screenshot.png)
+
 ## Features
 
 - **Agent-native** — a CLI (`photobook`) and an MCP server (`photobook-mcp`, 26 tools) let coding agents create projects, import photos, auto-layout spreads, fill pages, and export PDFs
