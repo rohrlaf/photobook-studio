@@ -90,3 +90,17 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-text-muted);
 }
+
+/* Tactile press feedback on all buttons — a quick scale-down + brighten
+   while pressed, so every click has visible activation feedback. */
+button {
+  transition: transform 60ms ease, filter 60ms ease;
+}
+button:active {
+  transform: scale(0.93);
+  filter: brightness(1.2);
+}
+button:disabled:active {
+  transform: none;
+  filter: none;
+}

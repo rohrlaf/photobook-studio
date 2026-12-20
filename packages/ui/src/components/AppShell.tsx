@@ -1,4 +1,4 @@
-import { BookOpen, Save, FolderOpen, Image, Printer, RefreshCw, AlertCircle, X, Loader2 } from 'lucide-react';
+import { BookOpen, Save, FolderOpen, Image, Printer, RefreshCw, AlertCircle, X, Loader2, Check } from 'lucide-react';
 import { Button } from 'react-aria-components';
 
 // ============================================================================
@@ -25,6 +25,7 @@ interface AppHeaderProps {
   projectTitle?: string;
   onSave?: () => void;
   onReload?: () => void;
+  saveState?: 'idle' | 'saving' | 'saved';
   syncHasChanges?: boolean;
 }
 
@@ -35,6 +36,7 @@ export function AppHeader({
   projectTitle,
   onSave,
   onReload,
+  saveState = 'idle',
   syncHasChanges,
 }: AppHeaderProps) {
   const navItems: NavItem[] = [
@@ -104,10 +106,21 @@ export function AppHeader({
           {onSave && (
             <Button
               onPress={onSave}
-              className="flex items-center gap-2 px-3 h-9 bg-bg-elevated border border-border-light rounded-md text-sm text-text-primary cursor-pointer hover:bg-border-light transition-colors"
+              isDisabled={saveState === 'saving'}
+              className={`flex items-center gap-2 px-3 h-9 rounded-md text-sm cursor-pointer transition-colors ${
+                saveState === 'saved'
+                  ? 'bg-accent/20 border border-accent text-accent'
+                  : 'bg-bg-elevated border border-border-light text-text-primary hover:bg-border-light'
+              }`}
             >
-              <Save size={16} />
-              <span>Save</span>
+              {saveState === 'saving' ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : saveState === 'saved' ? (
+                <Check size={16} />
+              ) : (
+                <Save size={16} />
+              )}
+              <span>{saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}</span>
             </Button>
           )}
         </div>

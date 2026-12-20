@@ -385,13 +385,23 @@ function App() {
 
   // Top-bar Save: in the editor, delegate to the editor's own save handler
   // (registered via onRegisterSave) so unsaved internal edits are included;
-  // in other views, save the app-level document directly.
-  const editorSaveRef = useRef<(() => void) | null>(null);
-  const handleHeaderSave = () => {
-    if (view === 'editor' && editorSaveRef.current) {
-      editorSaveRef.current();
-    } else {
-      saveDocument();
+  // in other views, save the app-level document directly. saveState drives
+  // the button's Saving…/Saved ✓ feedback so a click always confirms.
+  const editorSaveRef = useRef<(() => void | Promise<void>) | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const handleHeaderSave = async () => {
+    if (saveState !== 'idle') return;
+    setSaveState('saving');
+    try {
+      if (view === 'editor' && editorSaveRef.current) {
+        await editorSaveRef.current();
+      } else {
+        await saveDocument();
+      }
+      setSaveState('saved');
+      setTimeout(() => setSaveState('idle'), 2000);
+    } catch {
+      setSaveState('idle');
     }
   };
 
@@ -430,6 +440,7 @@ function App() {
         projectTitle={doc?.meta.title}
         onSave={handleHeaderSave}
         onReload={handleReload}
+        saveState={saveState}
         syncHasChanges={syncStatus?.has_changes}
       />
 

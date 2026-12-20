@@ -738,8 +738,10 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
       onWheel={handleWheel}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Spread-level print guides — outer edges only (layflat binding) */}
-      {showGuides && doc.bleed > 0 && (
+      {/* Spread-level print guides — outer edges only (layflat binding).
+          Hidden while a menu is open: this SVG stacks above the pages
+          container and would draw over open dropdowns. */}
+      {showGuides && doc.bleed > 0 && !openMenu && (
         <svg
           className="absolute top-0 left-0 pointer-events-none z-[2]"
           width={spreadW}
@@ -1001,6 +1003,15 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             // Inline editor — matches the frame's text style
                             <textarea
                               autoFocus
+                              ref={(el) => {
+                                // Default the cursor to the END of the text
+                                // when editing starts (last position is the
+                                // common case; first position is rare).
+                                if (el) setTimeout(() => {
+                                  const len = el.value.length;
+                                  el.setSelectionRange(len, len);
+                                }, 0);
+                              }}
                               value={String(c.text ?? '')}
                               onChange={(e) => actions.updateFrameLive(pageIndex, frame.id, {
                                 content: { ...c, text: e.target.value },
@@ -1103,7 +1114,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         they collide with the photo tooltip. */}
                     {!isEditing && (frame.content.type === 'image' || frame.content.type === 'text') && (
                       <div
-                        className={`absolute top-1 right-1 z-[130] flex gap-1 transition-opacity ${
+                        className={`absolute top-1 right-1 z-[200] flex gap-1 transition-opacity ${
                           isSelected
                             ? 'opacity-100 pointer-events-auto'
                             : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'

@@ -62,10 +62,10 @@ interface PhotobookDocLike {
 interface EditorViewProps {
   doc: PhotobookDocLike;
   projectPath: string;
-  onSave: (doc: PhotobookDocLike) => void;
+  onSave: (doc: PhotobookDocLike) => void | Promise<void>;
   onImportPhotos: () => void;
   /** Lets the parent register the editor's save handler (top-bar Save button) */
-  onRegisterSave?: (fn: (() => void) | null) => void;
+  onRegisterSave?: (fn: (() => void | Promise<void>) | null) => void;
 }
 
 // ============================================================================
@@ -350,7 +350,7 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
   // ── Save ──
   const handleSave = useCallback(() => {
     const appDoc = toAppDoc(state.doc, doc);
-    onSave(appDoc);
+    return onSave(appDoc);
   }, [state.doc, doc, onSave]);
 
   // Register the save handler with the parent so the top-bar Save button
