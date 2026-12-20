@@ -1,3 +1,8 @@
 packages:
   - 'packages/*'
   - 'apps/*'
+
+# Supply-chain protection: refuse dependency versions published less than
+# 3 days ago (4320 minutes), giving the community time to detect compromised
+# or malicious releases before they reach this repo. Requires pnpm >= 10.16.
+minimumReleaseAge: 4320
