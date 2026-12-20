@@ -20,15 +20,15 @@
     "@tauri-apps/plugin-fs": "^2.0.0",
     "@tauri-apps/plugin-shell": "^2.0.0",
     "lucide-react": "^1.94.0",
-    "react": "^18.2.0",
+    "react": "^19.3.1",
     "react-aria-components": "^1.23.0",
-    "react-dom": "^18.2.0",
+    "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
-    "zustand": "^4.5.0"
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.2.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
