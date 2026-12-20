@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
-import { ImageIcon, Crop, Check, X, AlertTriangle, Repeat, RotateCw, Layers, Trash2, AlignLeft, AlignCenter, AlignRight, SlidersHorizontal } from 'lucide-react';
+import { ImageIcon, Crop, Check, X, AlertTriangle, Repeat, RotateCw, RotateCcw, FlipHorizontal, FlipVertical, Layers, Trash2, AlignLeft, AlignCenter, AlignRight, SlidersHorizontal } from 'lucide-react';
 import type { EditorState, EditorActions, EditorFrame, EditorPage, ResizeHandle } from './useEditorState';
 import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
 import { getImageGeometry, getEffectiveAnchor, effectivePrintDpi, getContentRotation, rotatedImgStyle, COVER_OVERHANG_PT } from './imageGeometry';
@@ -216,19 +216,14 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
   // ── Aspect ratio lock toggle (frame hover button, next to crop) ──
   // ── Frame mouse down (select + start move; pan photo only in edit mode) ──
   const handleFrameMouseDown = useCallback((e: React.MouseEvent, frame: EditorFrame, pageIndex: number) => {
+    // While inline text editing is active on this frame, let the textarea
+    // handle mouse events natively (cursor placement, text selection).
+    if (editingTextId === frame.id) return;
     e.stopPropagation();
     e.preventDefault();
     const isEditingThis = editingFrameId === frame.id;
     if (editingFrameId && !isEditingThis) exitEditMode();
     actions.selectFrame(frame.id, pageIndex);
-
-    // Clicking an already-selected text frame enters inline editing (with
-    // cursor) — the format bubble stays visible while editing.
-    if (frame.content.type === 'text' && selectedFrameId === frame.id && selectedPageIndex === pageIndex && editingTextId !== frame.id) {
-      actions.beginTransaction();
-      setEditingTextId(frame.id);
-      return;
-    }
 
     const content = frame.content;
     // Option/Alt+drag on an image frame starts a photo swap drag instead of
@@ -436,7 +431,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
       }
     };
 
-    const handleMouseUp = () => {
+    const handleMouseUp = (e: MouseEvent) => {
       if (swapDrag) {
         if (swapDrag.targetFrameId && swapDrag.targetPageIndex !== null) {
           actions.swapFramePhotos(
@@ -450,6 +445,18 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
       }
       if (isDragging || isResizing || isPanningContent) {
         actions.endTransaction();
+      }
+      // Click (no drag) on a text frame enters inline editing with cursor —
+      // one click is enough; dragging still moves the frame.
+      if (isDragging && dragStart && selectedFrameId && editingTextId !== selectedFrameId) {
+        const moved = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
+        if (moved < 3) {
+          const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[selectedPageIndex]?.frames.find((f) => f.id === selectedFrameId);
+          if (frame?.content.type === 'text') {
+            actions.beginTransaction();
+            setEditingTextId(frame.id);
+          }
+        }
       }
       setIsDragging(false);
       setIsResizing(null);
@@ -468,7 +475,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
         window.removeEventListener('mouseup', handleMouseUp);
       };
     }
-  }, [isDragging, isResizing, isPanning, isPanningContent, swapDrag, selectedFrameId, selectedPageIndex, dragStart, panStart, scale, actions, state.doc, state.currentSpreadIndex, screenToPage]);
+  }, [isDragging, isResizing, isPanning, isPanningContent, swapDrag, selectedFrameId, selectedPageIndex, dragStart, panStart, scale, actions, state.doc, state.currentSpreadIndex, screenToPage, editingTextId]);
 
   // ── Drag and drop from photo panel ──
   // Frame under the drag cursor — highlighted so "drop to replace/fill" is
@@ -778,12 +785,15 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
         {currentSpread.pages.map((page, pageIndex) => {
           const panelW = getPanelWidth(pageIndex);
           const panelLabel = getPanelLabel(page, pageIndex);
+          // While a menu is open on this page, let it escape the page clip
+          const pageMenuOpen = openMenu != null && page.frames.some((f) => f.id === openMenu.frameId);
           return (
           <div key={page.id} className="relative flex-shrink-0 bg-white" style={{ width: panelW, height: pageH + 2 * ohPx }}>
             {/* Page content (clipped) — offset down by the cover overhang */}
             <div
-              className="page-bg bg-white relative overflow-hidden w-full"
+              className="page-bg bg-white relative w-full"
               style={{
+                overflow: pageMenuOpen ? 'visible' : 'hidden',
                 height: pageH,
                 marginTop: ohPx,
                 outline: dragOverPage === pageIndex ? '2px dashed var(--color-accent)' : undefined,
@@ -813,6 +823,10 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                 const isSelected = frame.id === selectedFrameId && pageIndex === selectedPageIndex;
                 const isEditing = frame.id === editingFrameId;
                 const isHighlighted = frame.id === highlightedFrameId;
+                // While this frame's menu is open, let the menu escape the
+                // frame's clip and lift the whole frame above siblings so
+                // the dropdown is never cut off or painted over.
+                const menuOpenHere = openMenu?.frameId === frame.id;
                 const photo = frame.content.type === 'image'
                   ? state.photos.find((p) => p.id === (frame.content as any).photoId)
                   : undefined;
@@ -836,8 +850,8 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       top: frame.y * PT_TO_PX * scale,
                       width: frame.width * PT_TO_PX * scale,
                       height: frame.height * PT_TO_PX * scale,
-                      zIndex: showOverflow ? 100 + frame.zIndex : frame.zIndex,
-                      overflow: showOverflow ? 'visible' : 'hidden',
+                      zIndex: menuOpenHere ? 999 : showOverflow ? 100 + frame.zIndex : frame.zIndex,
+                      overflow: showOverflow || menuOpenHere ? 'visible' : 'hidden',
                       // Frame rotation (e.g. 90° vertical spine text) — rotates
                       // about the frame center like the PDF export does
                       transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
@@ -901,7 +915,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         // but the photo can overflow the frame when selected/editing.
                         // Content rotation rotates the photo inside the frame.
                         const u = PT_TO_PX * scale;
-                        const imgStyle: React.CSSProperties = rotatedImgStyle(geo, u, getContentRotation(frame));
+                        const imgStyle: React.CSSProperties = rotatedImgStyle(geo, u, getContentRotation(frame), !!(frame.content as any).mirrorX, !!(frame.content as any).mirrorY);
                         return (
                           <>
                             {/* Ghost: the full photo — strong while repositioning
@@ -980,14 +994,8 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         <div
                           className="overflow-hidden w-full h-full relative"
                           style={{ cursor: 'text', color: c.color ?? '#1a1a1a' }}
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            // Inline text editing directly on the canvas (the
-                            // old sidebar textarea is gone). Transaction-wrapped
-                            // so the whole edit becomes a single undo step.
-                            actions.beginTransaction();
-                            setEditingTextId(frame.id);
-                          }}
+                          // Inline text editing starts on a single click (see handleMouseUp
+                          // click detection) — no double-click handler needed.
                         >
                           {editingTextId === frame.id ? (
                             // Inline editor — matches the frame's text style
@@ -1117,6 +1125,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                                 onMouseDown={(e) => {
                                   e.stopPropagation();
                                   e.preventDefault();
+                                  actions.selectFrame(frame.id, pageIndex);
                                   setOpenMenu(openMenu?.frameId === frame.id && openMenu.kind === 'settings' ? null : { frameId: frame.id, kind: 'settings' });
                                 }}
                                 aria-label="Image settings — aspect ratio and fit"
@@ -1125,20 +1134,17 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                               </button>
                               {openMenu?.frameId === frame.id && openMenu.kind === 'settings' && (
                                 <div
-                                  className="absolute top-7 right-0 z-[150] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
+                                  className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
                                   onMouseDown={(e) => e.stopPropagation()}
                                 >
                                   <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">Aspect ratio</div>
                                   {([
-                                    { label: 'Free (unlock)', ratio: null as number | null, preset: '' },
+                                    { label: 'Native (photo)', ratio: photo.aspectRatio, preset: 'native' },
                                     { label: '1:1', ratio: 1, preset: '1:1' },
                                     { label: '3:2', ratio: 3 / 2, preset: '3:2' },
-                                    { label: '2:3', ratio: 2 / 3, preset: '2:3' },
                                     { label: '4:3', ratio: 4 / 3, preset: '4:3' },
-                                    { label: '3:4', ratio: 3 / 4, preset: '3:4' },
                                     { label: '16:9', ratio: 16 / 9, preset: '16:9' },
-                                    { label: '9:16', ratio: 9 / 16, preset: '9:16' },
-                                    { label: 'Native (photo)', ratio: photo.aspectRatio, preset: 'native' },
+                                    { label: 'Free (unlock)', ratio: null as number | null, preset: '' },
                                   ]).map((opt) => {
                                     const active = opt.preset === ''
                                       ? !frame.constraints?.aspectRatio
@@ -1175,6 +1181,46 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                                       {((frame.content as any).fit || 'fill') === fitMode ? ' ✓' : ''}
                                     </button>
                                   ))}
+                                  <div className="my-1 border-t border-border" />
+                                  <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">Rotate & mirror</div>
+                                  <div className="flex items-center gap-1 px-3 pb-1.5">
+                                    {([
+                                      { icon: <RotateCcw size={13} />, label: 'Rotate 90° counter-clockwise', action: () => {
+                                          const cur = getContentRotation(frame);
+                                          actions.updateFrame(pageIndex, frame.id, {
+                                            content: { ...frame.content, rotation: (cur + 270) % 360 } as any,
+                                          });
+                                        } },
+                                      { icon: <RotateCw size={13} />, label: 'Rotate 90° clockwise', action: () => {
+                                          const cur = getContentRotation(frame);
+                                          actions.updateFrame(pageIndex, frame.id, {
+                                            content: { ...frame.content, rotation: (cur + 90) % 360 } as any,
+                                          });
+                                        } },
+                                      { icon: <FlipHorizontal size={13} />, label: 'Mirror horizontally', active: !!(frame.content as any).mirrorX, action: () => {
+                                          actions.updateFrame(pageIndex, frame.id, {
+                                            content: { ...frame.content, mirrorX: !(frame.content as any).mirrorX } as any,
+                                          });
+                                        } },
+                                      { icon: <FlipVertical size={13} />, label: 'Mirror vertically', active: !!(frame.content as any).mirrorY, action: () => {
+                                          actions.updateFrame(pageIndex, frame.id, {
+                                            content: { ...frame.content, mirrorY: !(frame.content as any).mirrorY } as any,
+                                          });
+                                        } },
+                                    ]).map((cmd) => (
+                                      <button
+                                        key={cmd.label}
+                                        title={cmd.label}
+                                        aria-label={cmd.label}
+                                        className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
+                                          cmd.active ? 'bg-accent text-white' : 'bg-bg-tertiary text-text-primary hover:bg-border-light'
+                                        }`}
+                                        onClick={() => { cmd.action(); setOpenMenu(null); }}
+                                      >
+                                        {cmd.icon}
+                                      </button>
+                                    ))}
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1191,8 +1237,9 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             </button>
                           </>
                         )}
-                        {/* Rotate menu — image: rotates the photo content (frame
-                            stays axis-aligned); text: rotates the frame */}
+                        {/* Rotate menu — text frames only (rotates the frame).
+                            Image rotation lives in the settings menu. */}
+                        {frame.content.type === 'text' && (
                         <div className="relative">
                           <button
                             className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
@@ -1203,7 +1250,8 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             onMouseDown={(e) => {
                               e.stopPropagation();
                               e.preventDefault();
-                              setOpenMenu(openMenu?.frameId === frame.id && openMenu.kind === 'rotate' ? null : { frameId: frame.id, kind: 'rotate' });
+                              actions.selectFrame(frame.id, pageIndex);
+                            setOpenMenu(openMenu?.frameId === frame.id && openMenu.kind === 'rotate' ? null : { frameId: frame.id, kind: 'rotate' });
                             }}
                             aria-label="Rotate"
                           >
@@ -1211,7 +1259,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                           </button>
                           {openMenu?.frameId === frame.id && openMenu.kind === 'rotate' && (
                             <div
-                              className="absolute top-7 right-0 z-[150] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
+                              className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
                               onMouseDown={(e) => e.stopPropagation()}
                             >
                               {[
@@ -1246,6 +1294,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             </div>
                           )}
                         </div>
+                        )}
                         {/* Layers menu — arrange order only */}
                         <div className="relative">
                           <button
@@ -1255,7 +1304,8 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             onMouseDown={(e) => {
                               e.stopPropagation();
                               e.preventDefault();
-                              setOpenMenu(openMenu?.frameId === frame.id && openMenu.kind === 'layers' ? null : { frameId: frame.id, kind: 'layers' });
+                              actions.selectFrame(frame.id, pageIndex);
+                            setOpenMenu(openMenu?.frameId === frame.id && openMenu.kind === 'layers' ? null : { frameId: frame.id, kind: 'layers' });
                             }}
                             aria-label="Layer order"
                           >
@@ -1263,7 +1313,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                           </button>
                           {openMenu?.frameId === frame.id && openMenu.kind === 'layers' && (
                             <div
-                              className="absolute top-7 right-0 z-[150] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
+                              className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
                               onMouseDown={(e) => e.stopPropagation()}
                             >
                               {[
@@ -1441,7 +1491,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                 if (geoExt) strips.push(
                   <div key={`${frame.id}-oh-top`} className="absolute overflow-hidden pointer-events-none"
                     style={{ left: frame.x * u, top: 0, width: frame.width * u, height: ohPx }}>
-                    <img src={src} className="absolute select-none" style={rotatedImgStyle(geoExt, u, rot)} draggable={false} />
+                    <img src={src} className="absolute select-none" style={rotatedImgStyle(geoExt, u, rot, !!(frame.content as any).mirrorX, !!(frame.content as any).mirrorY)} draggable={false} />
                   </div>
                 );
               }
@@ -1449,7 +1499,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                 const ext = { ...frame, height: frame.height + COVER_OVERHANG_PT };
                 const geoExt = getImageGeometry(ext, photo);
                 if (geoExt) {
-                  const s = rotatedImgStyle(geoExt, u, rot);
+                  const s = rotatedImgStyle(geoExt, u, rot, !!(frame.content as any).mirrorX, !!(frame.content as any).mirrorY);
                   strips.push(
                     <div key={`${frame.id}-oh-bottom`} className="absolute overflow-hidden pointer-events-none"
                       style={{ left: frame.x * u, top: ohPx + pageH, width: frame.width * u, height: ohPx }}>
@@ -1616,7 +1666,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
       </div>
 
       {/* Canvas photo tooltip */}
-      {canvasTooltip && <PhotoTooltip data={canvasTooltip} />}
+      {canvasTooltip && !openMenu && <PhotoTooltip data={canvasTooltip} />}
 
       {/* Swap mode feedback — banner + drag ghost following the cursor */}
       {swapDrag && (() => {

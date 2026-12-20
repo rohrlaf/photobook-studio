@@ -19,20 +19,28 @@ export function getContentRotation(frame: EditorFrame): number {
  * CSS style for the <img> element so that AFTER rotating it by `rot` degrees
  * about its center, its bounding box equals the geometry rect (scaled by u).
  * For 90/270 the unrotated element dims are swapped accordingly.
+ * Mirroring flips the displayed content about the img center in DISPLAY
+ * space (applied after rotation, matching the PDF export's post-rotate
+ * flop/flip).
  */
-export function rotatedImgStyle(geo: ImageGeometry, u: number, rot: number): CSSProperties {
+export function rotatedImgStyle(geo: ImageGeometry, u: number, rot: number, mirrorX = false, mirrorY = false): CSSProperties {
   const cx = (geo.left + geo.width / 2) * u;
   const cy = (geo.top + geo.height / 2) * u;
   const swap = rot === 90 || rot === 270;
   const w = (swap ? geo.height : geo.width) * u;
   const h = (swap ? geo.width : geo.height) * u;
+  const transform = mirrorX || mirrorY
+    ? `scale(${mirrorX ? -1 : 1}, ${mirrorY ? -1 : 1})${rot ? ` rotate(${rot}deg)` : ''}`
+    : rot
+      ? `rotate(${rot}deg)`
+      : undefined;
   return {
     left: cx - w / 2,
     top: cy - h / 2,
     width: w,
     height: h,
     maxWidth: 'none',
-    transform: rot ? `rotate(${rot}deg)` : undefined,
+    transform,
     transformOrigin: 'center center',
   };
 }

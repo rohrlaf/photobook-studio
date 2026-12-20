@@ -450,7 +450,12 @@ export function useEditorState(initialDoc: EditorDoc, initialPhotos: EditorPhoto
         return;
       }
 
-      frame.constraints = { aspectRatio: ratio, aspectRatioPreset: preset };
+      // Orientation-aware: fixed presets are listed in landscape form (3:2);
+      // applying one to a portrait frame yields the portrait equivalent
+      // (2:3), so each ratio only needs to be listed once. "Native" keeps
+      // the photo's own orientation untouched.
+      const effective = ratio > 1 && frame.height > frame.width && preset !== 'native' ? 1 / ratio : ratio;
+      frame.constraints = { aspectRatio: effective, aspectRatioPreset: preset };
 
       // Resize the frame to the ratio while keeping its smallest dimension
       // fixed — the frame never shrinks below its current smallest side,
@@ -459,11 +464,11 @@ export function useEditorState(initialDoc: EditorDoc, initialPhotos: EditorPhoto
       // is fully predictable (no jumps, no shrinking).
       const currentRatio = frame.width / frame.height;
       let reshaped = false;
-      if (Math.abs(currentRatio - ratio) > 0.01) {
+      if (Math.abs(currentRatio - effective) > 0.01) {
         reshaped = true;
         const m = Math.min(frame.width, frame.height);
-        const newW = ratio >= 1 ? m * ratio : m;
-        const newH = ratio >= 1 ? m : m / ratio;
+        const newW = effective >= 1 ? m * effective : m;
+        const newH = effective >= 1 ? m : m / effective;
         frame.x = frame.x + (frame.width - newW) / 2;
         frame.y = frame.y + (frame.height - newH) / 2;
         frame.width = newW;

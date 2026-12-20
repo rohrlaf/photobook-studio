@@ -290,6 +290,10 @@ async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: numbe
     } else {
       p = p.rotate(); // auto-orient like browsers (EXIF)
     }
+    // Mirror in display space (after rotation) — matches the editor's
+    // post-rotate CSS scale transform on the img element.
+    if (c.mirrorX) p = p.flop();
+    if (c.mirrorY) p = p.flip();
     return p;
   };
 
@@ -322,10 +326,14 @@ async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: numbe
 
   // Map visible region to source pixels (display orientation)
   const iw = photo.width, ih = photo.height;
-  const sx = (visL - geo.left) / geo.width * iw;
-  const sy = (visT - geo.top) / geo.height * ih;
+  let sx = (visL - geo.left) / geo.width * iw;
+  let sy = (visT - geo.top) / geo.height * ih;
   const sw = (visR - visL) / geo.width * iw;
   const sh = (visB - visT) / geo.height * ih;
+  // Display-space mirror (base was flopped/flipped after rotation): the
+  // visible region's source window mirrors within the base image.
+  if (c.mirrorX) sx = iw - sx - sw;
+  if (c.mirrorY) sy = ih - sy - sh;
 
   const visWpt = visR - visL;
   const visHpt = visB - visT;

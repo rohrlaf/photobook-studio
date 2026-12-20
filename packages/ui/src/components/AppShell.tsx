@@ -51,12 +51,13 @@ export function AppHeader({
 
   return (
     <header className="flex items-center h-14 px-5 bg-bg-secondary border-b border-border gap-5 flex-shrink-0">
-      {/* Logo — two-line wordmark: Photobook bold, studio regular underneath */}
+      {/* Logo — book icon with two-line wordmark, text block aligned to the
+          icon height: Photobook bold, Studio regular tight underneath */}
       <div className="flex items-center gap-2.5">
-        <BookOpen size={24} className="text-accent" />
-        <div className="leading-tight">
-          <div className="text-lg font-bold text-text-primary">Photobook</div>
-          <div className="text-xs font-normal text-text-muted -mt-0.5">studio</div>
+        <BookOpen size={30} className="text-accent" strokeWidth={1.75} />
+        <div className="flex flex-col justify-center">
+          <div className="text-lg font-bold leading-none text-text-primary">Photobook</div>
+          <div className="text-[11px] font-normal leading-none text-text-muted mt-[3px]">Studio</div>
         </div>
       </div>
 
