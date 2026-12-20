@@ -1,0 +1,496 @@
+/**
+ * Print-ready PDF export (Saal Digital style).
+ *
+ * Produces TWO files, as required by Saal Digital's PDF upload:
+ *   - <title>-inner.pdf — single content pages in reading order (not spreads)
+ *   - <title>-cover.pdf — one wrap-around page: back | spine | front (LTR)
+ *
+ * Page media = trim size + bleed on all sides (default 3mm from the document).
+ * Image frames that touch an outer cut edge are extended INTO the bleed
+ * (re-cropped to cover) so trimming never leaves a white sliver; gutter and
+ * spine edges are folds and never extend.
+ * Images are cropped with sharp using the exact same geometry math as the
+ * editor (imageGeometry.ts), auto-oriented like browsers do, and embedded as
+ * JPEG (DCT passthrough — no recompression beyond the crop/resize).
+ * Text frames are rasterized to PNG via SVG so no font embedding is needed.
+ */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import sharp from 'sharp';
+import { PDFDocument, rgb } from 'pdf-lib';
+import type { PhotobookDocument } from '@photobook/types';
+import { COVER_OVERHANG_PT } from '../document/cover.js';
+
+export interface PdfExportOptions {
+  includeBleed?: boolean;   // default true
+  cropMarks?: boolean;      // default false (Saal templates are page-exact)
+  dpi?: number;             // default 300
+  quality?: number;         // JPEG quality 1-100, default 90
+  outputDir?: string;       // default <project>/exports
+  /** Export inner pages as double-page spreads instead of single pages */
+  spreads?: boolean;        // default false
+}
+
+export interface PdfExportResult {
+  innerPath: string;
+  coverPath: string;
+  pages: number;
+  warnings: string[];
+}
+
+const PT_PER_INCH = 72;
+
+// ── Geometry (mirrors packages/ui/src/editor/imageGeometry.ts exactly) ──
+
+interface Geo { left: number; top: number; width: number; height: number }
+
+function effectiveAnchor(c: any, photo: { width: number; height: number }, fw: number, fh: number) {
+  let x = c.anchorX ?? 0.5;
+  let y = c.anchorY ?? 0.5;
+  if (c.anchorX === undefined && c.anchorY === undefined) {
+    const tx = c.offsetX ?? 0;
+    const ty = c.offsetY ?? 0;
+    const k = c.contentScale ?? 1;
+    if (!tx && !ty && k === 1) {
+      const photoPortrait = photo.height > photo.width;
+      const framePortrait = fh > fw;
+      if (photoPortrait && !framePortrait) y = 0.3;
+    }
+  }
+  return { x, y };
+}
+
+function imageGeometry(frame: any, photo: { width: number; height: number }): Geo | null {
+  const c = frame.content;
+  const fw = frame.width, fh = frame.height;
+  // Content rotation (photo rotates inside the frame): 90/270 swap the
+  // effective photo dimensions for the fill/crop math.
+  const rot = (((c.rotation as number | undefined) ?? 0) % 360 + 360) % 360;
+  const swap = rot === 90 || rot === 270;
+  const iw = swap ? photo.height : photo.width;
+  const ih = swap ? photo.width : photo.height;
+  if (!iw || !ih || fw <= 0 || fh <= 0) return null;
+  const fit = c.fit ?? 'fill';
+  if (fit === 'stretch') return null;
+  const s0 = fit === 'fill' ? Math.max(fw / iw, fh / ih) : Math.min(fw / iw, fh / ih);
+  const cw = iw * s0, ch = ih * s0;
+  const k = c.contentScale ?? 1;
+  const tx = c.offsetX ?? 0, ty = c.offsetY ?? 0;
+  const anchor = effectiveAnchor(c, photo, fw, fh);
+  const x0 = (fw - cw) * anchor.x;
+  const y0 = (fh - ch) * anchor.y;
+  return {
+    left: fw / 2 + (x0 - fw / 2) * k + tx,
+    top: fh / 2 + (y0 - fh / 2) * k + ty,
+    width: cw * k,
+    height: ch * k,
+  };
+}
+
+// ── Helpers ──
+
+function resolvePhotoPath(projectPath: string, photoPath: string): string {
+  return path.isAbsolute(photoPath) ? photoPath : path.resolve(projectPath, photoPath);
+}
+
+/**
+ * sharp cannot decode HEIC/HEIF (no libheif plugin for newer compressions),
+ * while browsers/Safari can — so the app renders them fine. On macOS, fall
+ * back to sips (ImageIO) to convert to a temporary JPEG first.
+ */
+async function ensureDecodable(absPath: string): Promise<string> {
+  if (!/\.(heic|heif)$/i.test(absPath)) return absPath;
+  if (process.platform !== 'darwin') return absPath;
+  const { execFile } = await import('child_process');
+  const { promisify } = await import('util');
+  const run = promisify(execFile);
+  const tmp = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'photobook-pdf-')),
+    path.basename(absPath).replace(/\.(heic|heif)$/i, '.jpg'),
+  );
+  await run('sips', ['-s', 'format', 'jpeg', absPath, '--out', tmp]);
+  return tmp;
+}
+
+/**
+ * sharp's bundled librsvg resolves SVG text through fontconfig, which on
+ * macOS sees NONE of the system fonts (/System/Library/Fonts) — text would
+ * rasterize in a last-resort fallback instead of Georgia/Helvetica, breaking
+ * WYSIWYG with the editor. Point fontconfig at the macOS font directories
+ * before the first text render. fontconfig initializes lazily on first use,
+ * so this must run before any sharp SVG rasterization in the process.
+ */
+function ensureMacOSFonts(): void {
+  if (process.platform !== 'darwin') return;
+  if (process.env.PHOTOBOOK_FONTCONFIG_READY) return;
+  try {
+    const dir = path.join(os.tmpdir(), 'photobook-fc');
+    const cacheDir = path.join(dir, 'cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const confPath = path.join(dir, 'fonts.conf');
+    fs.writeFileSync(confPath, `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>/System/Library/Fonts</dir>
+  <dir>/System/Library/Fonts/Supplemental</dir>
+  <dir>/Library/Fonts</dir>
+  <dir>${os.homedir()}/Library/Fonts</dir>
+  <cachedir>${cacheDir}</cachedir>
+</fontconfig>`);
+    process.env.FONTCONFIG_FILE = confPath;
+    process.env.PHOTOBOOK_FONTCONFIG_READY = '1';
+  } catch {
+    // Non-fatal: text falls back to whatever fontconfig can see
+  }
+}
+
+function collectPhotos(doc: PhotobookDocument): Map<string, any> {
+  const map = new Map<string, any>();
+  for (const c of (doc as any).collections ?? []) {
+    for (const p of c.photos ?? []) map.set(p.id, p);
+  }
+  return map;
+}
+
+function escapeXml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+/** Rasterize a text frame to a PNG buffer at the target dpi (via SVG).
+ *  Supports 0/90/180/270 degree rotation about the frame center. */
+async function renderTextFrame(frame: any, dpi: number, rotation = 0): Promise<Buffer> {
+  const c = frame.content;
+  const scale = dpi / PT_PER_INCH;
+  const wPx = Math.max(1, frame.width * scale);
+  const hPx = Math.max(1, frame.height * scale);
+  const rot = ((rotation % 360) + 360) % 360;
+  const swap = rot === 90 || rot === 270;
+  const W = swap ? hPx : wPx;
+  const H = swap ? wPx : hPx;
+  const fontSize = (c.fontSize ?? 14) * scale;
+  const pad = 3 * scale;
+  // Pass the editor's font stack through so the PDF matches the screen.
+  // fontconfig resolves macOS system fonts (see ensureMacOSFonts); strip
+  // characters that could break the SVG attribute.
+  const family = String(c.fontFamily ?? '').replace(/["'<>&]/g, '').trim() || 'Helvetica, Arial, sans-serif';
+  const weight = c.fontWeight === 'bold' ? 'bold' : 'normal';
+  const style = c.fontStyle === 'italic' ? 'italic' : 'normal';
+  const color = c.color ?? '#1a1a1a';
+  const align = c.textAlign ?? 'left';
+  const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+  const x = align === 'center' ? wPx / 2 : align === 'right' ? wPx - pad : pad;
+  const lines = String(c.text ?? '').split('\n');
+  const lineHeight = fontSize * 1.3;
+  const textEls = lines.map((line, i) =>
+    `<text x="${x}" y="${pad + fontSize * 0.9 + i * lineHeight}" font-family="${family}" font-size="${fontSize}" font-weight="${weight}" font-style="${style}" fill="${color}" text-anchor="${anchor}">${escapeXml(line)}</text>`,
+  ).join('');
+  // Rotate the w×h text layout about the canvas center into the W×H canvas
+  const content = rot === 0
+    ? textEls
+    : `<g transform="translate(${W / 2} ${H / 2}) rotate(${rot}) translate(${-wPx / 2} ${-hPx / 2})">${textEls}</g>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${content}</svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+// ── Page rendering ──
+
+interface RenderCtx {
+  pdf: PDFDocument;
+  doc: PhotobookDocument;
+  photos: Map<string, any>;
+  projectPath: string;
+  bleed: number;
+  dpi: number;
+  quality: number;
+  warnings: string[];
+}
+
+interface BleedSides { left: boolean; right: boolean; top: boolean; bottom: boolean }
+
+async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: number, offsetY: number, mediaH: number, pageLabel: string, panelW: number, panelH: number, sides: BleedSides, extraEdgeExtension?: { top?: number; bottom?: number }) {
+  const { pdf, photos, projectPath, bleed, dpi, quality, warnings } = ctx;
+  let fx = bleed + offsetX + frame.x;
+  let fyTop = bleed + offsetY + frame.y; // from top
+  let fw = frame.width, fh = frame.height;
+
+  if (frame.content?.type === 'text') {
+    try {
+      const rot = ((frame.rotation ?? 0) % 360 + 360) % 360;
+      const png = await renderTextFrame(frame, dpi, rot);
+      const img = await pdf.embedPng(png);
+      // Rotation is about the frame center; 90/270 swap the visual dims
+      const swap = rot === 90 || rot === 270;
+      const visW = swap ? fh : fw;
+      const visH = swap ? fw : fh;
+      const cx = fx + fw / 2;
+      const cyTop = fyTop + fh / 2;
+      page.drawImage(img, {
+        x: cx - visW / 2,
+        y: mediaH - cyTop - visH / 2,
+        width: visW,
+        height: visH,
+      });
+    } catch (e) {
+      warnings.push(`Text frame on ${pageLabel} failed to render: ${(e as Error).message}`);
+    }
+    return;
+  }
+
+  if (frame.content?.type !== 'image') return;
+
+  // Bleed extension: an image frame that touches an OUTER cut edge is
+  // extended into the bleed area (the image is re-cropped to cover the
+  // extended rect) so trimming never leaves a white sliver. Gutter and
+  // spine edges never extend — those are folds, not cuts.
+  if (bleed > 0 || extraEdgeExtension) {
+    const eps = 1; // pt tolerance for "touching" the panel edge
+    const touchT = frame.y <= eps;
+    const touchB = frame.y + frame.height >= panelH - eps;
+    // Cover panels: edge-touching photos also extend through the board
+    // overhang (extraEdgeExtension) so the wrapped edges never print white.
+    const extL = sides.left && frame.x <= eps ? bleed : 0;
+    const extR = sides.right && frame.x + frame.width >= panelW - eps ? bleed : 0;
+    const extT = (sides.top && touchT ? bleed : 0) + (sides.top && touchT ? (extraEdgeExtension?.top ?? 0) : 0);
+    const extB = (sides.bottom && touchB ? bleed : 0) + (sides.bottom && touchB ? (extraEdgeExtension?.bottom ?? 0) : 0);
+    if (extL || extR || extT || extB) {
+      fx -= extL;
+      fyTop -= extT;
+      fw += extL + extR;
+      fh += extT + extB;
+      frame = { ...frame, x: frame.x - extL, y: frame.y - extT, width: fw, height: fh };
+    }
+  }
+
+  const photo = photos.get(frame.content.photoId);
+  if (!photo) {
+    warnings.push(`Image frame on ${pageLabel} references unknown photo ${frame.content.photoId}`);
+    return;
+  }
+  const absPath = resolvePhotoPath(projectPath, photo.path);
+  if (!fs.existsSync(absPath)) {
+    warnings.push(`Missing file for "${photo.filename}" on ${pageLabel}: ${absPath}`);
+    return;
+  }
+
+  const c = frame.content;
+  const fit = c.fit ?? 'fill';
+  // Content rotation (photo rotates inside the frame). sharp honors only the
+  // FIRST rotate call, so EXIF auto-orientation and content rotation are
+  // combined into a single explicit angle.
+  const contentRot = (((c.rotation as number | undefined) ?? 0) % 360 + 360) % 360;
+  const makeBase = async () => {
+    const decodable = await ensureDecodable(absPath);
+    let p = sharp(decodable);
+    if (contentRot) {
+      const meta = await sharp(decodable).metadata();
+      const exifAngle = meta.orientation === 6 ? 90 : meta.orientation === 3 ? 180 : meta.orientation === 8 ? 270 : 0;
+      p = p.rotate((exifAngle + contentRot) % 360);
+    } else {
+      p = p.rotate(); // auto-orient like browsers (EXIF)
+    }
+    return p;
+  };
+
+  if (fit === 'stretch' || !imageGeometry(frame, photo)) {
+    // Stretch: draw the whole (auto-oriented) image into the frame rect
+    try {
+      const buf = await (await makeBase()).resize({
+        width: Math.max(1, Math.round(fw / PT_PER_INCH * dpi)),
+        height: Math.max(1, Math.round(fh / PT_PER_INCH * dpi)),
+        fit: 'fill',
+      }).jpeg({ quality }).toBuffer();
+      const img = await pdf.embedJpg(buf);
+      page.drawImage(img, { x: fx, y: mediaH - fyTop - fh, width: fw, height: fh });
+    } catch (e) {
+      warnings.push(`Image "${photo.filename}" on ${pageLabel} failed: ${(e as Error).message}`);
+    }
+    return;
+  }
+
+  const geo = imageGeometry(frame, photo)!;
+  // Visible region = intersection of frame rect and geometry rect (frame-local pt)
+  const visL = Math.max(0, geo.left);
+  const visT = Math.max(0, geo.top);
+  const visR = Math.min(fw, geo.left + geo.width);
+  const visB = Math.min(fh, geo.top + geo.height);
+  if (visR <= visL || visB <= visT) {
+    warnings.push(`Photo "${photo.filename}" on ${pageLabel} is positioned entirely outside its frame`);
+    return;
+  }
+
+  // Map visible region to source pixels (display orientation)
+  const iw = photo.width, ih = photo.height;
+  const sx = (visL - geo.left) / geo.width * iw;
+  const sy = (visT - geo.top) / geo.height * ih;
+  const sw = (visR - visL) / geo.width * iw;
+  const sh = (visB - visT) / geo.height * ih;
+
+  const visWpt = visR - visL;
+  const visHpt = visB - visT;
+  const effectiveDpi = sw / (visWpt / PT_PER_INCH);
+  if (effectiveDpi < dpi) {
+    warnings.push(
+      `Low resolution: "${photo.filename}" on ${pageLabel} prints at ~${Math.round(effectiveDpi)} dpi (target ${dpi})`,
+    );
+  }
+
+  const targetW = Math.max(1, Math.min(Math.round(sw), Math.round(visWpt / PT_PER_INCH * dpi)));
+  const targetH = Math.max(1, Math.min(Math.round(sh), Math.round(visHpt / PT_PER_INCH * dpi)));
+
+  try {
+    const buf = await (await makeBase())
+      .extract({
+        left: Math.max(0, Math.round(sx)),
+        top: Math.max(0, Math.round(sy)),
+        width: Math.max(1, Math.min(Math.round(sw), iw - Math.max(0, Math.round(sx)))),
+        height: Math.max(1, Math.min(Math.round(sh), ih - Math.max(0, Math.round(sy)))),
+      })
+      .resize({ width: targetW, height: targetH, fit: 'fill' })
+      .jpeg({ quality })
+      .toBuffer();
+    const img = await pdf.embedJpg(buf);
+    page.drawImage(img, {
+      x: fx + visL,
+      y: mediaH - fyTop - visT - visHpt,
+      width: visWpt,
+      height: visHpt,
+    });
+  } catch (e) {
+    warnings.push(`Image "${photo.filename}" on ${pageLabel} failed: ${(e as Error).message}`);
+  }
+}
+
+async function renderPage(ctx: RenderCtx, pdfPage: any, docPage: any, offsetX: number, offsetY: number, mediaH: number, label: string, panelW: number, panelH: number, sides: BleedSides, extraEdgeExtension?: { top?: number; bottom?: number }) {
+  const frames = [...(docPage.frames ?? [])].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  for (const frame of frames) {
+    // Text rotation is supported (renderTextFrame); image rotation is not yet
+    if (frame.rotation && frame.content?.type !== 'text') {
+      ctx.warnings.push(`Rotated image frame on ${label} exported without rotation (unsupported in v1)`);
+    }
+    await renderFrame(ctx, pdfPage, frame, offsetX, offsetY, mediaH, label, panelW, panelH, sides, extraEdgeExtension);
+  }
+}
+
+// ── Main export ──
+
+export async function exportPdf(
+  projectPath: string,
+  doc: PhotobookDocument,
+  options: PdfExportOptions = {},
+): Promise<PdfExportResult> {
+  ensureMacOSFonts();
+  const includeBleed = options.includeBleed ?? true;
+  const dpi = options.dpi ?? 300;
+  const quality = options.quality ?? 90;
+  const d = doc as any;
+  const trimW = d.page.width;
+  const trimH = d.page.height;
+  const bleed = includeBleed ? (d.page.bleed ?? 0) : 0;
+  const warnings: string[] = [];
+  const photos = collectPhotos(doc);
+  const outDir = options.outputDir ?? path.join(projectPath, 'exports');
+  fs.mkdirSync(outDir, { recursive: true });
+  const title = (d.meta?.title ?? 'photobook').replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '') || 'photobook';
+
+  const ctx: RenderCtx = { pdf: null as any, doc, photos, projectPath, bleed, dpi, quality, warnings };
+
+  // ── Inner pages ──
+  const innerPdf = await PDFDocument.create();
+  ctx.pdf = innerPdf;
+  const mediaW = trimW + 2 * bleed;
+  const mediaH = trimH + 2 * bleed;
+  const spreadMode = options.spreads ?? false;
+  const contentSpreads = (d.spreads ?? []).filter((s: any) => s.type !== 'cover');
+
+  // Which panel edges are outer CUT edges (bleed extends there) vs folds
+  // (gutter/spine — never extended). The first page of a spread is the
+  // left page; a solo page is cut on both sides.
+  const pageSides = new Map<number, BleedSides>();
+  for (const s of contentSpreads) {
+    const sp = [...(s.pages ?? [])].sort((a: any, b: any) => a.number - b.number);
+    sp.forEach((p: any, idx: number) => {
+      const solo = sp.length === 1;
+      pageSides.set(p.number, {
+        left: solo || idx === 0,
+        right: solo || idx === sp.length - 1,
+        top: true,
+        bottom: true,
+      });
+    });
+  }
+  const sidesFor = (pageNumber: number): BleedSides =>
+    pageSides.get(pageNumber) ?? { left: true, right: true, top: true, bottom: true };
+
+  if (spreadMode) {
+    // Double-page spreads: one PDF page per spread, continuous layflat
+    // (bleed only on the outer edges, no gutter bleed between pages)
+    const spreadMediaW = 2 * trimW + 2 * bleed;
+    for (const s of contentSpreads) {
+      const pdfPage = innerPdf.addPage([spreadMediaW, mediaH]);
+      pdfPage.drawRectangle({ x: 0, y: 0, width: spreadMediaW, height: mediaH, color: rgb(1, 1, 1) });
+      const pages = [...(s.pages ?? [])].sort((a: any, b: any) => a.number - b.number);
+      for (let i = 0; i < pages.length; i++) {
+        // renderFrame adds the bleed itself; offsetX is the panel offset
+        await renderPage(ctx, pdfPage, pages[i], i * trimW, 0, mediaH,
+          `spread pages ${pages.map((p: any) => p.number).join('–')}`,
+          trimW, trimH, sidesFor(pages[i].number));
+      }
+    }
+  } else {
+    // Single pages in reading order
+    const contentPages = contentSpreads
+      .flatMap((s: any) => s.pages ?? [])
+      .filter((p: any) => p.number > 0)
+      .sort((a: any, b: any) => a.number - b.number);
+
+    for (const p of contentPages) {
+      const pdfPage = innerPdf.addPage([mediaW, mediaH]);
+      pdfPage.drawRectangle({ x: 0, y: 0, width: mediaW, height: mediaH, color: rgb(1, 1, 1) });
+      await renderPage(ctx, pdfPage, p, 0, 0, mediaH, `page ${p.number}`, trimW, trimH, sidesFor(p.number));
+    }
+  }
+  const innerPageCount = spreadMode
+    ? contentSpreads.length
+    : contentSpreads.reduce((n: number, s: any) => n + (s.pages ?? []).filter((p: any) => p.number > 0).length, 0);
+
+  // ── Cover: one wrap-around page, back | spine | front (LTR) ──
+  // Saal model: cover panels extend COVER_OVERHANG_PT above/below the
+  // interior pages (board overhang); edge-touching photos extend through
+  // it so the wrapped board edges never print white.
+  const coverPdf = await PDFDocument.create();
+  ctx.pdf = coverPdf;
+  const coverSpread = (d.spreads ?? []).find((s: any) => s.type === 'cover');
+  const spineW = d.spineWidth ?? 0;
+  const coverOverhang = COVER_OVERHANG_PT;
+  const coverW = 2 * trimW + spineW + 2 * bleed;
+  const coverH = trimH + 2 * bleed + 2 * coverOverhang;
+  if (coverSpread) {
+    const pdfPage = coverPdf.addPage([coverW, coverH]);
+    pdfPage.drawRectangle({ x: 0, y: 0, width: coverW, height: coverH, color: rgb(1, 1, 1) });
+    // Panel x offsets by page number: 0=back (left), -1=spine, -2=front (right)
+    const panelOffset = (pageNumber: number) =>
+      pageNumber === 0 ? 0 : pageNumber === -1 ? trimW : trimW + spineW;
+    for (const p of coverSpread.pages ?? []) {
+      const n = p.number;
+      // Back cover (0) is cut on the left, front cover (-2) on the right;
+      // the spine (-1) is all folds — no side bleed. Top/bottom always cut.
+      const sides: BleedSides = { left: n === 0, right: n === -2, top: true, bottom: true };
+      const pw = n === -1 ? spineW : trimW;
+      await renderPage(ctx, pdfPage, p, panelOffset(n), coverOverhang, coverH, `cover panel ${n}`, pw, trimH, sides, { top: coverOverhang, bottom: coverOverhang });
+    }
+    // Spine text comes from the document's rotated spine text frame
+    // (createSpineTextFrame) via the normal text rendering path.
+  } else {
+    warnings.push('No cover spread found — cover PDF left empty');
+    coverPdf.addPage([coverW, coverH]);
+  }
+
+  const innerPath = path.join(outDir, spreadMode ? `${title}-inner-spreads.pdf` : `${title}-inner.pdf`);
+  const coverPath = path.join(outDir, `${title}-cover.pdf`);
+  fs.writeFileSync(innerPath, await innerPdf.save());
+  fs.writeFileSync(coverPath, await coverPdf.save());
+
+  return { innerPath, coverPath, pages: innerPageCount, warnings };
+}

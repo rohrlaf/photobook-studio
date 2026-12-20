@@ -1,0 +1,32 @@
+node_modules/
+dist/
+.turbo/
+*.log
+.DS_Store
+.env*
+!.env.example
+coverage/
+*.tsbuildinfo
+
+# Rust
+target/
+**/target/
+
+# Tauri
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/
+
+# Test & tooling artifacts
+playwright-report/
+test-results/
+.pdfcheck/
+
+# Exported PDFs and print output
+exports/
+*.pdf
+
+# Local machine config (personal paths)
+packages/mcp/claude-desktop-config.json
+
+# Internal planning notes (not for publication)
+PLAN.md

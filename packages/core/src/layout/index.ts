@@ -1,0 +1,720 @@
+import type {
+  PhotobookDocument,
+  Frame,
+  LayoutTemplate,
+  TemplateFrame,
+  Photo,
+  FrameConstraints,
+} from '@photobook/types';
+import { effectivePrintDpi } from './printDpi.js';
+import { createPage, createSpread, addFrameToPage, trackPlacement } from '../document/index.js';
+
+// ============================================================================
+// Layout Templates
+// ============================================================================
+
+export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
+  // Grid layouts
+  {
+    id: 'grid-1',
+    name: 'Full Page',
+    description: 'Single photo filling the entire page',
+    category: 'grid',
+    photoCount: 1,
+    frames: [
+      { type: 'image', x: 0, y: 0, width: 1, height: 1 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-2-horizontal',
+    name: 'Two Horizontal',
+    description: 'Two photos side by side',
+    category: 'grid',
+    photoCount: 2,
+    frames: [
+      { type: 'image', x: 0, y: 0, width: 0.5, height: 1 },
+      { type: 'image', x: 0.5, y: 0, width: 0.5, height: 1 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-2-vertical',
+    name: 'Two Vertical',
+    description: 'Two photos stacked vertically',
+    category: 'grid',
+    photoCount: 2,
+    frames: [
+      { type: 'image', x: 0, y: 0, width: 1, height: 0.5 },
+      { type: 'image', x: 0, y: 0.5, width: 1, height: 0.5 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-2x2',
+    name: '2×2 Grid',
+    description: 'Four photos in a 2×2 grid',
+    category: 'grid',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0, y: 0, width: 0.5, height: 0.5 },
+      { type: 'image', x: 0.5, y: 0, width: 0.5, height: 0.5 },
+      { type: 'image', x: 0, y: 0.5, width: 0.5, height: 0.5 },
+      { type: 'image', x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-3x3',
+    name: '3×3 Grid',
+    description: 'Nine photos in a 3×3 grid',
+    category: 'grid',
+    photoCount: 9,
+    frames: Array.from({ length: 9 }, (_, i) => ({
+      type: 'image' as const,
+      x: (i % 3) / 3,
+      y: Math.floor(i / 3) / 3,
+      width: 1 / 3,
+      height: 1 / 3,
+    })),
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-3x3-spaced',
+    name: '3×3 Grid (Spaced)',
+    description: 'Nine photos in a 3×3 grid with margins and gutters',
+    category: 'grid',
+    photoCount: 9,
+    frames: Array.from({ length: 9 }, (_, i) => {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      // 5% margin on each side, ~3.33% gutter between cells
+      const margin = 0.05;
+      const gutter = 0.033;
+      const cellW = (1 - 2 * margin - 2 * gutter) / 3;
+      const cellH = (1 - 2 * margin - 2 * gutter) / 3;
+      return {
+        type: 'image' as const,
+        x: margin + col * (cellW + gutter),
+        y: margin + row * (cellH + gutter),
+        width: cellW,
+        height: cellH,
+      };
+    }),
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-2-horizontal-spaced',
+    name: 'Two Horizontal (Spaced)',
+    description: 'Two photos side by side with margin and gutter',
+    category: 'grid',
+    photoCount: 2,
+    frames: [
+      { type: 'image', x: 0.05, y: 0.05, width: 0.44, height: 0.9 },
+      { type: 'image', x: 0.51, y: 0.05, width: 0.44, height: 0.9 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-2-vertical-spaced',
+    name: 'Two Vertical (Spaced)',
+    description: 'Two photos stacked with margin and gutter',
+    category: 'grid',
+    photoCount: 2,
+    frames: [
+      { type: 'image', x: 0.05, y: 0.05, width: 0.9, height: 0.44 },
+      { type: 'image', x: 0.05, y: 0.51, width: 0.9, height: 0.44 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'grid-masonry-2',
+    name: 'Masonry 2-Column',
+    description: 'Pinterest-style masonry with 2 columns',
+    category: 'grid',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0, y: 0, width: 0.5, height: 0.6 },
+      { type: 'image', x: 0.5, y: 0, width: 0.5, height: 0.4 },
+      { type: 'image', x: 0, y: 0.6, width: 0.5, height: 0.4 },
+      { type: 'image', x: 0.5, y: 0.4, width: 0.5, height: 0.6 },
+    ],
+    margin: 0,
+    spacing: 8,
+  },
+
+  // Editorial layouts
+  {
+    id: 'full-bleed',
+    name: 'Full Bleed',
+    description: 'Edge-to-edge photo with no margins',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [
+      { type: 'image', x: 0, y: 0, width: 1, height: 1 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'hero-left',
+    name: 'Hero Left',
+    description: 'Large photo on left, text on right',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [
+      { type: 'image', x: 0.05, y: 0.1, width: 0.55, height: 0.8 },
+      { type: 'text', x: 0.65, y: 0.1, width: 0.3, height: 0.8, defaultText: 'Your text here' },
+    ],
+    margin: 0,
+    spacing: 16,
+  },
+  {
+    id: 'hero-right',
+    name: 'Hero Right',
+    description: 'Large photo on right, text on left',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [
+      { type: 'text', x: 0.05, y: 0.1, width: 0.3, height: 0.8, defaultText: 'Your text here' },
+      { type: 'image', x: 0.4, y: 0.1, width: 0.55, height: 0.8 },
+    ],
+    margin: 0,
+    spacing: 16,
+  },
+  {
+    id: 'title-intro',
+    name: 'Title Introduction',
+    description: 'Title, subtitle, and single image — perfect for chapter openers',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [
+      { type: 'text', x: 0.1, y: 0.1, width: 0.8, height: 0.1, defaultText: 'Chapter Title', paragraphStyleId: 'style-title' },
+      { type: 'text', x: 0.1, y: 0.22, width: 0.8, height: 0.08, defaultText: 'Subtitle or description', paragraphStyleId: 'style-body' },
+      { type: 'image', x: 0.1, y: 0.35, width: 0.8, height: 0.55 },
+    ],
+    margin: 0,
+    spacing: 12,
+  },
+  {
+    id: 'quote-break',
+    name: 'Quote Break',
+    description: 'Full-page quote with small accent image',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [
+      { type: 'text', x: 0.15, y: 0.3, width: 0.7, height: 0.3, defaultText: '"Your inspiring quote here"', paragraphStyleId: 'style-title' },
+      { type: 'image', x: 0.4, y: 0.7, width: 0.2, height: 0.15 },
+    ],
+    margin: 0,
+    spacing: 16,
+  },
+
+  // Spaced grids (with margins)
+  {
+    id: 'grid-2x2-spaced',
+    name: '2×2 Grid (Spaced)',
+    description: 'Four photos with consistent spacing and margins',
+    category: 'grid',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.05, y: 0.05, width: 0.43, height: 0.43 },
+      { type: 'image', x: 0.52, y: 0.05, width: 0.43, height: 0.43 },
+      { type: 'image', x: 0.05, y: 0.52, width: 0.43, height: 0.43 },
+      { type: 'image', x: 0.52, y: 0.52, width: 0.43, height: 0.43 },
+    ],
+    margin: 28.35, // 1cm
+    spacing: 14.17, // 0.5cm
+  },
+  {
+    id: 'grid-3x2-spaced',
+    name: '3×2 Grid (Spaced)',
+    description: 'Six photos in 3 columns × 2 rows with spacing',
+    category: 'grid',
+    photoCount: 6,
+    frames: Array.from({ length: 6 }, (_, i) => ({
+      type: 'image' as const,
+      x: 0.05 + (i % 3) * 0.32,
+      y: 0.05 + Math.floor(i / 3) * 0.47,
+      width: 0.28,
+      height: 0.43,
+    })),
+    margin: 28.35,
+    spacing: 14.17,
+  },
+  {
+    id: 'grid-3-stacked-spaced',
+    name: '3 Stacked (Spaced)',
+    description: 'Three photos in horizontal bands with margins and gutters',
+    category: 'grid',
+    photoCount: 3,
+    frames: Array.from({ length: 3 }, (_, i) => ({
+      type: 'image' as const,
+      x: 0.05,
+      y: 0.05 + i * (0.273333 + 0.04),
+      width: 0.9,
+      height: 0.273333,
+    })),
+    margin: 28.35,
+    spacing: 14.17,
+  },
+];
+
+export function getTemplate(id: string): LayoutTemplate | undefined {
+  return LAYOUT_TEMPLATES.find((t) => t.id === id);
+}
+
+export function listTemplates(category?: string): LayoutTemplate[] {
+  if (category) {
+    return LAYOUT_TEMPLATES.filter((t) => t.category === category);
+  }
+  return LAYOUT_TEMPLATES;
+}
+
+// ============================================================================
+// Layout Engine
+// ============================================================================
+
+export interface LayoutOptions {
+  templateId: string;
+  collectionId?: string;
+  startPage?: number;
+  /** Maximum photos to place (default: all available) */
+  maxPhotos?: number;
+  /** Whether to skip photos already placed */
+  skipUsed?: boolean;
+}
+
+export interface LayoutResult {
+  pagesCreated: number;
+  photosPlaced: number;
+  photosSkipped: number;
+  errors: string[];
+  /** Low print-resolution warnings (effective dpi below target) */
+  warnings?: string[];
+}
+
+/**
+ * Apply a layout template to place photos into pages.
+ */
+export function applyLayout(
+  doc: PhotobookDocument,
+  photos: Photo[],
+  options: LayoutOptions
+): LayoutResult {
+  const template = getTemplate(options.templateId);
+  if (!template) {
+    return {
+      pagesCreated: 0,
+      photosPlaced: 0,
+      photosSkipped: 0,
+      errors: [`Template not found: ${options.templateId}`],
+    };
+  }
+
+  const result: LayoutResult = {
+    pagesCreated: 0,
+    photosPlaced: 0,
+    photosSkipped: 0,
+    errors: [],
+  };
+
+  // Filter photos
+  let availablePhotos = photos;
+  if (options.skipUsed !== false) {
+    availablePhotos = photos.filter((p) => p.placements.length === 0 && !p.hidden);
+  }
+  if (options.maxPhotos) {
+    availablePhotos = availablePhotos.slice(0, options.maxPhotos);
+  }
+
+  const photosPerPage = template.photoCount;
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const margin = template.margin ?? 0;
+
+  // Calculate effective area (excluding margins)
+  const effectiveWidth = pageWidth - 2 * margin;
+  const effectiveHeight = pageHeight - 2 * margin;
+
+  // Group photos into pages
+  for (let i = 0; i < availablePhotos.length; i += photosPerPage) {
+    const pagePhotos = availablePhotos.slice(i, i + photosPerPage);
+    if (pagePhotos.length === 0) break;
+
+    // Calculate page number based on existing pages
+    const existingPageCount = doc.spreads.reduce((n, s) => n + s.pages.length, 0);
+    const pageNumber = existingPageCount + 1;
+    const page = createPage(pageNumber);
+
+    // Determine which spread this page belongs to
+    let spreadId: string;
+    if (doc.page.facingPages && doc.spreads.length > 0) {
+      const lastSpread = doc.spreads[doc.spreads.length - 1];
+      if (lastSpread.pages.length === 1) {
+        // Add to existing spread
+        lastSpread.pages.push(page);
+        spreadId = lastSpread.id;
+      } else {
+        // Create new spread
+        const newSpread = createSpread([page]);
+        doc.spreads.push(newSpread);
+        spreadId = newSpread.id;
+      }
+    } else {
+      // Single page per spread
+      const newSpread = createSpread([page]);
+      doc.spreads.push(newSpread);
+      spreadId = newSpread.id;
+    }
+
+    // Apply template frames and track placements — with orientation-aware
+    // slot assignment: portrait photos get portrait slots, landscape photos
+    // get landscape slots (a landscape photo crammed into a portrait frame
+    // looks broken in print). Square photos fill whatever remains.
+    const orientOf = (ar: number): 'portrait' | 'landscape' | 'square' =>
+      ar > 1.15 ? 'landscape' : ar < 0.87 ? 'portrait' : 'square';
+    const slots = template.frames;
+    const slotOrient = (f: TemplateFrame) =>
+      orientOf((f.width * pageWidth) / (f.height * pageHeight));
+    const assignment: { photo: Photo; frame: TemplateFrame }[] = [];
+    const usedFrames = new Set<TemplateFrame>();
+    for (const o of ['portrait', 'landscape', 'square'] as const) {
+      const photosOfO = pagePhotos.filter((p) => orientOf(p.aspectRatio) === o);
+      const slotsOfO = slots.filter((f) => !usedFrames.has(f) && slotOrient(f) === o);
+      photosOfO.forEach((p, i) => {
+        const f = slotsOfO[i];
+        if (f) { assignment.push({ photo: p, frame: f }); usedFrames.add(f); }
+      });
+    }
+    // Leftovers (more photos of one orientation than matching slots): give
+    // them the most square-ish remaining slots first, then any.
+    const assignedPhotos = new Set(assignment.map((a) => a.photo));
+    const leftoverPhotos = pagePhotos.filter((p) => !assignedPhotos.has(p));
+    const leftoverFrames = slots
+      .filter((f) => !usedFrames.has(f))
+      .sort((a, b) =>
+        Math.abs((a.width * pageWidth) / (a.height * pageHeight) - 1) -
+        Math.abs((b.width * pageWidth) / (b.height * pageHeight) - 1));
+    leftoverPhotos.forEach((p, i) => {
+      const f = leftoverFrames[i];
+      if (f) assignment.push({ photo: p, frame: f });
+    });
+    // Restore template frame order for stable z-order/placement
+    assignment.sort((a, b) => slots.indexOf(a.frame) - slots.indexOf(b.frame));
+
+    for (const { photo, frame: templateFrame } of assignment) {
+      const frame = createFrameFromTemplate(
+        templateFrame,
+        pageWidth,
+        pageHeight,
+        margin,
+        effectiveWidth,
+        effectiveHeight,
+        photo
+      );
+
+      const addedFrame = addFrameToPage(page, frame);
+
+      // Track placement (now the page is in a spread, so we can find the page number)
+      trackPlacement(doc, photo.id, spreadId, page.id, addedFrame.id);
+
+      result.photosPlaced++;
+    }
+
+    result.pagesCreated++;
+  }
+
+  result.photosSkipped = photos.length - availablePhotos.length - result.photosPlaced;
+
+  return result;
+}
+
+function createFrameFromTemplate(
+  templateFrame: TemplateFrame,
+  _pageWidth: number,
+  _pageHeight: number,
+  margin: number,
+  effectiveWidth: number,
+  effectiveHeight: number,
+  photo?: Photo
+): Omit<Frame, 'id'> {
+  // Calculate absolute position and size
+  const x = margin + templateFrame.x * effectiveWidth;
+  const y = margin + templateFrame.y * effectiveHeight;
+  const width = templateFrame.width * effectiveWidth;
+  const height = templateFrame.height * effectiveHeight;
+
+  // Build constraints
+  const constraints: FrameConstraints = { ...templateFrame.constraints };
+  if (photo && templateFrame.type === 'image') {
+    // Auto-detect native aspect ratio if not specified
+    if (!constraints.aspectRatio && !constraints.aspectRatioPreset) {
+      constraints.aspectRatioPreset = 'native';
+      constraints.aspectRatio = photo.aspectRatio;
+    }
+  }
+
+  // Build content based on frame type
+  let content: Frame['content'];
+  if (templateFrame.type === 'image' && photo) {
+    content = {
+      type: 'image',
+      photoId: photo.id,
+      fit: 'fill',
+    };
+  } else if (templateFrame.type === 'text') {
+    content = {
+      type: 'text',
+      text: templateFrame.defaultText ?? '',
+      paragraphStyleId: templateFrame.paragraphStyleId,
+    };
+  } else {
+    content = {
+      type: 'shape',
+      shape: 'rectangle',
+    };
+  }
+
+  return {
+    type: templateFrame.type,
+    x,
+    y,
+    width,
+    height,
+    rotation: 0,
+    zIndex: 0,
+    content,
+    constraints,
+    style: templateFrame.style,
+  };
+}
+
+// ============================================================================
+// Auto-Layout (Smart)
+// ============================================================================
+
+export interface AutoLayoutOptions {
+  /** Prefer orientation matching (portrait photos on portrait slots, etc.) — default true */
+  matchOrientation?: boolean;
+  /** Minimum photos per page */
+  minPerPage?: number;
+  /** Maximum photos per page */
+  maxPerPage?: number;
+  /** Collection to layout (default: all) */
+  collectionId?: string;
+}
+
+/**
+ * Automatically select and apply the best layout template
+ * based on photo count, orientation, and aspect ratios.
+ */
+export function autoLayout(
+  doc: PhotobookDocument,
+  options: AutoLayoutOptions = {}
+): LayoutResult {
+  // Collect available photos
+  let photos: Photo[] = [];
+  for (const collection of doc.collections) {
+    if (options.collectionId && collection.id !== options.collectionId) continue;
+    photos.push(...collection.photos.filter((p) => p.placements.length === 0 && !p.hidden));
+  }
+
+  if (photos.length === 0) {
+    return { pagesCreated: 0, photosPlaced: 0, photosSkipped: 0, errors: ['No unused photos available'] };
+  }
+
+  const totalResult: LayoutResult = {
+    pagesCreated: 0,
+    photosPlaced: 0,
+    photosSkipped: 0,
+    errors: [],
+  };
+
+  // Strategy: use appropriate grid based on count and orientation
+  let remaining = [...photos];
+
+  // Orientation-aware batching (default on): group photos by orientation so
+  // each page's batch is orientation-homogeneous and slots can match.
+  if (options.matchOrientation !== false) {
+    const rank = (p: Photo) => (p.aspectRatio < 0.87 ? 0 : p.aspectRatio > 1.15 ? 1 : 2);
+    remaining.sort((a, b) => rank(a) - rank(b));
+  }
+
+  while (remaining.length > 0) {
+    let templateId: string;
+    let batchSize: number;
+
+    if (remaining.length === 1) {
+      templateId = 'full-bleed';
+      batchSize = 1;
+    } else if (remaining.length === 2) {
+      const avgRatio = (remaining[0].aspectRatio + remaining[1].aspectRatio) / 2;
+      templateId = avgRatio >= 1 ? 'grid-2-horizontal-spaced' : 'grid-2-vertical-spaced';
+      batchSize = 2;
+    } else if (remaining.length <= 4) {
+      templateId = 'grid-2x2-spaced';
+      batchSize = Math.min(4, remaining.length);
+    } else if (remaining.length <= 6) {
+      templateId = 'grid-3x2-spaced';
+      batchSize = Math.min(6, remaining.length);
+    } else {
+      templateId = 'grid-3x3-spaced';
+      batchSize = Math.min(9, remaining.length);
+    }
+
+    const batch = remaining.slice(0, batchSize);
+    const result = applyLayout(doc, batch, {
+      templateId,
+      skipUsed: false,
+    });
+
+    totalResult.pagesCreated += result.pagesCreated;
+    totalResult.photosPlaced += result.photosPlaced;
+    totalResult.errors.push(...result.errors);
+
+    remaining = remaining.slice(batchSize);
+  }
+
+  return totalResult;
+}
+
+// ============================================================================
+// Aspect Ratio Helpers
+// ============================================================================
+
+export const ASPECT_RATIO_PRESETS: Record<string, number> = {
+  '1:1': 1,
+  '3:2': 3 / 2,
+  '2:3': 2 / 3,
+  '4:3': 4 / 3,
+  '3:4': 3 / 4,
+  '16:9': 16 / 9,
+  '9:16': 9 / 16,
+  '4:5': 4 / 5,
+  '5:4': 5 / 4,
+  'golden': 1.618,
+};
+
+export function getAspectRatio(preset: string): number | undefined {
+  return ASPECT_RATIO_PRESETS[preset];
+}
+
+export function closestAspectRatioPreset(ratio: number): string {
+  let closest = '1:1';
+  let minDiff = Infinity;
+  for (const [preset, value] of Object.entries(ASPECT_RATIO_PRESETS)) {
+    const diff = Math.abs(ratio - value);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closest = preset;
+    }
+  }
+  return closest;
+}
+
+/**
+ * Calculate frame dimensions that match a target aspect ratio
+ * while fitting within maximum bounds.
+ */
+export function fitToAspectRatio(
+  maxWidth: number,
+  maxHeight: number,
+  targetRatio: number
+): { width: number; height: number } {
+  const maxRatio = maxWidth / maxHeight;
+
+  if (targetRatio > maxRatio) {
+    // Width-constrained
+    return { width: maxWidth, height: maxWidth / targetRatio };
+  } else {
+    // Height-constrained
+    return { width: maxHeight * targetRatio, height: maxHeight };
+  }
+}
+
+// ============================================================================
+// Fill an existing spread with photos
+// ============================================================================
+
+export interface FillSpreadOptions {
+  templateId: string;
+  /** Maximum photos to place (default: all available) */
+  maxPhotos?: number;
+}
+
+/**
+ * Fill the pages of an existing content spread with photos using a layout
+ * template. Each page receives up to `template.photoCount` photos (page 0
+ * gets the first batch, page 1 the next, ...). Only unused photos are placed;
+ * placements are tracked. The cover spread cannot be filled this way.
+ */
+export function fillSpread(
+  doc: PhotobookDocument,
+  spreadIndex: number,
+  photos: Photo[],
+  options: FillSpreadOptions,
+): LayoutResult {
+  const spread = doc.spreads[spreadIndex];
+  if (!spread) throw new Error(`Spread index ${spreadIndex} out of range`);
+  if (spread.type === 'cover') {
+    throw new Error('Cannot fill the cover spread — use photobook_move_page_frames to add content to cover panels');
+  }
+
+  const template = getTemplate(options.templateId);
+  if (!template) throw new Error(`Template not found: ${options.templateId}`);
+
+  let available = photos.filter((p) => p.placements.length === 0 && !p.hidden);
+  if (options.maxPhotos !== undefined) {
+    available = available.slice(0, options.maxPhotos);
+  }
+
+  const pageWidth = doc.page.width;
+  const pageHeight = doc.page.height;
+  const margin = template.margin ?? 0;
+  const effectiveWidth = pageWidth - 2 * margin;
+  const effectiveHeight = pageHeight - 2 * margin;
+  const perPage = template.photoCount;
+
+  const result: LayoutResult = { pagesCreated: 0, photosPlaced: 0, photosSkipped: 0, errors: [], warnings: [] };
+
+  spread.pages.forEach((page, pageIndex) => {
+    const batch = available.slice(pageIndex * perPage, (pageIndex + 1) * perPage);
+    batch.forEach((photo, frameIndex) => {
+      const templateFrame = template.frames[frameIndex];
+      if (!templateFrame) return;
+      const frame = createFrameFromTemplate(
+        templateFrame,
+        pageWidth,
+        pageHeight,
+        margin,
+        effectiveWidth,
+        effectiveHeight,
+        photo,
+      );
+      const addedFrame = addFrameToPage(page, frame);
+      trackPlacement(doc, photo.id, spread.id, page.id, addedFrame.id);
+      result.photosPlaced++;
+
+      // Warn when the photo prints below target resolution in this frame
+      const dpi = effectivePrintDpi(addedFrame as any, photo);
+      if (dpi !== null && dpi < 300) {
+        result.warnings!.push(
+          `Low resolution: "${photo.filename}" on page ${page.number} prints at ~${Math.round(dpi)} dpi (target 300)`,
+        );
+      }
+    });
+    if (batch.length > 0) result.pagesCreated++;
+  });
+
+  result.photosSkipped = available.length - result.photosPlaced;
+  return result;
+}

@@ -1,0 +1,49 @@
+[package]
+name = "photobook-desktop"
+version = "0.1.0"
+description = "AI-native photobook desktop app"
+authors = ["Photobook Studio contributors"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "photobook_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+# Image processing
+image = { version = "0.25", features = ["jpeg", "png", "webp", "tiff"] }
+kamadak-exif = "0.5"
+
+# PDF generation
+printpdf = "0.7"
+
+# Git operations
+git2 = "0.19"
+
+# File system watching
+notify = "7"
+
+# Utilities
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+anyhow = "1"
+thiserror = "2"
+walkdir = "2"
+rayon = "1"
+base64 = "0.22"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

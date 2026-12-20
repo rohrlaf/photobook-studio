@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "photobook": {
+      "command": "node",
+      "args": [
+        "/path/to/photobook/packages/mcp/dist/index.js"
+      ],
+      "env": {}
+    }
+  }
+}

@@ -1,0 +1,1061 @@
+import { useState, useCallback, useRef, useMemo } from 'react';
+import { getNextTemplate, type LayoutTemplate } from './layouts';
+
+// ============================================================================
+// Types
+// ============================================================================
+
+export interface EditorPhoto {
+  id: string;
+  path: string;
+  filename: string;
+  width: number;
+  height: number;
+  aspectRatio: number;
+  collectionId: string;
+  collectionName: string;
+  placements: { pageNumber: number; frameId?: string }[];
+  thumbnailUrl?: string;
+}
+
+export interface EditorFrame {
+  id: string;
+  type: 'image' | 'text' | 'component' | 'shape';
+  x: number;      // points from page top-left
+  y: number;
+  width: number;  // points
+  height: number;
+  rotation: number;
+  zIndex: number;
+  content: EditorFrameContent;
+  constraints?: {
+    aspectRatio?: number;
+    aspectRatioPreset?: string;
+  };
+}
+
+export type EditorFrameContent =
+  | { type: 'image'; photoId: string; fit: 'fill' | 'fit' | 'stretch'; src?: string; offsetX?: number; offsetY?: number; contentScale?: number; anchorX?: number; anchorY?: number }
+  | { type: 'text'; text: string; fontSize?: number; fontFamily?: string; fontWeight?: string; fontStyle?: string; textAlign?: string; color?: string }
+  | { type: 'component'; componentId: string; props: Record<string, unknown> }
+  | { type: 'shape'; shape: 'rectangle' | 'ellipse'; fillColor?: string };
+
+export interface EditorPage {
+  id: string;
+  number: number;
+  frames: EditorFrame[];
+}
+
+export interface EditorSpread {
+  id: string;
+  type?: 'cover' | 'content';  // cover spreads have 3 panels, content spreads have 2 pages
+  pages: EditorPage[];
+}
+
+export interface EditorDoc {
+  title: string;
+  pageWidth: number;   // points
+  pageHeight: number;  // points
+  bleed: number;       // points
+  facingPages: boolean;
+  hasCover: boolean;   // whether the book has a wrap-around cover
+  spineWidth: number;  // spine width in points (calculated from page count)
+  spreads: EditorSpread[];
+}
+
+// ============================================================================
+// Editor State Hook
+// ============================================================================
+
+export interface EditorState {
+  doc: EditorDoc;
+  photos: EditorPhoto[];
+  currentSpreadIndex: number;
+  selectedFrameId: string | null;
+  selectedPageIndex: number; // which page in the spread (0 or 1)
+  zoom: number;
+  panX: number;
+  panY: number;
+  showGuides: boolean;
+  snapToGrid: boolean;
+  gridSize: number; // points
+  canUndo: boolean;
+  canRedo: boolean;
+  snapLines: SnapLine[];
+}
+
+export interface SnapLine {
+  orientation: 'horizontal' | 'vertical';
+  position: number; // in points from page top-left
+  pageIndex: number;
+}
+
+export interface EditorActions {
+  setDoc: (doc: EditorDoc) => void;
+  setCurrentSpread: (index: number) => void;
+  selectFrame: (frameId: string | null, pageIndex?: number) => void;
+  addFrame: (pageIndex: number, frame: Omit<EditorFrame, 'id'>) => string;
+  updateFrame: (pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => void;
+  updateFrameLive: (pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => void;
+  removeFrame: (pageIndex: number, frameId: string) => void;
+  setFramePosition: (pageIndex: number, frameId: string, x: number, y: number) => void;
+  resizeFrameAbsolute: (pageIndex: number, frameId: string, handle: ResizeHandle, originX: number, originY: number, originW: number, originH: number, totalDx: number, totalDy: number) => void;
+  resizeFrame: (pageIndex: number, frameId: string, handle: ResizeHandle, dx: number, dy: number) => void;
+  panContent: (pageIndex: number, frameId: string, dx: number, dy: number) => void;
+  setContentOffset: (pageIndex: number, frameId: string, x: number, y: number) => void;
+  setContentAnchor: (pageIndex: number, frameId: string, anchorX: number, anchorY: number) => void;
+  setContentZoom: (pageIndex: number, frameId: string, scale: number) => void;
+  applyAspectRatio: (pageIndex: number, frameId: string, ratio: number | null, preset?: string) => void;
+  addSpread: (afterIndex?: number) => void;
+  removeSpread: (index: number) => void;
+  autoFillPage: (pageIndex: number, templateId?: string) => void;
+  applyLayoutTemplate: (pageIndex: number, template: import('./layouts').LayoutTemplate) => void;
+  clearFramePhoto: (pageIndex: number, frameId: string) => void;
+  addTextFrame: (pageIndex: number, x: number, y: number, width: number, height: number) => string;
+  swapFramePhotos: (pageIndexA: number, frameIdA: string, pageIndexB: number, frameIdB: string) => void;
+  setZoom: (zoom: number) => void;
+  setPan: (x: number, y: number) => void;
+  toggleGuides: () => void;
+  toggleSnap: () => void;
+  bringToFront: (pageIndex: number, frameId: string) => void;
+  sendToBack: (pageIndex: number, frameId: string) => void;
+  bringForward: (pageIndex: number, frameId: string) => void;
+  sendBackward: (pageIndex: number, frameId: string) => void;
+  undo: () => void;
+  redo: () => void;
+  beginTransaction: () => void;
+  endTransaction: () => void;
+}
+
+export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+const MAX_HISTORY = 50;
+
+/**
+ * Renumber content pages sequentially from 1. Cover spreads are skipped
+ * entirely — their panels keep their special numbers (0 = back, -1 = spine,
+ * -2 = front) and are never counted.
+ */
+export function renumberContentPages(doc: EditorDoc): void {
+  let n = 1;
+  for (const spread of doc.spreads) {
+    if (spread.type === 'cover') continue;
+    for (const page of spread.pages) {
+      page.number = n++;
+    }
+  }
+}
+
+export function useEditorState(initialDoc: EditorDoc, initialPhotos: EditorPhoto[]) {
+  const [doc, setDoc] = useState<EditorDoc>(initialDoc);
+  // Photos with placements derived from the LIVE editor doc — frames are the
+  // single source of truth, so the sidebar list updates immediately when
+  // frames are added/removed/edited (previously placements were frozen at
+  // mount time from the app-level doc, which only refreshes on save).
+  const photos = useMemo<EditorPhoto[]>(() => {
+    const placements = new Map<string, { pageNumber: number; pageId?: string; spreadId?: string; frameId?: string }[]>();
+    for (const s of doc.spreads) {
+      for (const p of s.pages) {
+        for (const f of p.frames) {
+          const photoId = (f.content as any)?.photoId;
+          if (f.type === 'image' && photoId) {
+            const list = placements.get(photoId) ?? [];
+            list.push({ pageNumber: p.number, pageId: p.id, spreadId: s.id, frameId: f.id });
+            placements.set(photoId, list);
+          }
+        }
+      }
+    }
+    return initialPhotos.map((p) => ({ ...p, placements: placements.get(p.id) ?? [] }));
+  }, [initialPhotos, doc]);
+  const [currentSpreadIndex, setCurrentSpreadIndex] = useState(0);
+  const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+  const [selectedPageIndex, setSelectedPageIndex] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [panX, setPanX] = useState(0);
+  const [panY, setPanY] = useState(0);
+  const [showGuides, setShowGuides] = useState(true);
+  const [snapToGrid, setSnapToGrid] = useState(true);
+  const [gridSize] = useState(14.17); // 5mm in points
+  const [snapLines, setSnapLines] = useState<SnapLine[]>([]);
+
+  // History — using state (not ref) so canUndo/canRedo trigger re-renders
+  const [history, setHistory] = useState<EditorDoc[]>([initialDoc]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+
+  // Transaction support: during drag, we mutate doc without pushing history.
+  // On endTransaction, we push the final state once.
+  const transactionStartRef = useRef<EditorDoc | null>(null);
+
+  const pushHistory = useCallback((newDoc: EditorDoc) => {
+    setHistory((prev) => {
+      const trimmed = prev.slice(0, historyIndex + 1);
+      const next = [...trimmed, JSON.parse(JSON.stringify(newDoc))];
+      if (next.length > MAX_HISTORY) next.shift();
+      setHistoryIndex(next.length - 1);
+      return next;
+    });
+  }, [historyIndex]);
+
+  const beginTransaction = useCallback(() => {
+    transactionStartRef.current = JSON.parse(JSON.stringify(doc));
+  }, [doc]);
+
+  const endTransaction = useCallback(() => {
+    if (transactionStartRef.current) {
+      // Only push if the doc actually changed
+      const start = JSON.stringify(transactionStartRef.current);
+      const end = JSON.stringify(doc);
+      if (start !== end) {
+        // Replace the last history entry (which is the pre-drag state) and push new
+        setHistory((prev) => {
+          const trimmed = prev.slice(0, historyIndex + 1);
+          const next = [...trimmed, JSON.parse(JSON.stringify(doc))];
+          if (next.length > MAX_HISTORY) next.shift();
+          setHistoryIndex(next.length - 1);
+          return next;
+        });
+      }
+      transactionStartRef.current = null;
+    }
+    setSnapLines([]);
+  }, [doc, historyIndex]);
+
+  const currentSpread = doc.spreads[currentSpreadIndex];
+
+  const getPage = useCallback((pageIndex: number): EditorPage | undefined => {
+    return currentSpread?.pages[pageIndex];
+  }, [currentSpread]);
+
+  const getSelectedFrame = useCallback((): EditorFrame | undefined => {
+    if (!selectedFrameId) return undefined;
+    const page = getPage(selectedPageIndex);
+    return page?.frames.find((f) => f.id === selectedFrameId);
+  }, [selectedFrameId, selectedPageIndex, getPage]);
+
+  // ── Actions ──
+
+  const setCurrentSpread = useCallback((index: number) => {
+    setCurrentSpreadIndex(Math.max(0, Math.min(doc.spreads.length - 1, index)));
+    setSelectedFrameId(null);
+  }, [doc.spreads.length]);
+
+  const selectFrame = useCallback((frameId: string | null, pageIndex = 0) => {
+    setSelectedFrameId(frameId);
+    if (frameId) setSelectedPageIndex(pageIndex);
+  }, []);
+
+  // Helper: mutate doc immutably without pushing history (for drag operations)
+  const mutateDoc = useCallback((fn: (draft: EditorDoc) => void) => {
+    setDoc((prev) => {
+      const next = JSON.parse(JSON.stringify(prev)) as EditorDoc;
+      fn(next);
+      return next;
+    });
+  }, []);
+
+  // Helper: mutate doc AND push history (for discrete actions)
+  const mutateDocWithHistory = useCallback((fn: (draft: EditorDoc) => void) => {
+    setDoc((prev) => {
+      const next = JSON.parse(JSON.stringify(prev)) as EditorDoc;
+      fn(next);
+      pushHistory(next);
+      return next;
+    });
+  }, [pushHistory]);
+
+  const addFrame = useCallback((pageIndex: number, frame: Omit<EditorFrame, 'id'>): string => {
+    const id = `frame-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    mutateDocWithHistory((next) => {
+      const spread = next.spreads[currentSpreadIndex];
+      if (!spread) return;
+      const page = spread.pages[pageIndex];
+      if (!page) return;
+      const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
+      page.frames.push({ ...frame, id, zIndex: maxZ + 1 });
+    });
+    return id;
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  const updateFrame = useCallback((pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame) return;
+      Object.assign(frame, updates);
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  // Live update WITHOUT history push — for continuous edits (inline text
+  // typing). Wrap with beginTransaction/endTransaction so the whole edit
+  // becomes a single undo step.
+  const updateFrameLive = useCallback((pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => {
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame) return;
+      Object.assign(frame, updates);
+    });
+  }, [currentSpreadIndex, mutateDoc]);
+
+  const removeFrame = useCallback((pageIndex: number, frameId: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      page.frames = page.frames.filter((f) => f.id !== frameId);
+    });
+    if (selectedFrameId === frameId) setSelectedFrameId(null);
+  }, [currentSpreadIndex, selectedFrameId, mutateDocWithHistory]);
+
+  // setFramePosition: absolute positioning — used during drag.
+  // Canvas calculates target from drag origin + total mouse offset.
+  // Snapping is applied to the absolute position (no accumulation errors).
+  const setFramePosition = useCallback((pageIndex: number, frameId: string, targetX: number, targetY: number) => {
+    const lines: SnapLine[] = [];
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      let newX = targetX;
+      let newY = targetY;
+
+      const SNAP_THRESHOLD = 8; // points
+      const pageW = next.pageWidth;
+      const pageH = next.pageHeight;
+
+      // Collect snap targets
+      const xTargets: number[] = [0, pageW / 2, pageW];
+      const yTargets: number[] = [0, pageH / 2, pageH];
+
+      for (const other of page.frames) {
+        if (other.id === frameId) continue;
+        xTargets.push(other.x, other.x + other.width / 2, other.x + other.width);
+        yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+      }
+
+      // Snap X
+      const frameCenterX = newX + frame.width / 2;
+      const frameRightX = newX + frame.width;
+      let bestXSnap: { delta: number; line: number } | null = null;
+
+      for (const target of xTargets) {
+        for (const edgePos of [newX, frameCenterX, frameRightX]) {
+          const d = target - edgePos;
+          if (Math.abs(d) < SNAP_THRESHOLD && (!bestXSnap || Math.abs(d) < Math.abs(bestXSnap.delta))) {
+            bestXSnap = { delta: d, line: target };
+          }
+        }
+      }
+
+      // Snap Y
+      const frameCenterY = newY + frame.height / 2;
+      const frameBottomY = newY + frame.height;
+      let bestYSnap: { delta: number; line: number } | null = null;
+
+      for (const target of yTargets) {
+        for (const [edgePos] of [[newY], [frameCenterY], [frameBottomY]] as [number][]) {
+          const d = target - edgePos;
+          if (Math.abs(d) < SNAP_THRESHOLD && (!bestYSnap || Math.abs(d) < Math.abs(bestYSnap.delta))) {
+            bestYSnap = { delta: d, line: target };
+          }
+        }
+      }
+
+      if (bestXSnap) {
+        newX += bestXSnap.delta;
+        lines.push({ orientation: 'vertical', position: bestXSnap.line, pageIndex });
+      } else if (snapToGrid) {
+        newX = Math.round(newX / gridSize) * gridSize;
+      }
+
+      if (bestYSnap) {
+        newY += bestYSnap.delta;
+        lines.push({ orientation: 'horizontal', position: bestYSnap.line, pageIndex });
+      } else if (snapToGrid) {
+        newY = Math.round(newY / gridSize) * gridSize;
+      }
+
+      newX = Math.max(0, Math.min(pageW - frame.width, newX));
+      newY = Math.max(0, Math.min(pageH - frame.height, newY));
+
+      frame.x = newX;
+      frame.y = newY;
+    });
+    setSnapLines(lines);
+  }, [currentSpreadIndex, snapToGrid, gridSize, mutateDoc]);
+
+  // panContent: move the image inside its frame (crop position)
+  const panContent = useCallback((pageIndex: number, frameId: string, dx: number, dy: number) => {
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame || frame.content.type !== 'image') return;
+      const content = frame.content;
+      content.offsetX = (content.offsetX ?? 0) + dx;
+      content.offsetY = (content.offsetY ?? 0) + dy;
+    });
+  }, [currentSpreadIndex, mutateDoc]);
+
+  // setContentOffset: absolute position of the image inside its frame (pt)
+  const setContentOffset = useCallback((pageIndex: number, frameId: string, x: number, y: number) => {
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame || frame.content.type !== 'image') return;
+      frame.content.offsetX = x;
+      frame.content.offsetY = y;
+    });
+  }, [currentSpreadIndex, mutateDoc]);
+
+  // setContentAnchor: persist the object-position anchor so the smart default
+  // no longer applies once the user has manually adjusted the photo
+  const setContentAnchor = useCallback((pageIndex: number, frameId: string, anchorX: number, anchorY: number) => {
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame || frame.content.type !== 'image') return;
+      frame.content.anchorX = anchorX;
+      frame.content.anchorY = anchorY;
+    });
+  }, [currentSpreadIndex, mutateDoc]);
+
+  // setContentZoom: zoom the image inside its frame
+  const setContentZoom = useCallback((pageIndex: number, frameId: string, scale: number) => {
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame || frame.content.type !== 'image') return;
+      frame.content.contentScale = Math.max(1, Math.min(4, scale));
+    });
+  }, [currentSpreadIndex, mutateDoc]);
+
+  // applyAspectRatio: actually resize the frame to match the ratio
+  const applyAspectRatio = useCallback((pageIndex: number, frameId: string, ratio: number | null, preset?: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      if (ratio === null) {
+        frame.constraints = undefined;
+        return;
+      }
+
+      frame.constraints = { aspectRatio: ratio, aspectRatioPreset: preset };
+
+      // Resize the frame to the ratio while keeping its smallest dimension
+      // fixed — the frame never shrinks below its current smallest side,
+      // the other dimension grows/shrinks to match the ratio. Center is
+      // preserved and nothing is clamped to the page, so toggling ratios
+      // is fully predictable (no jumps, no shrinking).
+      const currentRatio = frame.width / frame.height;
+      let reshaped = false;
+      if (Math.abs(currentRatio - ratio) > 0.01) {
+        reshaped = true;
+        const m = Math.min(frame.width, frame.height);
+        const newW = ratio >= 1 ? m * ratio : m;
+        const newH = ratio >= 1 ? m : m / ratio;
+        frame.x = frame.x + (frame.width - newW) / 2;
+        frame.y = frame.y + (frame.height - newH) / 2;
+        frame.width = newW;
+        frame.height = newH;
+      }
+
+      // When the frame was reshaped, reset the photo crop to its default
+      // state so it fills the frame again with the default crop
+      if (reshaped && frame.content.type === 'image') {
+        frame.content.offsetX = 0;
+        frame.content.offsetY = 0;
+        frame.content.contentScale = 1;
+        frame.content.anchorX = undefined;
+        frame.content.anchorY = undefined;
+      }
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  // resizeFrame: NO history push — used during drag.
+  const resizeFrame = useCallback((pageIndex: number, frameId: string, handle: ResizeHandle, dx: number, dy: number) => {
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      const minSize = 20;
+      let { x, y, width, height } = frame;
+
+      switch (handle) {
+        case 'nw': x += dx; y += dy; width -= dx; height -= dy; break;
+        case 'n':  y += dy; height -= dy; break;
+        case 'ne': y += dy; width += dx; height -= dy; break;
+        case 'e':  width += dx; break;
+        case 'se': width += dx; height += dy; break;
+        case 's':  height += dy; break;
+        case 'sw': x += dx; width -= dx; height += dy; break;
+        case 'w':  x += dx; width -= dx; break;
+      }
+
+      // Aspect ratio lock
+      if (frame.constraints?.aspectRatio) {
+        const ratio = frame.constraints.aspectRatio;
+        if (handle === 'e' || handle === 'w') {
+          height = width / ratio;
+        } else if (handle === 'n' || handle === 's') {
+          width = height * ratio;
+        } else {
+          const newHeightFromWidth = width / ratio;
+          const newWidthFromHeight = height * ratio;
+          if (Math.abs(width - frame.width) > Math.abs(height - frame.height)) {
+            height = newHeightFromWidth;
+          } else {
+            width = newWidthFromHeight;
+          }
+        }
+        if (handle === 'nw' || handle === 'w' || handle === 'sw') {
+          x = frame.x + frame.width - width;
+        }
+        if (handle === 'nw' || handle === 'n' || handle === 'ne') {
+          y = frame.y + frame.height - height;
+        }
+      }
+
+      width = Math.max(minSize, width);
+      height = Math.max(minSize, height);
+
+      if (snapToGrid) {
+        width = Math.round(width / gridSize) * gridSize;
+        height = Math.round(height / gridSize) * gridSize;
+        x = Math.round(x / gridSize) * gridSize;
+        y = Math.round(y / gridSize) * gridSize;
+      }
+
+      x = Math.max(0, x);
+      y = Math.max(0, y);
+      width = Math.min(next.pageWidth - x, width);
+      height = Math.min(next.pageHeight - y, height);
+
+      frame.x = x;
+      frame.y = y;
+      frame.width = width;
+      frame.height = height;
+    });
+  }, [currentSpreadIndex, snapToGrid, gridSize, mutateDoc]);
+
+  // resizeFrameAbsolute: handles resize with all logic in one place.
+  // Takes the handle, original geometry, and total mouse delta.
+  // Aspect ratio lock, position adjustment, smart snapping all applied atomically.
+  const resizeFrameAbsolute = useCallback((
+    pageIndex: number,
+    frameId: string,
+    handle: ResizeHandle,
+    originX: number,
+    originY: number,
+    originW: number,
+    originH: number,
+    totalDx: number,
+    totalDy: number,
+  ) => {
+    const lines: SnapLine[] = [];
+    mutateDoc((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame) return;
+
+      const minSize = 20;
+      const pageW = next.pageWidth;
+      const pageH = next.pageHeight;
+      const SNAP_THRESHOLD = 8;
+
+      // Step 1: Calculate raw new geometry from handle + delta
+      let x = originX;
+      let y = originY;
+      let w = originW;
+      let h = originH;
+
+      switch (handle) {
+        case 'nw': x = originX + totalDx; y = originY + totalDy; w = originW - totalDx; h = originH - totalDy; break;
+        case 'n':  y = originY + totalDy; h = originH - totalDy; break;
+        case 'ne': y = originY + totalDy; w = originW + totalDx; h = originH - totalDy; break;
+        case 'e':  w = originW + totalDx; break;
+        case 'se': w = originW + totalDx; h = originH + totalDy; break;
+        case 's':  h = originH + totalDy; break;
+        case 'sw': x = originX + totalDx; w = originW - totalDx; h = originH + totalDy; break;
+        case 'w':  x = originX + totalDx; w = originW - totalDx; break;
+      }
+
+      // Step 2: Apply aspect ratio lock — adjust dimensions AND position together
+      if (frame.constraints?.aspectRatio) {
+        const ratio = frame.constraints.aspectRatio;
+
+        if (handle === 'e' || handle === 'w') {
+          h = w / ratio;
+          y = originY + (originH - h) / 2;
+          if (handle === 'w') x = originX + originW - w;
+        } else if (handle === 'n' || handle === 's') {
+          w = h * ratio;
+          x = originX + (originW - w) / 2;
+          if (handle === 'n') y = originY + originH - h;
+        } else {
+          const dw = Math.abs(w - originW);
+          const dh = Math.abs(h - originH);
+          if (dw >= dh) {
+            h = w / ratio;
+          } else {
+            w = h * ratio;
+          }
+          if (handle === 'nw') { x = originX + originW - w; y = originY + originH - h; }
+          if (handle === 'ne') { y = originY + originH - h; }
+          if (handle === 'sw') { x = originX + originW - w; }
+        }
+      } else {
+        if (handle === 'nw' || handle === 'w' || handle === 'sw') {
+          x = originX + originW - w;
+        }
+        if (handle === 'nw' || handle === 'n' || handle === 'ne') {
+          y = originY + originH - h;
+        }
+      }
+
+      // Step 2.5: Smart snapping — snap moving edges to targets
+      // Collect snap targets from page edges, center, and other frames
+      const xTargets: number[] = [0, pageW / 2, pageW];
+      const yTargets: number[] = [0, pageH / 2, pageH];
+      for (const other of page.frames) {
+        if (other.id === frameId) continue;
+        xTargets.push(other.x, other.x + other.width / 2, other.x + other.width);
+        yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+      }
+
+      // Determine which edges are moving based on handle
+      const movesLeft = handle === 'nw' || handle === 'w' || handle === 'sw';
+      const movesRight = handle === 'ne' || handle === 'e' || handle === 'se';
+      const movesTop = handle === 'nw' || handle === 'n' || handle === 'ne';
+      const movesBottom = handle === 'sw' || handle === 's' || handle === 'se';
+
+      // Snap X axis
+      if (movesLeft || movesRight) {
+        const movingEdgeX = movesLeft ? x : x + w;
+        let bestSnap: { delta: number; line: number } | null = null;
+        for (const target of xTargets) {
+          const d = target - movingEdgeX;
+          if (Math.abs(d) < SNAP_THRESHOLD && (!bestSnap || Math.abs(d) < Math.abs(bestSnap.delta))) {
+            bestSnap = { delta: d, line: target };
+          }
+        }
+        if (bestSnap) {
+          if (movesLeft) {
+            x += bestSnap.delta;
+            w -= bestSnap.delta;
+          } else {
+            w += bestSnap.delta;
+          }
+          lines.push({ orientation: 'vertical', position: bestSnap.line, pageIndex });
+        } else if (snapToGrid) {
+          // Grid snap on the moving edge
+          if (movesLeft) {
+            const snappedX = Math.round(x / gridSize) * gridSize;
+            w += x - snappedX;
+            x = snappedX;
+          } else {
+            const rightEdge = x + w;
+            const snappedRight = Math.round(rightEdge / gridSize) * gridSize;
+            w = snappedRight - x;
+          }
+        }
+      }
+
+      // Snap Y axis
+      if (movesTop || movesBottom) {
+        const movingEdgeY = movesTop ? y : y + h;
+        let bestSnap: { delta: number; line: number } | null = null;
+        for (const target of yTargets) {
+          const d = target - movingEdgeY;
+          if (Math.abs(d) < SNAP_THRESHOLD && (!bestSnap || Math.abs(d) < Math.abs(bestSnap.delta))) {
+            bestSnap = { delta: d, line: target };
+          }
+        }
+        if (bestSnap) {
+          if (movesTop) {
+            y += bestSnap.delta;
+            h -= bestSnap.delta;
+          } else {
+            h += bestSnap.delta;
+          }
+          lines.push({ orientation: 'horizontal', position: bestSnap.line, pageIndex });
+        } else if (snapToGrid) {
+          if (movesTop) {
+            const snappedY = Math.round(y / gridSize) * gridSize;
+            h += y - snappedY;
+            y = snappedY;
+          } else {
+            const bottomEdge = y + h;
+            const snappedBottom = Math.round(bottomEdge / gridSize) * gridSize;
+            h = snappedBottom - y;
+          }
+        }
+      }
+
+      // Step 3: Minimum size
+      w = Math.max(minSize, w);
+      h = Math.max(minSize, h);
+
+      // Step 4: Constrain to page
+      w = Math.min(w, pageW);
+      h = Math.min(h, pageH);
+      x = Math.max(0, Math.min(pageW - w, x));
+      y = Math.max(0, Math.min(pageH - h, y));
+
+      frame.x = x;
+      frame.y = y;
+      frame.width = w;
+      frame.height = h;
+    });
+    setSnapLines(lines);
+  }, [currentSpreadIndex, snapToGrid, gridSize, mutateDoc]);
+
+  // addSpread: insert a new blank spread after the given index.
+  // Never inserts before the mandatory cover spread.
+  const addSpread = useCallback((afterIndex?: number) => {
+    const minInsert = doc.spreads[0]?.type === 'cover' ? 1 : 0;
+    const insertAt = Math.max(
+      minInsert,
+      afterIndex !== undefined ? afterIndex + 1 : doc.spreads.length,
+    );
+    mutateDocWithHistory((next) => {
+      const pageCount = next.facingPages ? 2 : 1;
+      const startNum =
+        next.spreads
+          .slice(0, insertAt)
+          .reduce((n, s) => n + (s.type === 'cover' ? 0 : s.pages.length), 0) + 1;
+      const pages: EditorPage[] = Array.from({ length: pageCount }, (_, i) => ({
+        id: `page-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+        number: startNum + i,
+        frames: [],
+      }));
+      next.spreads.splice(insertAt, 0, {
+        id: `spread-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        pages,
+      });
+      renumberContentPages(next);
+    });
+    // Navigate to the new spread
+    setCurrentSpreadIndex(insertAt);
+  }, [mutateDocWithHistory, doc.spreads]);
+
+  // removeSpread: remove a spread by index. The cover spread is mandatory and
+  // can never be removed; at least one content spread must remain.
+  const removeSpread = useCallback((index: number) => {
+    const spread = doc.spreads[index];
+    if (!spread || spread.type === 'cover') return;
+    const contentSpreads = doc.spreads.filter((s) => s.type !== 'cover').length;
+    if (contentSpreads <= 1) return;
+    mutateDocWithHistory((next) => {
+      next.spreads.splice(index, 1);
+      renumberContentPages(next);
+    });
+    if (currentSpreadIndex >= index) {
+      setCurrentSpreadIndex(Math.max(0, currentSpreadIndex - 1));
+    }
+    setSelectedFrameId(null);
+  }, [doc.spreads, currentSpreadIndex, mutateDocWithHistory]);
+
+  // autoFillPage: place unused photos using varied layout templates.
+  // Cycles through different templates for visual variety across pages.
+  const autoFillPage = useCallback((pageIndex: number, templateId?: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+
+      // Find unused photos
+      const usedPhotoIds = new Set(
+        next.spreads.flatMap((s) =>
+          s.pages.flatMap((p) =>
+            p.frames
+              .filter((f) => f.content.type === 'image')
+              .map((f) => (f.content as any).photoId)
+          )
+        )
+      );
+      const unusedPhotos = photos.filter((p) => !usedPhotoIds.has(p.id));
+      if (unusedPhotos.length === 0) return;
+
+      const pageW = next.pageWidth;
+      const pageH = next.pageHeight;
+
+      // Pick a layout template — use specified one or cycle through variety
+      const count = Math.min(unusedPhotos.length, 12);
+      const template = templateId
+        ? getNextTemplate(count) // Will be replaced by direct lookup
+        : getNextTemplate(count);
+      if (!template) return;
+
+      const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
+
+      for (let i = 0; i < Math.min(count, template.slots.length); i++) {
+        const photo = unusedPhotos[i];
+        const slot = template.slots[i];
+
+        page.frames.push({
+          id: `frame-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+          type: 'image',
+          x: slot.x * pageW,
+          y: slot.y * pageH,
+          width: slot.width * pageW,
+          height: slot.height * pageH,
+          rotation: 0,
+          zIndex: maxZ + i + 1,
+          content: {
+            type: 'image',
+            photoId: photo.id,
+            fit: 'fill',
+          },
+          constraints: {
+            aspectRatio: photo.aspectRatio,
+            aspectRatioPreset: 'native',
+          },
+        });
+      }
+    });
+  }, [currentSpreadIndex, photos, mutateDocWithHistory]);
+
+  // applyLayoutTemplate: apply a specific layout template to the current page,
+  // placing unused photos into the template slots.
+  const applyLayoutTemplate = useCallback((pageIndex: number, template: LayoutTemplate) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+
+      // Find unused photos
+      const usedPhotoIds = new Set(
+        next.spreads.flatMap((s) =>
+          s.pages.flatMap((p) =>
+            p.frames
+              .filter((f) => f.content.type === 'image')
+              .map((f) => (f.content as any).photoId)
+          )
+        )
+      );
+      const unusedPhotos = photos.filter((p) => !usedPhotoIds.has(p.id));
+
+      const pageW = next.pageWidth;
+      const pageH = next.pageHeight;
+      const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
+
+      for (let i = 0; i < Math.min(unusedPhotos.length, template.slots.length); i++) {
+        const photo = unusedPhotos[i];
+        const slot = template.slots[i];
+
+        page.frames.push({
+          id: `frame-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+          type: 'image',
+          x: slot.x * pageW,
+          y: slot.y * pageH,
+          width: slot.width * pageW,
+          height: slot.height * pageH,
+          rotation: 0,
+          zIndex: maxZ + i + 1,
+          content: {
+            type: 'image',
+            photoId: photo.id,
+            fit: 'fill',
+          },
+          constraints: {
+            aspectRatio: photo.aspectRatio,
+            aspectRatioPreset: 'native',
+          },
+        });
+      }
+    });
+  }, [currentSpreadIndex, photos, mutateDocWithHistory]);
+
+  // clearFramePhoto: remove the photo from a frame but keep the frame itself
+  const clearFramePhoto = useCallback((pageIndex: number, frameId: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (!frame || frame.content.type !== 'image') return;
+      frame.content = { type: 'image', photoId: '', fit: 'fill' };
+      frame.constraints = undefined;
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  // addTextFrame: create a new text frame at the given position
+  const addTextFrame = useCallback((pageIndex: number, x: number, y: number, width: number, height: number): string => {
+    const id = `frame-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
+      page.frames.push({
+        id,
+        type: 'text',
+        x,
+        y,
+        width,
+        height,
+        rotation: 0,
+        zIndex: maxZ + 1,
+        content: {
+          type: 'text',
+          text: '',
+          fontSize: 14,
+          fontFamily: 'Inter',
+          fontWeight: 'normal',
+          fontStyle: 'normal',
+          textAlign: 'left',
+          color: '#1a1a1a',
+        },
+      });
+    });
+    return id;
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  // swapFramePhotos: swap the photo content between two frames
+  const swapFramePhotos = useCallback((pageIndexA: number, frameIdA: string, pageIndexB: number, frameIdB: string) => {
+    if (frameIdA === frameIdB) return;
+    mutateDocWithHistory((next) => {
+      const spread = next.spreads[currentSpreadIndex];
+      if (!spread) return;
+      const frameA = spread.pages[pageIndexA]?.frames.find((f) => f.id === frameIdA);
+      const frameB = spread.pages[pageIndexB]?.frames.find((f) => f.id === frameIdB);
+      if (!frameA || !frameB) return;
+      if (frameA.content.type !== 'image' || frameB.content.type !== 'image') return;
+
+      const contentA = frameA.content;
+      const constraintsA = frameA.constraints;
+      frameA.content = frameB.content;
+      frameA.constraints = frameB.constraints;
+      frameB.content = contentA;
+      frameB.constraints = constraintsA;
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  const bringToFront = useCallback((pageIndex: number, frameId: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const maxZ = Math.max(...page.frames.map((f) => f.zIndex));
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (frame) frame.zIndex = maxZ + 1;
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  const sendToBack = useCallback((pageIndex: number, frameId: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const minZ = Math.min(...page.frames.map((f) => f.zIndex));
+      const frame = page.frames.find((f) => f.id === frameId);
+      if (frame) frame.zIndex = minZ - 1;
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  const bringForward = useCallback((pageIndex: number, frameId: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const sorted = [...page.frames].sort((a, b) => a.zIndex - b.zIndex);
+      const idx = sorted.findIndex((f) => f.id === frameId);
+      if (idx < 0 || idx >= sorted.length - 1) return;
+      // Swap zIndex with the next frame up
+      const current = sorted[idx];
+      const above = sorted[idx + 1];
+      const tmp = current.zIndex;
+      current.zIndex = above.zIndex;
+      above.zIndex = tmp;
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  const sendBackward = useCallback((pageIndex: number, frameId: string) => {
+    mutateDocWithHistory((next) => {
+      const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+      if (!page) return;
+      const sorted = [...page.frames].sort((a, b) => a.zIndex - b.zIndex);
+      const idx = sorted.findIndex((f) => f.id === frameId);
+      if (idx <= 0) return;
+      // Swap zIndex with the previous frame down
+      const current = sorted[idx];
+      const below = sorted[idx - 1];
+      const tmp = current.zIndex;
+      current.zIndex = below.zIndex;
+      below.zIndex = tmp;
+    });
+  }, [currentSpreadIndex, mutateDocWithHistory]);
+
+  const toggleGuides = useCallback(() => setShowGuides((v) => !v), []);
+  const toggleSnap = useCallback(() => setSnapToGrid((v) => !v), []);
+
+  const undo = useCallback(() => {
+    if (historyIndex > 0) {
+      const newIndex = historyIndex - 1;
+      setHistoryIndex(newIndex);
+      setDoc(JSON.parse(JSON.stringify(history[newIndex])));
+    }
+  }, [history, historyIndex]);
+
+  const redo = useCallback(() => {
+    if (historyIndex < history.length - 1) {
+      const newIndex = historyIndex + 1;
+      setHistoryIndex(newIndex);
+      setDoc(JSON.parse(JSON.stringify(history[newIndex])));
+    }
+  }, [history, historyIndex]);
+
+  const state: EditorState = {
+    doc, photos, currentSpreadIndex, selectedFrameId, selectedPageIndex,
+    zoom, panX, panY, showGuides, snapToGrid, gridSize,
+    canUndo: historyIndex > 0,
+    canRedo: historyIndex < history.length - 1,
+    snapLines,
+  };
+
+  const actions: EditorActions = {
+    setDoc,
+    setCurrentSpread,
+    selectFrame,
+    addFrame,
+    updateFrame,
+    updateFrameLive,
+    removeFrame,
+    setFramePosition,
+    resizeFrameAbsolute,
+    resizeFrame,
+    panContent,
+    setContentOffset,
+    setContentAnchor,
+    setContentZoom,
+    applyAspectRatio,
+    addSpread,
+    removeSpread,
+    autoFillPage,
+    applyLayoutTemplate,
+    clearFramePhoto,
+    addTextFrame,
+    swapFramePhotos,
+    setZoom,
+    setPan: (x: number, y: number) => { setPanX(x); setPanY(y); },
+    toggleGuides,
+    toggleSnap,
+    bringToFront,
+    sendToBack,
+    bringForward,
+    sendBackward,
+    undo,
+    redo,
+    beginTransaction,
+    endTransaction,
+  };
+
+  return { state, actions, currentSpread, getPage, getSelectedFrame };
+}
