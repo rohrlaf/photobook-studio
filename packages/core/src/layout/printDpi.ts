@@ -10,7 +10,15 @@
 export interface DpiFrameLike {
   width: number;
   height: number;
-  content: { type: string; fit?: string; offsetX?: number; offsetY?: number; contentScale?: number; anchorX?: number; anchorY?: number };
+  content: {
+    type: string;
+    fit?: string;
+    offsetX?: number;
+    offsetY?: number;
+    contentScale?: number;
+    anchorX?: number;
+    anchorY?: number;
+  };
 }
 
 export interface DpiPhotoLike {
@@ -20,8 +28,10 @@ export interface DpiPhotoLike {
 
 export function effectivePrintDpi(frame: DpiFrameLike, photo: DpiPhotoLike): number | null {
   if (frame.content.type !== 'image') return null;
-  const fw = frame.width, fh = frame.height;
-  const iw = photo.width, ih = photo.height;
+  const fw = frame.width,
+    fh = frame.height;
+  const iw = photo.width,
+    ih = photo.height;
   if (!iw || !ih || fw <= 0 || fh <= 0) return null;
 
   const c = frame.content;
@@ -33,9 +43,11 @@ export function effectivePrintDpi(frame: DpiFrameLike, photo: DpiPhotoLike): num
   }
 
   const s0 = fit === 'fill' ? Math.max(fw / iw, fh / ih) : Math.min(fw / iw, fh / ih);
-  const cw = iw * s0, ch = ih * s0;
+  const cw = iw * s0,
+    ch = ih * s0;
   const k = c.contentScale ?? 1;
-  const tx = c.offsetX ?? 0, ty = c.offsetY ?? 0;
+  const tx = c.offsetX ?? 0,
+    ty = c.offsetY ?? 0;
 
   let ax = c.anchorX ?? 0.5;
   let ay = c.anchorY ?? 0.5;

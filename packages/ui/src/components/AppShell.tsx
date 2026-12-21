@@ -1,4 +1,15 @@
-import { BookOpen, Save, FolderOpen, Image, Printer, RefreshCw, AlertCircle, X, Loader2, Check } from 'lucide-react';
+import {
+  BookOpen,
+  Save,
+  FolderOpen,
+  Image,
+  Printer,
+  RefreshCw,
+  AlertCircle,
+  X,
+  Loader2,
+  Check,
+} from 'lucide-react';
 import { Button } from 'react-aria-components';
 
 // ============================================================================
@@ -46,7 +57,12 @@ export function AppHeader({
           { id: 'editor' as View, label: 'Editor', icon: <BookOpen size={18} /> },
           { id: 'photos' as View, label: 'Photos', icon: <Image size={18} /> },
           { id: 'print' as View, label: 'Print & Cost', icon: <Printer size={18} /> },
-          { id: 'sync' as View, label: 'Sync', icon: <RefreshCw size={18} />, badge: syncHasChanges },
+          {
+            id: 'sync' as View,
+            label: 'Sync',
+            icon: <RefreshCw size={18} />,
+            badge: syncHasChanges,
+          },
         ]
       : []),
   ];
@@ -59,7 +75,9 @@ export function AppHeader({
         <BookOpen size={30} className="text-accent" strokeWidth={1.75} />
         <div className="flex flex-col justify-center">
           <div className="text-lg font-bold leading-none text-text-primary">Photobook</div>
-          <div className="text-[11px] font-normal leading-none text-text-muted mt-[3px]">Studio</div>
+          <div className="text-[11px] font-normal leading-none text-text-muted mt-[3px]">
+            Studio
+          </div>
         </div>
       </div>
 
@@ -84,7 +102,10 @@ export function AppHeader({
             {item.icon}
             <span>{item.label}</span>
             {item.badge && (
-              <span className="w-2 h-2 rounded-full bg-warning flex-shrink-0" aria-label="Has changes" />
+              <span
+                className="w-2 h-2 rounded-full bg-warning flex-shrink-0"
+                aria-label="Has changes"
+              />
             )}
           </button>
         ))}
@@ -120,7 +141,9 @@ export function AppHeader({
               ) : (
                 <Save size={16} />
               )}
-              <span>{saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}</span>
+              <span>
+                {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}
+              </span>
             </Button>
           )}
         </div>
@@ -138,7 +161,8 @@ export function BrowserModeBanner() {
     <div className="flex items-center gap-2 px-5 py-2 bg-[#3d2e1a] border-b border-accent text-warning text-sm flex-shrink-0">
       <AlertCircle size={16} />
       <span>
-        Browser mode — limited functionality. For full features (file dialogs, native export, Git sync), run the Tauri desktop app.
+        Browser mode — limited functionality. For full features (file dialogs, native export, Git
+        sync), run the Tauri desktop app.
       </span>
     </div>
   );

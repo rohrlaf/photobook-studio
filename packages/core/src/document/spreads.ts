@@ -1,10 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import type { PhotobookDocument, Page } from '@photobook/types';
-import {
-  renumberContentPages,
-  reindexPlacements,
-  recalculateSpineWidth,
-} from './cover.js';
+import { renumberContentPages, reindexPlacements, recalculateSpineWidth } from './cover.js';
 
 // ============================================================================
 // Spread Management (reorder / insert)

@@ -2,10 +2,10 @@
   "name": "@photobook/cli",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "bin": {
     "photobook": "./dist/index.js"
   },
+  "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
@@ -17,12 +17,12 @@
   "dependencies": {
     "@photobook/core": "workspace:*",
     "@photobook/types": "workspace:*",
-    "commander": "^15.1.0",
     "chalk": "^6.0.1",
+    "commander": "^15.1.0",
     "ora": "^10.0.0"
   },
   "devDependencies": {
-    "typescript": "^7.1.2",
-    "@types/node": "^26.6.12"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }

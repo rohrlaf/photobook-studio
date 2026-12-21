@@ -3,9 +3,9 @@
 // ============================================================================
 
 export interface LayoutSlot {
-  x: number;      // 0-1 fraction of page width
-  y: number;      // 0-1 fraction of page height
-  width: number;  // 0-1 fraction of page width
+  x: number; // 0-1 fraction of page width
+  y: number; // 0-1 fraction of page height
+  width: number; // 0-1 fraction of page width
   height: number; // 0-1 fraction of page height
 }
 
@@ -18,7 +18,7 @@ export interface LayoutTemplate {
 }
 
 // Margin and gap as fractions of page dimensions
-const M = 0.04;  // ~4% margin
+const M = 0.04; // ~4% margin
 const G = 0.025; // ~2.5% gap
 
 function grid(cols: number, rows: number): LayoutSlot[] {
@@ -96,7 +96,12 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     slots: [
       { x: M, y: M, width: 0.58, height: 1 - 2 * M },
       { x: M + 0.58 + G, y: M, width: 1 - 2 * M - 0.58 - G, height: (1 - 2 * M - G) / 2 },
-      { x: M + 0.58 + G, y: M + (1 - 2 * M - G) / 2 + G, width: 1 - 2 * M - 0.58 - G, height: (1 - 2 * M - G) / 2 },
+      {
+        x: M + 0.58 + G,
+        y: M + (1 - 2 * M - G) / 2 + G,
+        width: 1 - 2 * M - 0.58 - G,
+        height: (1 - 2 * M - G) / 2,
+      },
     ],
   },
   {
@@ -107,7 +112,12 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     slots: [
       { x: M, y: M, width: 1 - 2 * M, height: 0.55 },
       { x: M, y: M + 0.55 + G, width: (1 - 2 * M - G) / 2, height: 1 - 2 * M - 0.55 - G },
-      { x: M + (1 - 2 * M - G) / 2 + G, y: M + 0.55 + G, width: (1 - 2 * M - G) / 2, height: 1 - 2 * M - 0.55 - G },
+      {
+        x: M + (1 - 2 * M - G) / 2 + G,
+        y: M + 0.55 + G,
+        width: (1 - 2 * M - G) / 2,
+        height: 1 - 2 * M - 0.55 - G,
+      },
     ],
   },
   {
@@ -134,8 +144,18 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     slots: [
       { x: M, y: M, width: 0.55, height: 1 - 2 * M },
       { x: M + 0.55 + G, y: M, width: 1 - 2 * M - 0.55 - G, height: (1 - 2 * M - 2 * G) / 3 },
-      { x: M + 0.55 + G, y: M + (1 - 2 * M - 2 * G) / 3 + G, width: 1 - 2 * M - 0.55 - G, height: (1 - 2 * M - 2 * G) / 3 },
-      { x: M + 0.55 + G, y: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G), width: 1 - 2 * M - 0.55 - G, height: (1 - 2 * M - 2 * G) / 3 },
+      {
+        x: M + 0.55 + G,
+        y: M + (1 - 2 * M - 2 * G) / 3 + G,
+        width: 1 - 2 * M - 0.55 - G,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
+      {
+        x: M + 0.55 + G,
+        y: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G),
+        width: 1 - 2 * M - 0.55 - G,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
     ],
   },
   {
@@ -146,8 +166,18 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     slots: [
       { x: M, y: M, width: 1 - 2 * M, height: 0.6 },
       { x: M, y: M + 0.6 + G, width: (1 - 2 * M - 2 * G) / 3, height: 1 - 2 * M - 0.6 - G },
-      { x: M + (1 - 2 * M - 2 * G) / 3 + G, y: M + 0.6 + G, width: (1 - 2 * M - 2 * G) / 3, height: 1 - 2 * M - 0.6 - G },
-      { x: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G), y: M + 0.6 + G, width: (1 - 2 * M - 2 * G) / 3, height: 1 - 2 * M - 0.6 - G },
+      {
+        x: M + (1 - 2 * M - 2 * G) / 3 + G,
+        y: M + 0.6 + G,
+        width: (1 - 2 * M - 2 * G) / 3,
+        height: 1 - 2 * M - 0.6 - G,
+      },
+      {
+        x: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G),
+        y: M + 0.6 + G,
+        width: (1 - 2 * M - 2 * G) / 3,
+        height: 1 - 2 * M - 0.6 - G,
+      },
     ],
   },
 
@@ -191,11 +221,36 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     description: 'Large photo left, 5 smaller on right',
     slots: [
       { x: M, y: M, width: 0.5, height: 1 - 2 * M },
-      { x: M + 0.5 + G, y: M, width: (1 - 2 * M - 0.5 - G - G) / 2, height: (1 - 2 * M - 2 * G) / 3 },
-      { x: M + 0.5 + G + (1 - 2 * M - 0.5 - G - G) / 2 + G, y: M, width: (1 - 2 * M - 0.5 - G - G) / 2, height: (1 - 2 * M - 2 * G) / 3 },
-      { x: M + 0.5 + G, y: M + (1 - 2 * M - 2 * G) / 3 + G, width: (1 - 2 * M - 0.5 - G - G) / 2, height: (1 - 2 * M - 2 * G) / 3 },
-      { x: M + 0.5 + G + (1 - 2 * M - 0.5 - G - G) / 2 + G, y: M + (1 - 2 * M - 2 * G) / 3 + G, width: (1 - 2 * M - 0.5 - G - G) / 2, height: (1 - 2 * M - 2 * G) / 3 },
-      { x: M + 0.5 + G, y: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G), width: 1 - 2 * M - 0.5 - G, height: (1 - 2 * M - 2 * G) / 3 },
+      {
+        x: M + 0.5 + G,
+        y: M,
+        width: (1 - 2 * M - 0.5 - G - G) / 2,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
+      {
+        x: M + 0.5 + G + (1 - 2 * M - 0.5 - G - G) / 2 + G,
+        y: M,
+        width: (1 - 2 * M - 0.5 - G - G) / 2,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
+      {
+        x: M + 0.5 + G,
+        y: M + (1 - 2 * M - 2 * G) / 3 + G,
+        width: (1 - 2 * M - 0.5 - G - G) / 2,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
+      {
+        x: M + 0.5 + G + (1 - 2 * M - 0.5 - G - G) / 2 + G,
+        y: M + (1 - 2 * M - 2 * G) / 3 + G,
+        width: (1 - 2 * M - 0.5 - G - G) / 2,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
+      {
+        x: M + 0.5 + G,
+        y: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G),
+        width: 1 - 2 * M - 0.5 - G,
+        height: (1 - 2 * M - 2 * G) / 3,
+      },
     ],
   },
 
@@ -297,7 +352,9 @@ export function saveCustomLayout(template: LayoutTemplate): void {
     const filtered = existing.filter((t) => t.id !== template.id);
     filtered.push(template);
     localStorage.setItem(CUSTOM_LAYOUTS_KEY, JSON.stringify(filtered));
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 export function deleteCustomLayout(id: string): void {
@@ -305,7 +362,9 @@ export function deleteCustomLayout(id: string): void {
     const existing = getCustomLayouts();
     const filtered = existing.filter((t) => t.id !== id);
     localStorage.setItem(CUSTOM_LAYOUTS_KEY, JSON.stringify(filtered));
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 export function getAllLayouts(): LayoutTemplate[] {

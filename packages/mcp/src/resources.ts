@@ -14,108 +14,178 @@ import { listPrintServices } from '@photobook/print';
 import type { McpContext } from './tools.js';
 
 export function registerResources(server: McpServer, ctx: McpContext) {
-  server.registerResource('current-project', 'photobook://project/current', {
-    title: 'Current Project',
-    description: 'Full photobook document (JSON) of the currently open project',
-    mimeType: 'application/json',
-  }, async () => {
-    const p = ctx.getProjectPath();
-    const d = ctx.getDocument();
-    if (!p || !d) {
+  server.registerResource(
+    'current-project',
+    'photobook://project/current',
+    {
+      title: 'Current Project',
+      description: 'Full photobook document (JSON) of the currently open project',
+      mimeType: 'application/json',
+    },
+    async () => {
+      const p = ctx.getProjectPath();
+      const d = ctx.getDocument();
+      if (!p || !d) {
+        return {
+          contents: [
+            {
+              uri: 'photobook://project/current',
+              mimeType: 'text/plain',
+              text: 'No project open. Use photobook_open_project or photobook_create_project first.',
+            },
+          ],
+        };
+      }
       return {
-        contents: [{
-          uri: 'photobook://project/current',
-          mimeType: 'text/plain',
-          text: 'No project open. Use photobook_open_project or photobook_create_project first.',
-        }],
+        contents: [
+          {
+            uri: 'photobook://project/current',
+            mimeType: 'application/json',
+            text: JSON.stringify({ projectPath: p, document: d }, null, 2),
+          },
+        ],
       };
-    }
-    return {
-      contents: [{
-        uri: 'photobook://project/current',
-        mimeType: 'application/json',
-        text: JSON.stringify({ projectPath: p, document: d }, null, 2),
-      }],
-    };
-  });
+    },
+  );
 
-  server.registerResource('skills', 'photobook://skills', {
-    title: 'AI Skills',
-    description: 'All available AI skills with full content',
-    mimeType: 'text/markdown',
-  }, async () => {
-    await ensurePhotobookHome();
-    const skills = await loadAllSkills(ctx.getProjectPath() ?? undefined);
-    const md = skills.map((s) =>
-      `## ${s.name} (${s.source})\n${s.description}\n\nTriggers: ${s.triggers.join(', ')}\n\n${s.content}`
-    ).join('\n\n---\n\n');
-    return {
-      contents: [{ uri: 'photobook://skills', mimeType: 'text/markdown', text: md || 'No skills found.' }],
-    };
-  });
+  server.registerResource(
+    'skills',
+    'photobook://skills',
+    {
+      title: 'AI Skills',
+      description: 'All available AI skills with full content',
+      mimeType: 'text/markdown',
+    },
+    async () => {
+      await ensurePhotobookHome();
+      const skills = await loadAllSkills(ctx.getProjectPath() ?? undefined);
+      const md = skills
+        .map(
+          (s) =>
+            `## ${s.name} (${s.source})\n${s.description}\n\nTriggers: ${s.triggers.join(', ')}\n\n${s.content}`,
+        )
+        .join('\n\n---\n\n');
+      return {
+        contents: [
+          { uri: 'photobook://skills', mimeType: 'text/markdown', text: md || 'No skills found.' },
+        ],
+      };
+    },
+  );
 
-  server.registerResource('preferences', 'photobook://preferences', {
-    title: 'User Preferences',
-    description: 'User photobook preferences (JSON)',
-    mimeType: 'application/json',
-  }, async () => {
-    const prefs = await loadPreferences();
-    return {
-      contents: [{ uri: 'photobook://preferences', mimeType: 'application/json', text: JSON.stringify(prefs, null, 2) }],
-    };
-  });
+  server.registerResource(
+    'preferences',
+    'photobook://preferences',
+    {
+      title: 'User Preferences',
+      description: 'User photobook preferences (JSON)',
+      mimeType: 'application/json',
+    },
+    async () => {
+      const prefs = await loadPreferences();
+      return {
+        contents: [
+          {
+            uri: 'photobook://preferences',
+            mimeType: 'application/json',
+            text: JSON.stringify(prefs, null, 2),
+          },
+        ],
+      };
+    },
+  );
 
-  server.registerResource('templates', 'photobook://templates', {
-    title: 'Layout Templates',
-    description: 'All available layout templates (JSON)',
-    mimeType: 'application/json',
-  }, async () => {
-    return {
-      contents: [{ uri: 'photobook://templates', mimeType: 'application/json', text: JSON.stringify(LAYOUT_TEMPLATES, null, 2) }],
-    };
-  });
+  server.registerResource(
+    'templates',
+    'photobook://templates',
+    {
+      title: 'Layout Templates',
+      description: 'All available layout templates (JSON)',
+      mimeType: 'application/json',
+    },
+    async () => {
+      return {
+        contents: [
+          {
+            uri: 'photobook://templates',
+            mimeType: 'application/json',
+            text: JSON.stringify(LAYOUT_TEMPLATES, null, 2),
+          },
+        ],
+      };
+    },
+  );
 
-  server.registerResource('inspirations', 'photobook://inspirations', {
-    title: 'Inspiration Library',
-    description: 'Reference books and styles (JSON)',
-    mimeType: 'application/json',
-  }, async () => {
-    await ensurePhotobookHome();
-    const inspirations = await loadInspirations();
-    return {
-      contents: [{ uri: 'photobook://inspirations', mimeType: 'application/json', text: JSON.stringify(inspirations, null, 2) }],
-    };
-  });
+  server.registerResource(
+    'inspirations',
+    'photobook://inspirations',
+    {
+      title: 'Inspiration Library',
+      description: 'Reference books and styles (JSON)',
+      mimeType: 'application/json',
+    },
+    async () => {
+      await ensurePhotobookHome();
+      const inspirations = await loadInspirations();
+      return {
+        contents: [
+          {
+            uri: 'photobook://inspirations',
+            mimeType: 'application/json',
+            text: JSON.stringify(inspirations, null, 2),
+          },
+        ],
+      };
+    },
+  );
 
-  server.registerResource('print-services', 'photobook://print-services', {
-    title: 'Print Services',
-    description: 'Available print services with products and pricing (JSON)',
-    mimeType: 'application/json',
-  }, async () => {
-    const services = listPrintServices();
-    return {
-      contents: [{ uri: 'photobook://print-services', mimeType: 'application/json', text: JSON.stringify(services, null, 2) }],
-    };
-  });
+  server.registerResource(
+    'print-services',
+    'photobook://print-services',
+    {
+      title: 'Print Services',
+      description: 'Available print services with products and pricing (JSON)',
+      mimeType: 'application/json',
+    },
+    async () => {
+      const services = listPrintServices();
+      return {
+        contents: [
+          {
+            uri: 'photobook://print-services',
+            mimeType: 'application/json',
+            text: JSON.stringify(services, null, 2),
+          },
+        ],
+      };
+    },
+  );
 }
 
 export function registerPrompts(server: McpServer, ctx: McpContext) {
-  server.registerPrompt('create-photobook', {
-    title: 'Create Photobook',
-    description: 'Guided workflow to create a photobook from a folder of photos',
-    argsSchema: {
-      photos_folder: z.string().describe('Path to folder containing photos'),
-      book_name: z.string().describe('Name for the photobook'),
-      style: z.string().optional().describe('Style preference (e.g. "minimal", "dense grid")'),
+  server.registerPrompt(
+    'create-photobook',
+    {
+      title: 'Create Photobook',
+      description: 'Guided workflow to create a photobook from a folder of photos',
+      argsSchema: {
+        photos_folder: z.string().describe('Path to folder containing photos'),
+        book_name: z.string().describe('Name for the photobook'),
+        style: z.string().optional().describe('Style preference (e.g. "minimal", "dense grid")'),
+      },
     },
-  }, async ({ photos_folder, book_name, style }) => {
-    const context = await buildAgentContext(ctx.getProjectPath() ?? undefined, `create a book from ${photos_folder}`);
-    return {
-      messages: [{
-        role: 'user',
-        content: {
-          type: 'text',
-          text: `Create a photobook called "${book_name}" from photos in ${photos_folder}.
+    async ({ photos_folder, book_name, style }) => {
+      const context = await buildAgentContext(
+        ctx.getProjectPath() ?? undefined,
+        `create a book from ${photos_folder}`,
+      );
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Create a photobook called "${book_name}" from photos in ${photos_folder}.
 ${style ? `Style: ${style}\n` : ''}
 Steps:
 1. Call photobook_get_agent_context to load preferences and skills
@@ -129,24 +199,30 @@ Steps:
 
 Agent context (preferences, skills, inspirations):
 ${context}`,
-        },
-      }],
-    };
-  });
-
-  server.registerPrompt('review-and-adjust', {
-    title: 'Review and Adjust Photobook',
-    description: 'Review current photobook and suggest adjustments',
-    argsSchema: {
-      focus: z.string().optional().describe('Focus area (e.g. "unused photos", "page balance")'),
+            },
+          },
+        ],
+      };
     },
-  }, async ({ focus }) => {
-    return {
-      messages: [{
-        role: 'user',
-        content: {
-          type: 'text',
-          text: `Review the current photobook and help me adjust it.
+  );
+
+  server.registerPrompt(
+    'review-and-adjust',
+    {
+      title: 'Review and Adjust Photobook',
+      description: 'Review current photobook and suggest adjustments',
+      argsSchema: {
+        focus: z.string().optional().describe('Focus area (e.g. "unused photos", "page balance")'),
+      },
+    },
+    async ({ focus }) => {
+      return {
+        messages: [
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Review the current photobook and help me adjust it.
 ${focus ? `Focus: ${focus}\n` : ''}
 Steps:
 1. photobook_get_status for current state
@@ -157,8 +233,10 @@ Steps:
 6. Ask for confirmation before changes
 7. Use photobook_apply_layout or photobook_auto_layout for approved changes
 8. photobook_generate_preview to see the result`,
-        },
-      }],
-    };
-  });
+            },
+          },
+        ],
+      };
+    },
+  );
 }

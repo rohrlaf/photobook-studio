@@ -51,7 +51,11 @@ export function Modal({
           </button>
         </div>
         <div className="px-5 py-4 overflow-auto text-sm text-text-secondary">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border">{footer}</div>}
+        {footer && (
+          <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
