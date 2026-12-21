@@ -52,8 +52,9 @@ const VIEW_ICON: Record<ViewMode, typeof LayoutGrid> = {
 const VIEW_STORAGE_KEY = 'photobook-photo-panel-view';
 
 const GAP = 6;
-/** Target photo height for justified rows (px). */
-const TARGET_ROW_H = 100;
+/** Default photo height for justified rows (px) — adjustable via slider. */
+const DEFAULT_ROW_H = 100;
+const ROW_H_STORAGE_KEY = 'photobook-justified-row-height';
 
 function photoAspect(p: EditorPhoto): number {
   return p.width > 0 && p.height > 0 ? p.width / p.height : 1;
@@ -80,6 +81,12 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
     });
     setTooltip(null);
   }, []);
+
+  // Justified row height — adjustable via the slider shown in justified mode.
+  const [rowHeight, setRowHeight] = useState<number>(() => {
+    const saved = typeof localStorage !== 'undefined' ? Number(localStorage.getItem(ROW_H_STORAGE_KEY)) : NaN;
+    return Number.isFinite(saved) && saved >= 60 && saved <= 200 ? saved : DEFAULT_ROW_H;
+  });
 
   // Content width of the scroll area (for the aspect-ratio layouts).
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -167,7 +174,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
     for (const p of filteredPhotos) {
       row.push(p);
       aspectSum += photoAspect(p);
-      if (aspectSum * TARGET_ROW_H + (row.length - 1) * GAP >= contentW) {
+      if (aspectSum * rowHeight + (row.length - 1) * GAP >= contentW) {
         rows.push({ photos: row, h: (contentW - (row.length - 1) * GAP) / aspectSum });
         row = [];
         aspectSum = 0;
@@ -176,11 +183,11 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
     if (row.length) {
       rows.push({
         photos: row,
-        h: Math.min(TARGET_ROW_H, (contentW - (row.length - 1) * GAP) / aspectSum),
+        h: Math.min(rowHeight, (contentW - (row.length - 1) * GAP) / aspectSum),
       });
     }
     return rows;
-  }, [viewMode, contentW, filteredPhotos]);
+  }, [viewMode, contentW, filteredPhotos, rowHeight]);
 
   // Masonry: two columns, each photo keeps its natural aspect height;
   // greedy assignment to the currently shorter column balances heights.
@@ -445,6 +452,29 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
         </div>
       </div>
 
+      {/* Justified row height — slider only shown in justified mode */}
+      {viewMode === 'justified' && (
+        <div className="px-2 py-1.5 border-b border-border flex items-center gap-2">
+          <span className="text-[10px] text-text-muted flex-shrink-0">Row height</span>
+          <input
+            type="range"
+            min={60}
+            max={200}
+            step={5}
+            value={rowHeight}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setRowHeight(v);
+              try { localStorage.setItem(ROW_H_STORAGE_KEY, String(v)); } catch { /* ignore */ }
+            }}
+            className="flex-1 h-1 cursor-pointer"
+            style={{ accentColor: 'var(--color-accent)' }}
+            aria-label="Justified row height"
+          />
+          <span className="text-[10px] text-text-muted w-9 text-right flex-shrink-0">{rowHeight}px</span>
+        </div>
+      )}
+
       {/* Photo grid — layout depends on the view mode */}
       <div
         ref={scrollRef}
@@ -459,7 +489,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
         } : undefined}
       >
         {viewMode === 'squared' && filteredPhotos.map((photo) =>
-          renderCard(photo, { paddingBottom: '75%' }, { minHeight: 100 }),
+          renderCard(photo, { paddingBottom: '100%' }, { minHeight: 100 }),
         )}
 
         {viewMode === 'justified' && (
