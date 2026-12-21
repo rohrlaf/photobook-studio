@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useCallback, memo } from 'react';
-import { ImageIcon, CheckCircle2, Circle, FolderOpen, Search, Copy, Check, X, FileText } from 'lucide-react';
+import { ImageIcon, CheckCircle2, Circle, FolderOpen, Search, Copy, Check, X, FileText, Info } from 'lucide-react';
 import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
@@ -33,10 +33,6 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   const [collectionFilter, setCollectionFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [tooltip, setTooltip] = useState<TooltipData | null>(null);
-  const tooltipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Delayed close so the pointer can travel from the thumbnail to the
-  // tooltip (e.g. to click the copy button) without it disappearing.
-  const tooltipCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Per-photo index of the last badge-click jump (for cycling placements)
   const badgeCycleRef = useRef<Map<string, number>>(new Map());
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -55,27 +51,26 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
     }
   }, []);
 
-  const handleMouseEnter = useCallback((photo: EditorPhoto, e: React.MouseEvent) => {
-    if (tooltipCloseTimerRef.current) clearTimeout(tooltipCloseTimerRef.current);
-    if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
-    // Fixed position next to the hovered thumbnail (not the sidebar edge,
-    // not the cursor): short reachable path to the copy button. Side =
-    // whichever side of the thumbnail has room in the window.
-    const thumbRect = e.currentTarget.getBoundingClientRect();
+  // Click the bottom bar (info icon + filename) to pin the tooltip for that
+  // photo; click again to close. Hovering never opens anything, so browsing
+  // the sidebar is never blocked by a tooltip overlaying the next photos.
+  const toggleTooltip = useCallback((photo: EditorPhoto, cardEl: HTMLElement) => {
+    const rect = cardEl.getBoundingClientRect();
     const vw = window.innerWidth;
-    const W = 300 + 12;
-    const side: 'left' | 'right' = thumbRect.right + W + 8 <= vw ? 'right' : 'left';
-    const anchorX = side === 'right' ? thumbRect.right : thumbRect.left;
-    const anchorY = thumbRect.top;
-    tooltipTimerRef.current = setTimeout(() => {
-      setTooltip({ photo, x: anchorX, y: anchorY, side, printDpi: printDpiByPhotoId?.get(photo.id) ?? null });
-    }, 600);
+    const W = 300 + 8;
+    // Fixed position next to the clicked thumbnail. Side = whichever side
+    // of the thumbnail has room in the window.
+    const side: 'left' | 'right' = rect.right + W <= vw ? 'right' : 'left';
+    const anchorX = side === 'right' ? rect.right : rect.left;
+    const data: TooltipData = {
+      photo,
+      x: anchorX,
+      y: rect.top,
+      side,
+      printDpi: printDpiByPhotoId?.get(photo.id) ?? null,
+    };
+    setTooltip((cur) => (cur?.photo.id === photo.id ? null : data));
   }, [printDpiByPhotoId]);
-
-  const handleMouseLeave = useCallback(() => {
-    if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
-    tooltipCloseTimerRef.current = setTimeout(() => setTooltip(null), 400);
-  }, []);
 
   const collections = useMemo(() => {
     const map = new Map<string, { name: string; count: number; used: number }>();
@@ -212,6 +207,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
       {/* Photo grid */}
       <div
         className="flex-1 min-h-0 overflow-auto p-2"
+        onScroll={() => setTooltip(null)}
         style={{
           display: 'grid',
           gridTemplateColumns: '1fr 1fr',
@@ -242,13 +238,10 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
                 // Fallback channel — WKWebView can drop custom MIME types
                 dragPayload.photoId = photo.id;
                 onPhotoDragStart(photo.id);
-                handleMouseLeave();
               }}
               onDragEnd={() => {
                 dragPayload.photoId = null;
               }}
-              onMouseEnter={(e) => handleMouseEnter(photo, e)}
-              onMouseLeave={handleMouseLeave}
             >
               {/* Thumbnail — inline styles for guaranteed rendering */}
               <div
@@ -321,8 +314,21 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
                 )}
               </div>
 
-              {/* Filename — click the copy icon to copy (for search / agent feedback) */}
-              <div className="px-1.5 py-1 flex items-center gap-1">
+              {/* Bottom bar — info icon + filename. Clicking the bar pins
+                  the photo tooltip (click again to close). The copy button
+                  only exists on hover (display, not opacity): it pushes
+                  the name aside when shown and reserves NO space and
+                  truncates nothing when hidden. */}
+              <div
+                data-photo-tooltip-trigger
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const card = e.currentTarget.parentElement;
+                  if (card) toggleTooltip(photo, card);
+                }}
+                className="px-1.5 py-1 flex items-center gap-1 cursor-pointer rounded-b-md hover:bg-bg-elevated/70"
+              >
+                <Info size={10} className="text-text-muted flex-shrink-0" />
                 <span className="text-[10px] text-text-muted truncate flex-1">{photo.filename}</span>
                 <button
                   onClick={(e) => {
@@ -330,7 +336,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
                     copyFilename(photo.filename, photo.id);
                   }}
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity p-0.5 text-text-muted hover:text-text-primary cursor-pointer flex-shrink-0"
+                  className="hidden group-hover:block p-0.5 text-text-muted hover:text-text-primary cursor-pointer flex-shrink-0"
                   title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
                   aria-label="Copy filename"
                 >
@@ -349,19 +355,12 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
 
       {/* Hint */}
       <div className="px-3 py-2 text-[10px] text-text-muted border-t border-border text-center">
-        Drag to place · Click placed photo to jump · ⌥-drag a photo onto another to swap
+        Drag to place · Click badge to jump · Click ⓘ bar for photo info · ⌥-drag to swap
       </div>
 
-      {/* Delayed tooltip */}
+      {/* Pinned tooltip — click the bar again, the X, or anywhere outside to close */}
       {tooltip && (
-        <PhotoTooltip
-          data={tooltip}
-          bridgeSide={tooltip.side === 'left' ? 'right' : 'left'}
-          onMouseEnter={() => {
-            if (tooltipCloseTimerRef.current) clearTimeout(tooltipCloseTimerRef.current);
-          }}
-          onMouseLeave={() => setTooltip(null)}
-        />
+        <PhotoTooltip data={tooltip} onClose={() => setTooltip(null)} />
       )}
     </div>
   );

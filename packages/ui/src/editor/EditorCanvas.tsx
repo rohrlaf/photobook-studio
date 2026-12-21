@@ -47,10 +47,6 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
   const [dragOverPage, setDragOverPage] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(1);
   const [canvasTooltip, setCanvasTooltip] = useState<TooltipData | null>(null);
-  const canvasTooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Delayed close so the pointer can travel from the badge to the tooltip
-  // (e.g. to click the copy button) without the tooltip disappearing.
-  const canvasTooltipCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Images that failed to load — shown with a visible badge instead of
   // failing silently, and logged to the Rust terminal for diagnosis.
   const [failedImageFrames, setFailedImageFrames] = useState<Set<string>>(new Set());
@@ -642,6 +638,12 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
     if (editingFrameId && selectedFrameId !== editingFrameId) exitEditMode();
   }, [selectedFrameId, editingFrameId, exitEditMode]);
 
+  // A pinned canvas tooltip belongs to the selected frame — close it when
+  // the selection or spread moves elsewhere (jump-to-page, arrow keys, …).
+  useEffect(() => {
+    setCanvasTooltip(null);
+  }, [selectedFrameId, selectedPageIndex, state.currentSpreadIndex]);
+
   // ── Wheel zoom on photo while in edit mode (debounced transaction) ──
   const handlePhotoWheel = useCallback((e: React.WheelEvent, frame: EditorFrame, pageIndex: number) => {
     if (editingFrameId !== frame.id || frame.content.type !== 'image') return;
@@ -1068,46 +1070,39 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                     })()}
 
                     {/* Selected frame info badge — orientation icon, ratio,
-                        print dpi and an info icon. Hovering the badge opens
-                        the shared photo tooltip; the photo itself no longer
-                        triggers it, keeping the canvas calm. Low print dpi
-                        folds into this badge (orange warning) instead of a
+                        print dpi and an info icon. CLICKING the badge pins
+                        the shared photo tooltip (click again to close);
+                        hovering never opens anything. Low print dpi folds
+                        into this badge (orange warning) instead of a
                         separate warning badge. */}
                     {isSelected && !isEditing && frame.content.type === 'image' && photo && (
                       <div
-                        className="absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-help"
-                        onMouseEnter={(e) => {
-                          if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
-                          if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
+                        data-photo-tooltip-trigger
+                        className="absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
                           // Fixed position next to the image, aligned with the
-                          // badge (short path along the frame edge — never a
-                          // diagonal across the spread). Side = whichever side
-                          // of the frame has room; the transparent bridge on
-                          // the image-facing side keeps the pointer path from
-                          // hovering other pictures.
+                          // badge (short hop along the frame edge). Side =
+                          // whichever side of the frame has room.
                           const badgeEl = e.currentTarget as HTMLElement;
                           const frameEl = badgeEl.closest('[data-frame-id]');
                           const frameRect = frameEl?.getBoundingClientRect();
                           const badgeRect = badgeEl.getBoundingClientRect();
                           const vw = window.innerWidth;
-                          const W = 300 + 12;
+                          const W = 300 + 8;
                           const spaceRight = frameRect ? vw - frameRect.right : 0;
                           const spaceLeft = frameRect ? frameRect.left : 0;
                           const side: 'left' | 'right' =
-                            spaceRight >= W + 8 ? 'right'
-                            : spaceLeft >= W + 8 ? 'left'
+                            spaceRight >= W ? 'right'
+                            : spaceLeft >= W ? 'left'
                             : spaceRight >= spaceLeft ? 'right' : 'left';
                           const anchorX = side === 'right'
                             ? (frameRect?.right ?? e.clientX)
                             : (frameRect?.left ?? e.clientX);
                           const anchorY = badgeRect.top;
-                          canvasTooltipTimer.current = setTimeout(() => {
-                            setCanvasTooltip({ photo, x: anchorX, y: anchorY, printDpi, side });
-                          }, 300);
-                        }}
-                        onMouseLeave={() => {
-                          if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
-                          canvasTooltipCloseTimer.current = setTimeout(() => setCanvasTooltip(null), 400);
+                          const data: TooltipData = { photo, x: anchorX, y: anchorY, printDpi, side };
+                          setCanvasTooltip((cur) => (cur?.photo.id === photo.id ? null : data));
                         }}
                       >
                         <OrientationIcon photo={photo} size={12} />
@@ -1705,16 +1700,9 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
         })}
       </div>
 
-      {/* Canvas photo tooltip */}
+      {/* Canvas photo tooltip — pinned by clicking the frame badge */}
       {canvasTooltip && !openMenu && (
-        <PhotoTooltip
-          data={canvasTooltip}
-          bridgeSide={canvasTooltip.side === 'left' ? 'right' : 'left'}
-          onMouseEnter={() => {
-            if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
-          }}
-          onMouseLeave={() => setCanvasTooltip(null)}
-        />
+        <PhotoTooltip data={canvasTooltip} onClose={() => setCanvasTooltip(null)} />
       )}
 
       {/* Swap mode feedback — banner + drag ghost following the cursor */}
