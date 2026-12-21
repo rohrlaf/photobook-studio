@@ -9,6 +9,7 @@ import {
 import { useEditorState, type EditorDoc, type EditorPhoto, type EditorFrame } from './useEditorState';
 import { EditorCanvas } from './EditorCanvas';
 import { PhotoPanel } from './PhotoPanel';
+import { effectivePrintDpi } from './imageGeometry';
 import { PagesPanel } from './PagesPanel';
 import { LayoutPicker } from '../components/LayoutPicker';
 import { PromptDialog, ConfirmDialog } from '../components/Modal';
@@ -248,7 +249,27 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
   // Persist the effective object-position anchor before the first manual
   // zoom/pan from the properties panel, so the smart default stops applying
   // (avoids a visual jump when the anchor would otherwise flip to center)
-  const currentPageNumbers = useMemo(
+    // Effective print DPI per photo id — feeds the shared tooltip's Print row
+  // in the Photos panel, so panel and editor tooltips show the same info.
+  const printDpiByPhotoId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const spread of state.doc.spreads) {
+      for (const page of spread.pages) {
+        for (const frame of page.frames) {
+          if (frame.content.type !== 'image') continue;
+          const photoId = (frame.content as any).photoId;
+          if (!photoId || map.has(photoId)) continue;
+          const photo = state.photos.find((p) => p.id === photoId);
+          if (!photo) continue;
+          const dpi = effectivePrintDpi(frame, photo);
+          if (dpi != null) map.set(photoId, dpi);
+        }
+      }
+    }
+    return map;
+  }, [state.doc, state.photos]);
+
+const currentPageNumbers = useMemo(
     () => currentSpread?.pages.map((p) => p.number) ?? [],
     [currentSpread]
   );
@@ -753,6 +774,7 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
                 onPhotoDragStart={handlePhotoDragStart}
                 onJumpToPage={handleJumpToPage}
                 currentPageNumbers={currentPageNumbers}
+                printDpiByPhotoId={printDpiByPhotoId}
               />
             ) : (
               <PagesPanel

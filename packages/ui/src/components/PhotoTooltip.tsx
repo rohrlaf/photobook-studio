@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
-import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle } from 'lucide-react';
+import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle, Copy } from 'lucide-react';
 
 /** Orientation icon matching the frame badge (RectangleHorizontal/Vertical). */
 export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; height: number }; size?: number }) {
@@ -10,52 +11,101 @@ export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; 
 }
 
 // ============================================================================
-// Shared Photo Tooltip — used by PhotoPanel and EditorCanvas
+// Shared Photo Tooltip — the single tooltip component used by both the
+// editor canvas (via the frame badge) and the Photos panel. Same rows,
+// same information, everywhere.
 // ============================================================================
 
 export interface TooltipData {
   photo: EditorPhoto;
   x: number;
   y: number;
-  /** Effective print resolution of this placement (canvas only) */
+  /** Effective print resolution of this placement (when computable) */
   printDpi?: number | null;
 }
 
-export function PhotoTooltip({ data }: { data: TooltipData }) {
+/** Clipboard copy with a textarea fallback for WKWebView. */
+async function copyText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  }
+}
+
+export function PhotoTooltip({ data, onMouseEnter, onMouseLeave }: {
+  data: TooltipData;
+  /** Hover-intent handlers so the pointer can travel from the trigger to the
+      tooltip (e.g. to reach the copy button) without it closing. */
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
+}) {
   const { photo } = data;
   const captureDate = extractCaptureDate(photo.filename);
   const orientation = photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square';
+  const [copied, setCopied] = useState(false);
 
   // Flip near the right/bottom window edge so values are never clipped
-  const TOOLTIP_W = 280;
+  const TOOLTIP_W = 300;
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
   const left = data.x + 16 + TOOLTIP_W > vw ? Math.max(8, data.x - TOOLTIP_W - 16) : data.x + 16;
-  const top = Math.max(8, Math.min(data.y + 16, vh - 240));
+  const top = Math.max(8, Math.min(data.y + 16, vh - 280));
+
+  const onCopy = async () => {
+    await copyText(photo.filename);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
 
   return (
     <div
-      className="fixed z-[999] pointer-events-none bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3 max-w-[280px]"
+      className="fixed z-[999] bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3 max-w-[300px]"
       style={{ left, top }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
     >
-      <div className="text-xs font-semibold text-text-primary mb-1.5 truncate" title={photo.filename}>
-        {photo.filename}
+      {/* Filename — full name plus copy button, so the name can be pasted
+          into instructions for the designing agent. */}
+      <div className="flex items-start gap-1.5 mb-1.5">
+        <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1">
+          {photo.filename}
+        </div>
+        <button
+          onClick={onCopy}
+          title={copied ? 'Copied!' : 'Copy photo name'}
+          className="flex-shrink-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer"
+        >
+          {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
+        </button>
       </div>
       <div className="space-y-1 text-[11px] text-text-secondary">
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Resolution</span>
-          <span>{photo.width} × {photo.height}px</span>
-        </div>
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Ratio</span>
-          <span className="flex items-center gap-1"><OrientationIcon photo={photo} />{formatRatio(photo.aspectRatio)} · {orientation}</span>
-        </div>
         {captureDate && (
           <div className="flex justify-between gap-4">
             <span className="text-text-muted">Captured</span>
             <span>{captureDate}</span>
           </div>
         )}
+        <div className="flex justify-between gap-4">
+          <span className="text-text-muted">Resolution</span>
+          <span>{photo.width} × {photo.height}px</span>
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-text-muted">Ratio</span>
+          <span>{formatRatio(photo.aspectRatio)}</span>
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-text-muted">Orientation</span>
+          <span className="flex items-center gap-1"><OrientationIcon photo={photo} />{orientation}</span>
+        </div>
         <div className="flex justify-between gap-4">
           <span className="text-text-muted">Collection</span>
           <span className="truncate max-w-[140px]">{photo.collectionName}</span>
