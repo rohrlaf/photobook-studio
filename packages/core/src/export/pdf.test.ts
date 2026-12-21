@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
-import { exportPdf, computeFrameExtension } from './pdf.js';
+import { exportPdf, computeFrameExtension, sanitizeFilename } from './pdf.js';
 import { COVER_OVERHANG_PT } from '../document/cover.js';
 import type { PhotobookDocument } from '@photobook/types';
 
@@ -201,4 +201,31 @@ describe('exportPdf cover geometry', () => {
     },
     30000,
   );
+});
+
+describe('sanitizeFilename', () => {
+  it('collapses invalid runs to a single dash and trims edge dashes', () => {
+    expect(sanitizeFilename('My Book!!')).toBe('My-Book');
+    expect(sanitizeFilename('japan/a4: 2026')).toBe('japan-a4-2026');
+    expect(sanitizeFilename('--x--')).toBe('x');
+    expect(sanitizeFilename('a-!-b')).toBe('a---b');
+    expect(sanitizeFilename('a--!!--b')).toBe('a-----b');
+  });
+
+  it('falls back to photobook for empty or fully-invalid titles', () => {
+    expect(sanitizeFilename('')).toBe('photobook');
+    expect(sanitizeFilename('---')).toBe('photobook');
+    expect(sanitizeFilename('***')).toBe('photobook');
+  });
+
+  it('handles unicode and emoji like the original regex did', () => {
+    expect(sanitizeFilename('Ünïcödé🎉emoji')).toBe('n-c-d-emoji');
+  });
+
+  it('is linear on dash-heavy input (ReDoS regression)', () => {
+    const dashHeavy = 'a' + '-'.repeat(100000) + 'b';
+    const start = performance.now();
+    expect(sanitizeFilename(dashHeavy)).toBe('a' + '-'.repeat(100000) + 'b');
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

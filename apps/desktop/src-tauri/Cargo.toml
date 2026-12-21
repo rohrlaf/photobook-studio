@@ -26,9 +26,6 @@ tokio = { version = "1", features = ["full"] }
 image = { version = "0.25", features = ["jpeg", "png", "webp", "tiff"] }
 kamadak-exif = "0.5"
 
-# PDF generation
-printpdf = "0.7"
-
 # Git operations
 git2 = "0.19"
 
