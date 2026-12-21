@@ -46,7 +46,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [dragOverPage, setDragOverPage] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(1);
-  const [canvasTooltip, setCanvasTooltip] = useState<TooltipData | null>(null);
+  const [canvasTooltip, setCanvasTooltip] = useState<{ frameId: string; pageIndex: number; spreadIndex: number; data: TooltipData } | null>(null);
   // Images that failed to load — shown with a visible badge instead of
   // failing silently, and logged to the Rust terminal for diagnosis.
   const [failedImageFrames, setFailedImageFrames] = useState<Set<string>>(new Set());
@@ -638,10 +638,18 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
     if (editingFrameId && selectedFrameId !== editingFrameId) exitEditMode();
   }, [selectedFrameId, editingFrameId, exitEditMode]);
 
-  // A pinned canvas tooltip belongs to the selected frame — close it when
-  // the selection or spread moves elsewhere (jump-to-page, arrow keys, …).
+  // A pinned canvas tooltip belongs to its frame — close it when the
+  // selection or spread moves elsewhere (jump-to-page, arrow keys, …).
+  // Clicking the badge itself selects its frame, which must NOT close it.
   useEffect(() => {
-    setCanvasTooltip(null);
+    setCanvasTooltip((cur) => {
+      if (!cur) return cur;
+      return cur.frameId === selectedFrameId &&
+        cur.pageIndex === selectedPageIndex &&
+        cur.spreadIndex === state.currentSpreadIndex
+        ? cur
+        : null;
+    });
   }, [selectedFrameId, selectedPageIndex, state.currentSpreadIndex]);
 
   // ── Wheel zoom on photo while in edit mode (debounced transaction) ──
@@ -746,6 +754,28 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
     return 'Cover';
   };
 
+  // Frame border as { color, width } — drawn as an overlay CHILD (an inset
+  // box-shadow paints below the <img> and is invisible on filled photo
+  // frames), which also allows per-side control for the cover overhang
+  // extension. Null = no visible border (unselected, idle frame).
+  const frameBorderState = (frame: EditorFrame, pageIndex: number): { color: string; width: number } | null => {
+    if (swapDrag?.targetFrameId === frame.id) return { color: 'var(--color-accent)', width: 3 };
+    if (swapDrag?.frameId === frame.id) return { color: 'var(--color-accent-strong)', width: 2 };
+    if (frame.id === highlightedFrameId) return { color: 'var(--color-accent)', width: 3 };
+    if (dragOverFrameId === frame.id) return { color: 'var(--color-accent)', width: 2 };
+    if (flashFrameId === frame.id) return { color: 'var(--color-accent-strong)', width: 2 };
+    if (frame.id === selectedFrameId && pageIndex === selectedPageIndex) return { color: 'var(--color-accent-strong)', width: 2 };
+    return null;
+  };
+
+  // Cover board overhang: edge-touching image frames extend through it at
+  // export. The border overlay omits those sides; panel-level segments
+  // complete the outline out to the board edges.
+  const coverExtension = (frame: EditorFrame): { top: boolean; bottom: boolean } => {
+    if (!isCover || ohPx <= 0 || frame.content.type !== 'image') return { top: false, bottom: false };
+    return { top: frame.y <= 0.5, bottom: frame.y + frame.height >= doc.pageHeight - 0.5 };
+  };
+
   return (
     <div
       ref={viewportRef}
@@ -846,7 +876,6 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
               .map((frame) => {
                 const isSelected = frame.id === selectedFrameId && pageIndex === selectedPageIndex;
                 const isEditing = frame.id === editingFrameId;
-                const isHighlighted = frame.id === highlightedFrameId;
                 // While this frame's menu is open, let the menu escape the
                 // frame's clip and lift the whole frame above siblings so
                 // the dropdown is never cut off or painted over.
@@ -862,7 +891,8 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                 // extending beyond the frame (dimmed), without changing the view
                 const showOverflow = (isSelected || isEditing) && !!geo && !!photo;
                 const isSwapTarget = swapDrag?.targetFrameId === frame.id;
-                const isSwapSource = swapDrag?.frameId === frame.id && !isSwapTarget;
+                const border = frameBorderState(frame, pageIndex);
+                const ext = coverExtension(frame);
                 return (
                   <div
                     key={frame.id}
@@ -883,23 +913,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       // Frame rotation (e.g. 90° vertical spine text) — rotates
                       // about the frame center like the PDF export does
                       transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
-                      // Inset box-shadow draws INSIDE the frame — no visual size change.
-                      // Flat blue borders only (like the active page cards) — no outer glow.
-                      boxShadow: isSwapTarget
-                        ? 'inset 0 0 0 3px var(--color-accent)'
-                        : isSwapSource
-                          ? 'inset 0 0 0 2px var(--color-accent-strong)'
-                          : isHighlighted
-                        ? 'inset 0 0 0 3px var(--color-accent)'
-                        : dragOverFrameId === frame.id
-                          ? 'inset 0 0 0 2px var(--color-accent)'
-                          : flashFrameId === frame.id
-                            ? 'inset 0 0 0 2px var(--color-accent-strong)'
-                            : isSelected
-                          ? 'inset 0 0 0 2px var(--color-accent-strong)'
-                          : 'inset 0 0 0 1px rgba(0,0,0,0.1)',
                       cursor: isSwapTarget ? 'copy' : isPanningContent ? 'grabbing' : isEditing ? 'grab' : 'move',
-                      transition: 'box-shadow 0.8s',
                     }}
                     onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
                     onWheel={(e) => handlePhotoWheel(e, frame, pageIndex)}
@@ -1069,19 +1083,26 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       );
                     })()}
 
-                    {/* Selected frame info badge — info icon first, then
-                        orientation icon, ratio and print dpi. CLICKING the
-                        badge pins the shared photo tooltip (click again to
-                        close); hovering never opens anything. Low print dpi
-                        folds into this badge (orange warning) instead of a
-                        separate warning badge. */}
-                    {isSelected && !isEditing && frame.content.type === 'image' && photo && (
+                    {/* Frame info badge — info icon first, then orientation
+                        icon, ratio and print dpi. Visible on hover like the
+                        frame actions, or when selected. CLICKING the badge
+                        selects (focuses) the frame and pins the shared photo
+                        tooltip (click again to close); hovering never opens
+                        anything. Low print dpi folds into this badge (orange
+                        warning) instead of a separate warning badge. */}
+                    {!isEditing && frame.content.type === 'image' && photo && (
                       <div
                         data-photo-tooltip-trigger
-                        className="absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer"
+                        className={`absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer transition-opacity ${
+                          isSelected
+                            ? 'opacity-100 pointer-events-auto'
+                            : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
+                        }`}
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
+                          // Clicking the badge also focuses the frame.
+                          if (!isSelected) actions.selectFrame(frame.id, pageIndex);
                           // The tooltip opens immediately next to the badge
                           // (bottom-aligned with it), overlaying the photo —
                           // predictable now that it is clicked on demand.
@@ -1096,11 +1117,15 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             },
                             printDpi,
                           };
-                          setCanvasTooltip((cur) => (cur?.photo.id === photo.id ? null : data));
+                          setCanvasTooltip((cur) => (cur?.frameId === frame.id
+                            ? null
+                            : { frameId: frame.id, pageIndex, spreadIndex: state.currentSpreadIndex, data }));
                         }}
                       >
                         <Info size={11} className="opacity-60" />
-                        <OrientationIcon photo={photo} size={12} />
+                        <span className="text-white/80 flex items-center">
+                          <OrientationIcon photo={photo} size={12} />
+                        </span>
                         <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
                         {printDpi !== null && (
                           <span className={`flex items-center gap-0.5 ${lowDpi ? 'text-orange-300' : 'text-white/80'}`}>
@@ -1412,6 +1437,28 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       </div>
                     )}
 
+                    {/* Frame border — overlay child (an inset box-shadow
+                        paints below the <img> and is invisible on filled
+                        photo frames). Per-side widths: sides that extend
+                        through the cover overhang are omitted here and
+                        completed by the panel-level overhang segments, so
+                        the outline is one clean rectangle out to the board
+                        edges (no double lines at the content boundary). */}
+                    {border && (
+                      <div
+                        className="absolute inset-0 pointer-events-none z-[90]"
+                        style={{
+                          borderStyle: 'solid',
+                          borderColor: border.color,
+                          borderWidth: border.width,
+                          borderTopWidth: ext.top ? 0 : border.width,
+                          borderBottomWidth: ext.bottom ? 0 : border.width,
+                          boxSizing: 'border-box',
+                          transition: 'border-color 0.8s',
+                        }}
+                      />
+                    )}
+
                     {/* Resize handles */}
                     {isSelected && RESIZE_HANDLES.map((handle) => (
                       <div
@@ -1425,20 +1472,6 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         onMouseDown={(e) => handleResizeMouseDown(e, handle, pageIndex)}
                       />
                     ))}
-
-                    {/* Jump highlight — drawn as an overlay ON TOP of the
-                        photo: an inset box-shadow on the frame itself paints
-                        below the <img> child and is invisible on filled
-                        photo frames. */}
-                    {isHighlighted && (
-                      <div
-                        className="absolute inset-0 pointer-events-none z-[90]"
-                        style={{
-                          border: '3px solid var(--color-accent)',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                    )}
                   </div>
                 );
               })}
@@ -1542,40 +1575,36 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
               return strips;
             })}
 
-            {/* Selection outline through the overhang — the frame's blue
-                border stops at the page content boundary (exactly where the
-                red guide lines run on the cover), while the photo extends
-                through the overhang to the panel edge. Draw the border
-                segments in the overhang area too, so the selected frame
-                visibly reaches the board edges exactly like the photo. */}
+            {/* Cover overhang border segments — for edge-touching image
+                frames the border overlay omits the top/bottom sides (they
+                extend through the board overhang at export); these segments
+                complete the outline out to the panel (board) edges, so the
+                frame border reaches the page edges exactly like the photo
+                does — one clean rectangle, no double lines. */}
             {isCover && ohPx > 0 && page.frames.map((frame) => {
-              if (frame.content.type !== 'image') return null;
-              const isSel = frame.id === selectedFrameId && pageIndex === selectedPageIndex;
-              const isHl = frame.id === highlightedFrameId;
-              if (!isSel && !isHl) return null;
-              const touchTop = frame.y <= 0.5;
-              const touchBottom = frame.y + frame.height >= doc.pageHeight - 0.5;
-              if (!touchTop && !touchBottom) return null;
+              const border = frameBorderState(frame, pageIndex);
+              if (!border) return null;
+              const ext = coverExtension(frame);
+              if (!ext.top && !ext.bottom) return null;
               const u = PT_TO_PX * scale;
-              const color = isSel ? 'var(--color-accent-strong)' : 'var(--color-accent)';
-              const t = 2; // matches the frame's inset box-shadow thickness
+              const t = border.width;
               const seg = (key: string, style: React.CSSProperties) => (
-                <div key={key} className="absolute pointer-events-none" style={{ ...style, background: color }} />
+                <div key={key} className="absolute pointer-events-none" style={{ ...style, background: border.color }} />
               );
               return (
                 <>
-                  {touchTop && (
+                  {ext.top && (
                     <>
-                      {seg(`${frame.id}-oh-sel-top`, { left: frame.x * u, top: 0, width: frame.width * u, height: t })}
-                      {seg(`${frame.id}-oh-sel-tl`, { left: frame.x * u, top: 0, width: t, height: ohPx })}
-                      {seg(`${frame.id}-oh-sel-tr`, { left: (frame.x + frame.width) * u - t, top: 0, width: t, height: ohPx })}
+                      {seg(`${frame.id}-oh-b-top`, { left: frame.x * u, top: 0, width: frame.width * u, height: t })}
+                      {seg(`${frame.id}-oh-b-tl`, { left: frame.x * u, top: 0, width: t, height: ohPx })}
+                      {seg(`${frame.id}-oh-b-tr`, { left: (frame.x + frame.width) * u - t, top: 0, width: t, height: ohPx })}
                     </>
                   )}
-                  {touchBottom && (
+                  {ext.bottom && (
                     <>
-                      {seg(`${frame.id}-oh-sel-bottom`, { left: frame.x * u, top: ohPx + pageH + ohPx - t, width: frame.width * u, height: t })}
-                      {seg(`${frame.id}-oh-sel-bl`, { left: frame.x * u, top: ohPx + pageH, width: t, height: ohPx })}
-                      {seg(`${frame.id}-oh-sel-br`, { left: (frame.x + frame.width) * u - t, top: ohPx + pageH, width: t, height: ohPx })}
+                      {seg(`${frame.id}-oh-b-bottom`, { left: frame.x * u, top: ohPx + pageH + ohPx - t, width: frame.width * u, height: t })}
+                      {seg(`${frame.id}-oh-b-bl`, { left: frame.x * u, top: ohPx + pageH, width: t, height: ohPx })}
+                      {seg(`${frame.id}-oh-b-br`, { left: (frame.x + frame.width) * u - t, top: ohPx + pageH, width: t, height: ohPx })}
                     </>
                   )}
                 </>
@@ -1736,7 +1765,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
 
       {/* Canvas photo tooltip — pinned by clicking the frame badge */}
       {canvasTooltip && !openMenu && (
-        <PhotoTooltip data={canvasTooltip} onClose={() => setCanvasTooltip(null)} />
+        <PhotoTooltip data={canvasTooltip.data} onClose={() => setCanvasTooltip(null)} />
       )}
 
       {/* Swap mode feedback — banner + drag ghost following the cursor */}

@@ -345,11 +345,6 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
         )}
       </div>
 
-      {/* Hint */}
-      <div className="px-3 py-2 text-[10px] text-text-muted border-t border-border text-center">
-        Drag to place · Click badge to jump · Click ⓘ bar for photo info · ⌥-drag to swap
-      </div>
-
       {/* Pinned tooltip — click the bar again, the X, or anywhere outside to close */}
       {tooltip && (
         <PhotoTooltip data={tooltip} onClose={() => setTooltip(null)} />
