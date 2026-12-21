@@ -525,9 +525,13 @@ export function registerTools(server: McpServer, ctx: McpContext) {
       const htmlPath = await exportHTML(projectPath, doc);
       let msg = `Preview: ${htmlPath}`;
       if (open) {
-        const { exec } = await import('child_process');
-        const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
-        exec(`${cmd} "${htmlPath}"`);
+        // execFile with an argument array — no shell interpolation of the
+        // path (CodeQL: shell-command-constructed-from-input).
+        const { execFile } = await import('child_process');
+        const win = process.platform === 'win32';
+        const cmd = process.platform === 'darwin' ? 'open' : win ? 'cmd' : 'xdg-open';
+        const args = win ? ['/c', 'start', '', htmlPath] : [htmlPath];
+        execFile(cmd, args);
         msg += `\nOpened in browser.`;
       }
       return textResult(msg);

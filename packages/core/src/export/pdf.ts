@@ -419,7 +419,13 @@ export async function exportPdf(
   const photos = collectPhotos(doc);
   const outDir = options.outputDir ?? path.join(projectPath, 'exports');
   fs.mkdirSync(outDir, { recursive: true });
-  const title = (d.meta?.title ?? 'photobook').replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '') || 'photobook';
+  // Sanitize the title for use as a filename. Keep each regex anchored and
+  // single-quantifier (linear time) — the combined /^-+|-+$/g alternation was
+  // flagged by CodeQL as polynomial ReDoS on uncontrolled document titles.
+  const title = (d.meta?.title ?? 'photobook')
+    .replace(/[^\w-]+/g, '-')
+    .replace(/^-+/, '')
+    .replace(/-+$/, '') || 'photobook';
 
   const ctx: RenderCtx = { pdf: null as any, doc, photos, projectPath, bleed, dpi, quality, warnings };
 
