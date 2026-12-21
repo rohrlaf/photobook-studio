@@ -387,10 +387,9 @@ program
 
 program
   .command('preview')
-  .description('Generate HTML preview and open in browser')
+  .description('Generate HTML preview (prints a file:// URL to open)' )
   .option('-p, --port <port>', 'Port for local server', '3000')
-  .option('--no-open', 'Do not open browser automatically')
-  .action(async (options) => {
+  .action(async () => {
     try {
       const projectDir = process.cwd();
       if (!(await isProject(projectDir))) {
@@ -403,15 +402,12 @@ program
 
       console.log(chalk.green(`✓ Preview generated: ${htmlPath}`));
 
-      if (options.open) {
-        const { exec } = await import('child_process');
-        const url = `file://${htmlPath}`;
-        const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
-        exec(`${command} "${url}"`);
-        console.log(chalk.dim(`Opened in browser: ${url}`));
-      } else {
-        console.log(chalk.dim(`Open in browser: file://${htmlPath}`));
-      }
+      // No auto-open: spawning a browser via a shell command built from
+      // input-derived paths is a shell-injection risk surface (CodeQL
+      // js/shell-command-constructed-from-input, alert #1). Print the URL
+      // instead — same approach as the MCP preview tool. The --no-open
+      // option is removed; opening is always manual now.
+      console.log(chalk.dim(`Open in browser: file://${htmlPath}`));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
       process.exit(1);
