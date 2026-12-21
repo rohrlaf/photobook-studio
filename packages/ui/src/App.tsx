@@ -19,9 +19,7 @@ import {
   getPageSettingsForProduct,
   validatePrintConfig,
 } from '@photobook/print';
-import type {
-  PrintConfiguration,
-} from '@photobook/types';
+import type { PrintConfiguration } from '@photobook/types';
 import { EditorView as InteractiveEditorView } from './editor';
 import {
   AppHeader,
@@ -77,7 +75,15 @@ interface Frame {
   height: number;
   rotation: number;
   zIndex: number;
-  content: { type: string; photoId?: string; text?: string; fit?: string; src?: string; fontSize?: number; fontFamily?: string };
+  content: {
+    type: string;
+    photoId?: string;
+    text?: string;
+    fit?: string;
+    src?: string;
+    fontSize?: number;
+    fontFamily?: string;
+  };
   constraints?: { aspectRatio?: number; aspectRatioPreset?: string };
 }
 
@@ -119,7 +125,9 @@ function App() {
     if (projectsDir) {
       try {
         localStorage.setItem('photobook:projectsDir', projectsDir);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
   }, [projectsDir]);
 
@@ -135,10 +143,8 @@ function App() {
   const allPages = doc?.spreads.flatMap((s) => s.pages) ?? [];
   // Content pages only — cover panels (number <= 0) don't add to the page
   // count or the price calculation
-  const contentPageCount = doc?.spreads.reduce(
-    (n, s) => n + s.pages.filter((p) => p.number > 0).length,
-    0,
-  ) ?? 0;
+  const contentPageCount =
+    doc?.spreads.reduce((n, s) => n + s.pages.filter((p) => p.number > 0).length, 0) ?? 0;
 
   // Load projects on mount
   useEffect(() => {
@@ -161,7 +167,9 @@ function App() {
     try {
       const last = localStorage.getItem('photobook:lastProject');
       if (last) openProject(last);
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tauri]);
 
@@ -210,7 +218,7 @@ function App() {
     setLoading(true);
     setError(null);
     try {
-      const loadedDoc = await project.load(path) as unknown as PhotobookDoc;
+      const loadedDoc = (await project.load(path)) as unknown as PhotobookDoc;
       setDoc(loadedDoc);
       setCurrentProject(path);
       setCurrentPageIndex(0);
@@ -218,12 +226,16 @@ function App() {
       setExternalChange(null);
 
       // Watch for external changes (MCP/CLI/git) → reload banner
-      project.watch(path).catch(() => { /* watcher unavailable */ });
+      project.watch(path).catch(() => {
+        /* watcher unavailable */
+      });
 
       // Persist last opened project
       try {
         localStorage.setItem('photobook:lastProject', path);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
 
       try {
         const status = await sync.status(path);
@@ -305,7 +317,7 @@ function App() {
         generate_thumbnails: true,
       });
 
-      const loadedDoc = await project.load(currentProject) as unknown as PhotobookDoc;
+      const loadedDoc = (await project.load(currentProject)) as unknown as PhotobookDoc;
       setDoc(loadedDoc);
 
       const totalImported = importResults.reduce((n, r) => n + r.imported, 0);
@@ -339,7 +351,7 @@ function App() {
     try {
       const result = await sync.pull(currentProject);
       showInfoToast(result.message);
-      const loadedDoc = await project.load(currentProject) as unknown as PhotobookDoc;
+      const loadedDoc = (await project.load(currentProject)) as unknown as PhotobookDoc;
       setDoc(loadedDoc);
       const status = await sync.status(currentProject);
       setSyncStatus(status);
@@ -500,18 +512,23 @@ function App() {
               await project.save(currentProject, appDoc as unknown as Record<string, unknown>);
             }}
             onImportPhotos={importPhotos}
-            onRegisterSave={(fn) => { editorSaveRef.current = fn; }}
+            onRegisterSave={(fn) => {
+              editorSaveRef.current = fn;
+            }}
           />
         )}
 
         {view === 'photos' && doc && (
-          <PhotosView doc={doc} onJumpToPage={(pageNum) => {
-            const idx = allPages.findIndex((p) => p.number === pageNum);
-            if (idx >= 0) {
-              setCurrentPageIndex(idx);
-              setView('editor');
-            }
-          }} />
+          <PhotosView
+            doc={doc}
+            onJumpToPage={(pageNum) => {
+              const idx = allPages.findIndex((p) => p.number === pageNum);
+              if (idx >= 0) {
+                setCurrentPageIndex(idx);
+                setView('editor');
+              }
+            }}
+          />
         )}
 
         {view === 'print' && doc && currentProject && (
@@ -541,7 +558,11 @@ function App() {
           footer={
             <>
               <DialogButton onClick={() => setNewProjectOpen(false)}>Cancel</DialogButton>
-              <DialogButton primary onClick={confirmCreateProject} disabled={!newProjectName.trim()}>
+              <DialogButton
+                primary
+                onClick={confirmCreateProject}
+                disabled={!newProjectName.trim()}
+              >
                 Create Photobook
               </DialogButton>
             </>
@@ -566,24 +587,42 @@ function App() {
                 className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none cursor-pointer"
               >
                 {Object.entries(PAGE_SIZE_PRESETS).map(([id, p]) => (
-                  <option key={id} value={id}>{p.label}</option>
+                  <option key={id} value={id}>
+                    {p.label}
+                  </option>
                 ))}
               </select>
             </div>
             <div className="rounded-lg border border-accent/40 bg-accent-subtle p-3.5 text-xs leading-relaxed">
-              <div className="font-semibold text-text-primary mb-1.5">Recommended: let your agent build the book</div>
+              <div className="font-semibold text-text-primary mb-1.5">
+                Recommended: let your agent build the book
+              </div>
               <p className="text-text-secondary">
-                Photobook is agent-native — this app ships an MCP server your coding agent can drive.
-                Ask your agent to create and configure the project for you:
+                Photobook is agent-native — this app ships an MCP server your coding agent can
+                drive. Ask your agent to create and configure the project for you:
               </p>
               <ul className="list-disc pl-4 mt-1.5 space-y-1 text-text-secondary">
-                <li><code className="text-text-primary">photobook_create_project</code> — create with a size preset + wrap-around cover</li>
-                <li><code className="text-text-primary">photobook_import_photos</code> — import a folder (subfolders become collections)</li>
-                <li><code className="text-text-primary">photobook_auto_layout</code> / <code className="text-text-primary">photobook_fill_spread</code> — draft the layouts</li>
-                <li><code className="text-text-primary">photobook_export_pdf</code> — print-ready PDF for Saal / Pixum</li>
+                <li>
+                  <code className="text-text-primary">photobook_create_project</code> — create with
+                  a size preset + wrap-around cover
+                </li>
+                <li>
+                  <code className="text-text-primary">photobook_import_photos</code> — import a
+                  folder (subfolders become collections)
+                </li>
+                <li>
+                  <code className="text-text-primary">photobook_auto_layout</code> /{' '}
+                  <code className="text-text-primary">photobook_fill_spread</code> — draft the
+                  layouts
+                </li>
+                <li>
+                  <code className="text-text-primary">photobook_export_pdf</code> — print-ready PDF
+                  for Saal / Pixum
+                </li>
               </ul>
               <p className="mt-2 text-text-muted">
-                The form above creates an empty project manually — then fill it via your agent or the editor.
+                The form above creates an empty project manually — then fill it via your agent or
+                the editor.
               </p>
             </div>
           </div>
@@ -639,7 +678,7 @@ function PhotosView({
   const [selectedCollection, setSelectedCollection] = useState<string | null>(null);
 
   const allPhotos = doc.collections.flatMap((c) =>
-    c.photos.map((p) => ({ ...p, collectionName: c.name, collectionId: c.id }))
+    c.photos.map((p) => ({ ...p, collectionName: c.name, collectionId: c.id })),
   );
 
   const filteredPhotos = allPhotos.filter((p) => {
@@ -661,8 +700,12 @@ function PhotosView({
           title="Filter photos by usage"
         >
           <option value="all">All photos ({allPhotos.length})</option>
-          <option value="used">✅ Used ({allPhotos.filter((p) => p.placements.length > 0).length})</option>
-          <option value="unused">⏳ Unused ({allPhotos.filter((p) => p.placements.length === 0).length})</option>
+          <option value="used">
+            ✅ Used ({allPhotos.filter((p) => p.placements.length > 0).length})
+          </option>
+          <option value="unused">
+            ⏳ Unused ({allPhotos.filter((p) => p.placements.length === 0).length})
+          </option>
         </select>
 
         <select
@@ -673,7 +716,9 @@ function PhotosView({
         >
           <option value="">All collections</option>
           {doc.collections.map((c) => (
-            <option key={c.id} value={c.id}>📁 {c.name} ({c.photos.length})</option>
+            <option key={c.id} value={c.id}>
+              📁 {c.name} ({c.photos.length})
+            </option>
           ))}
         </select>
       </div>
@@ -681,19 +726,20 @@ function PhotosView({
       <div style={styles.photoList}>
         {filteredPhotos.map((photo) => (
           <div key={photo.id} style={styles.photoRow}>
-            <div style={styles.photoStatus}>
-              {photo.placements.length > 0 ? '✅' : '⏳'}
-            </div>
+            <div style={styles.photoStatus}>{photo.placements.length > 0 ? '✅' : '⏳'}</div>
             <div style={styles.photoDetails}>
               <div style={styles.photoFilename}>{photo.filename}</div>
               <div style={styles.dimText}>
-                📁 {photo.collectionName} · {photo.width}×{photo.height} · {photo.aspectRatio.toFixed(2)}:1
+                📁 {photo.collectionName} · {photo.width}×{photo.height} ·{' '}
+                {photo.aspectRatio.toFixed(2)}:1
               </div>
             </div>
             <div style={styles.photoPages}>
               {photo.placements.length > 0 ? (
                 <>
-                  <span style={styles.dimText}>On page{photo.placements.length > 1 ? 's' : ''}:</span>
+                  <span style={styles.dimText}>
+                    On page{photo.placements.length > 1 ? 's' : ''}:
+                  </span>
                   {photo.placements.map((p, i) => (
                     <button
                       key={i}
@@ -735,12 +781,22 @@ function PrintView({
   onConfigChange: (config: PrintConfiguration) => void;
 }) {
   const services = listPrintServices();
-  const [selectedServiceId, setSelectedServiceId] = useState<string>(doc.printConfig?.serviceId ?? services[0]?.id ?? '');
-  const [selectedProductId, setSelectedProductId] = useState<string>(doc.printConfig?.productId ?? '');
+  const [selectedServiceId, setSelectedServiceId] = useState<string>(
+    doc.printConfig?.serviceId ?? services[0]?.id ?? '',
+  );
+  const [selectedProductId, setSelectedProductId] = useState<string>(
+    doc.printConfig?.productId ?? '',
+  );
   const [selectedSizeId, setSelectedSizeId] = useState<string>(doc.printConfig?.sizeId ?? '');
-  const [selectedBindingId, setSelectedBindingId] = useState<string>(doc.printConfig?.bindingId ?? '');
-  const [selectedPaperId, setSelectedPaperId] = useState<string>(doc.printConfig?.paperTypeId ?? '');
-  const [selectedCoverId, setSelectedCoverId] = useState<string>(doc.printConfig?.coverMaterialId ?? '');
+  const [selectedBindingId, setSelectedBindingId] = useState<string>(
+    doc.printConfig?.bindingId ?? '',
+  );
+  const [selectedPaperId, setSelectedPaperId] = useState<string>(
+    doc.printConfig?.paperTypeId ?? '',
+  );
+  const [selectedCoverId, setSelectedCoverId] = useState<string>(
+    doc.printConfig?.coverMaterialId ?? '',
+  );
 
   const service = getPrintService(selectedServiceId);
   const product = service?.products.find((p) => p.id === selectedProductId) ?? service?.products[0];
@@ -788,8 +844,12 @@ function PrintView({
   };
 
   const estimate = product ? estimateCost(config) : null;
-  const validation = product ? validatePrintConfig(config) : { valid: false, errors: ['No product selected'] };
-  const pageSettings = product ? getPageSettingsForProduct(selectedServiceId, product.id, selectedSizeId) : null;
+  const validation = product
+    ? validatePrintConfig(config)
+    : { valid: false, errors: ['No product selected'] };
+  const pageSettings = product
+    ? getPageSettingsForProduct(selectedServiceId, product.id, selectedSizeId)
+    : null;
 
   const [applyFeedback, setApplyFeedback] = useState(false);
 
@@ -804,8 +864,8 @@ function PrintView({
     <div style={styles.viewContainer}>
       <h2>🖨️ Print & Cost Estimation</h2>
       <p style={styles.dimText}>
-        Configure your print product and see an estimated cost. Export a print-ready PDF
-        that matches the service's specifications.
+        Configure your print product and see an estimated cost. Export a print-ready PDF that
+        matches the service's specifications.
       </p>
 
       <div style={styles.printLayout}>
@@ -843,7 +903,9 @@ function PrintView({
                 onChange={(e) => setSelectedProductId(e.target.value)}
               >
                 {service.products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
                 ))}
               </select>
               {product && <p style={styles.dimText}>{product.description}</p>}
@@ -867,7 +929,8 @@ function PrintView({
                     <div>{s.name}</div>
                     {s.priceModifier !== 0 && (
                       <div style={s.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
-                        {s.priceModifier > 0 ? '+' : ''}{s.priceModifier.toFixed(2)} €
+                        {s.priceModifier > 0 ? '+' : ''}
+                        {s.priceModifier.toFixed(2)} €
                       </div>
                     )}
                   </div>
@@ -894,7 +957,8 @@ function PrintView({
                     <div>{b.name}</div>
                     {b.priceModifier !== 0 && (
                       <div style={b.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
-                        {b.priceModifier > 0 ? '+' : ''}{b.priceModifier.toFixed(2)} €
+                        {b.priceModifier > 0 ? '+' : ''}
+                        {b.priceModifier.toFixed(2)} €
                       </div>
                     )}
                   </div>
@@ -921,7 +985,8 @@ function PrintView({
                     <div>{p.name}</div>
                     {p.priceModifier !== 0 && (
                       <div style={p.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
-                        {p.priceModifier > 0 ? '+' : ''}{p.priceModifier.toFixed(2)} €
+                        {p.priceModifier > 0 ? '+' : ''}
+                        {p.priceModifier.toFixed(2)} €
                       </div>
                     )}
                   </div>
@@ -948,7 +1013,8 @@ function PrintView({
                     <div>{c.name}</div>
                     {c.priceModifier !== 0 && (
                       <div style={c.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
-                        {c.priceModifier > 0 ? '+' : ''}{c.priceModifier.toFixed(2)} €
+                        {c.priceModifier > 0 ? '+' : ''}
+                        {c.priceModifier.toFixed(2)} €
                       </div>
                     )}
                   </div>
@@ -969,7 +1035,8 @@ function PrintView({
                   <div key={i} style={styles.costRow}>
                     <span>{item.label}</span>
                     <span style={item.amount < 0 ? styles.priceDown : undefined}>
-                      {item.amount >= 0 ? '' : ''}{item.amount.toFixed(2)} {estimate.currency}
+                      {item.amount >= 0 ? '' : ''}
+                      {item.amount.toFixed(2)} {estimate.currency}
                     </span>
                   </div>
                 ))}
@@ -1004,10 +1071,12 @@ function PrintView({
           {product && (
             <div style={styles.pageCountInfo}>
               <h4>📄 Page Count</h4>
-              <p>Your book: <strong>{currentPageCount} pages</strong></p>
+              <p>
+                Your book: <strong>{currentPageCount} pages</strong>
+              </p>
               <p style={styles.dimText}>
-                Required: {product.pageCount.min}–{product.pageCount.max} pages
-                (step: {product.pageCount.step})
+                Required: {product.pageCount.min}–{product.pageCount.max} pages (step:{' '}
+                {product.pageCount.step})
               </p>
               {currentPageCount < product.pageCount.min && (
                 <p style={styles.warningText}>
@@ -1023,10 +1092,22 @@ function PrintView({
               <h4>📋 Export Requirements</h4>
               <table style={styles.specTable}>
                 <tbody>
-                  <tr><td>Format</td><td>{service.exportSpec.format.toUpperCase()}</td></tr>
-                  <tr><td>Color</td><td>{service.exportSpec.colorSpace}</td></tr>
-                  <tr><td>Min DPI</td><td>{service.exportSpec.minDpi}</td></tr>
-                  <tr><td>Bleed</td><td>{service.exportSpec.bleedMm} mm</td></tr>
+                  <tr>
+                    <td>Format</td>
+                    <td>{service.exportSpec.format.toUpperCase()}</td>
+                  </tr>
+                  <tr>
+                    <td>Color</td>
+                    <td>{service.exportSpec.colorSpace}</td>
+                  </tr>
+                  <tr>
+                    <td>Min DPI</td>
+                    <td>{service.exportSpec.minDpi}</td>
+                  </tr>
+                  <tr>
+                    <td>Bleed</td>
+                    <td>{service.exportSpec.bleedMm} mm</td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -1037,8 +1118,8 @@ function PrintView({
             <div style={styles.exportSpec}>
               <h4>📐 Page Settings</h4>
               <p style={styles.dimText}>
-                {pageSettings.width.toFixed(0)} × {pageSettings.height.toFixed(0)} pt
-                (bleed: {pageSettings.bleed.toFixed(1)} pt)
+                {pageSettings.width.toFixed(0)} × {pageSettings.height.toFixed(0)} pt (bleed:{' '}
+                {pageSettings.bleed.toFixed(1)} pt)
               </p>
             </div>
           )}
@@ -1088,8 +1169,8 @@ function SyncView({
         <div style={styles.syncCard}>
           <h3>Initialize Git Sync</h3>
           <p style={styles.dimText}>
-            This project is not yet a Git repository. Initialize it to enable syncing
-            between your Mac, iPhone, and iPad.
+            This project is not yet a Git repository. Initialize it to enable syncing between your
+            Mac, iPhone, and iPad.
           </p>
           <button style={{ ...styles.button, ...styles.primaryButton }} onClick={onInit}>
             Initialize Git Repository
@@ -1101,13 +1182,21 @@ function SyncView({
             <h3>Repository Status</h3>
             <table style={styles.statusTable}>
               <tbody>
-                <tr><td style={styles.statusLabel}>Branch</td><td>{status.branch}</td></tr>
-                <tr><td style={styles.statusLabel}>Remote</td><td>{status.remote_url ?? <em>Not configured</em>}</td></tr>
+                <tr>
+                  <td style={styles.statusLabel}>Branch</td>
+                  <td>{status.branch}</td>
+                </tr>
+                <tr>
+                  <td style={styles.statusLabel}>Remote</td>
+                  <td>{status.remote_url ?? <em>Not configured</em>}</td>
+                </tr>
                 <tr>
                   <td style={styles.statusLabel}>Status</td>
                   <td>
                     {status.has_changes ? (
-                      <span style={styles.warningText}>● {status.changed_files.length} uncommitted changes</span>
+                      <span style={styles.warningText}>
+                        ● {status.changed_files.length} uncommitted changes
+                      </span>
                     ) : (
                       <span style={styles.successText}>✓ Clean</span>
                     )}
@@ -1150,7 +1239,9 @@ function SyncView({
             <div style={styles.syncCard}>
               <h3>Changed Files</h3>
               <ul style={styles.fileList}>
-                {status.changed_files.map((f) => <li key={f}>{f}</li>)}
+                {status.changed_files.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
               </ul>
             </div>
           )}

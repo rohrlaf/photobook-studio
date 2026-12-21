@@ -76,9 +76,7 @@ function legacyDoc(pageCount: number): PhotobookDocument {
 }
 
 function contentPageNumbers(doc: PhotobookDocument): number[] {
-  return doc.spreads
-    .filter((s) => s.type !== 'cover')
-    .flatMap((s) => s.pages.map((p) => p.number));
+  return doc.spreads.filter((s) => s.type !== 'cover').flatMap((s) => s.pages.map((p) => p.number));
 }
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -145,10 +143,20 @@ describe('deletePages', () => {
     // Place photo on old page 3 (survives) and old page 1 (deleted)
     const p3 = doc.spreads[2].pages[0];
     p3.frames.push(makeImageFrame('frame-keep', 'photo-1'));
-    photo.placements.push({ spreadId: doc.spreads[2].id, pageId: p3.id, frameId: 'frame-keep', pageNumber: 3 });
+    photo.placements.push({
+      spreadId: doc.spreads[2].id,
+      pageId: p3.id,
+      frameId: 'frame-keep',
+      pageNumber: 3,
+    });
     const p1 = doc.spreads[1].pages[0];
     p1.frames.push(makeImageFrame('frame-gone', 'photo-1'));
-    photo.placements.push({ spreadId: doc.spreads[1].id, pageId: p1.id, frameId: 'frame-gone', pageNumber: 1 });
+    photo.placements.push({
+      spreadId: doc.spreads[1].id,
+      pageId: p1.id,
+      frameId: 'frame-gone',
+      pageNumber: 1,
+    });
 
     const result = deletePages(doc, [1, 2]);
     expect(result.deleted).toEqual([1, 2]);
@@ -178,7 +186,12 @@ describe('movePageFrames', () => {
     const photo = addPhoto(doc, 'photo-1');
     const page1 = doc.spreads[1].pages[0]; // spreads[0] is the cover
     page1.frames.push(makeImageFrame('frame-1', 'photo-1'));
-    photo.placements.push({ spreadId: doc.spreads[1].id, pageId: page1.id, frameId: 'frame-1', pageNumber: 1 });
+    photo.placements.push({
+      spreadId: doc.spreads[1].id,
+      pageId: page1.id,
+      frameId: 'frame-1',
+      pageNumber: 1,
+    });
 
     const result = movePageFrames(doc, 1, 'front-cover');
     expect(result.moved).toBe(1);
@@ -232,7 +245,9 @@ describe('placement labels', () => {
     expect(placementLabel(BACK_COVER_PAGE)).toBe('back cover');
     expect(placementLabel(SPINE_PAGE)).toBe('spine');
     expect(placementLabel(FRONT_COVER_PAGE)).toBe('front cover');
-    expect(formatPlacements([{ pageNumber: 3 }, { pageNumber: FRONT_COVER_PAGE }])).toBe('page 3, front cover');
+    expect(formatPlacements([{ pageNumber: 3 }, { pageNumber: FRONT_COVER_PAGE }])).toBe(
+      'page 3, front cover',
+    );
     expect(formatPlacements([])).toBe('unused');
   });
 });
@@ -246,7 +261,9 @@ describe('loadProject', () => {
       // Strip the cover from the saved file to simulate a legacy project
       const file = path.join(dir, 'photobook.json');
       const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
-      raw.document.spreads = raw.document.spreads.filter((s: { type?: string }) => s.type !== 'cover');
+      raw.document.spreads = raw.document.spreads.filter(
+        (s: { type?: string }) => s.type !== 'cover',
+      );
       raw.document.hasCover = false;
       fs.writeFileSync(file, JSON.stringify(raw));
 
@@ -274,10 +291,18 @@ describe('calculateSpineWidth', () => {
 });
 
 describe('recalculateSpineWidth', () => {
-  const makeSpineFrame = (x: number) => ({
-    id: 'f1', type: 'text', x, y: 100, width: 260, height: 16,
-    rotation: 90, zIndex: 1, content: { type: 'text', text: 'spine' },
-  }) as any;
+  const makeSpineFrame = (x: number) =>
+    ({
+      id: 'f1',
+      type: 'text',
+      x,
+      y: 100,
+      width: 260,
+      height: 16,
+      rotation: 90,
+      zIndex: 1,
+      content: { type: 'text', text: 'spine' },
+    }) as any;
 
   it('shifts spine-panel frames by half the delta (center-anchored)', () => {
     const doc = createDocument({ title: 'T' });
@@ -288,7 +313,11 @@ describe('recalculateSpineWidth', () => {
     const frame = makeSpineFrame(-109.5);
     spine.frames.push(frame);
     for (let i = 0; i < 82; i++) {
-      doc.spreads.push({ id: `s${i}`, type: 'content', pages: [{ id: `p${i}`, number: i + 1, frames: [] }] });
+      doc.spreads.push({
+        id: `s${i}`,
+        type: 'content',
+        pages: [{ id: `p${i}`, number: i + 1, frames: [] }],
+      });
     }
     recalculateSpineWidth(doc);
     expect(doc.spineWidth).toBe(102);

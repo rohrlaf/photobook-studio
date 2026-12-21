@@ -23,17 +23,24 @@ export function getContentRotation(frame: EditorFrame): number {
  * space (applied after rotation, matching the PDF export's post-rotate
  * flop/flip).
  */
-export function rotatedImgStyle(geo: ImageGeometry, u: number, rot: number, mirrorX = false, mirrorY = false): CSSProperties {
+export function rotatedImgStyle(
+  geo: ImageGeometry,
+  u: number,
+  rot: number,
+  mirrorX = false,
+  mirrorY = false,
+): CSSProperties {
   const cx = (geo.left + geo.width / 2) * u;
   const cy = (geo.top + geo.height / 2) * u;
   const swap = rot === 90 || rot === 270;
   const w = (swap ? geo.height : geo.width) * u;
   const h = (swap ? geo.width : geo.height) * u;
-  const transform = mirrorX || mirrorY
-    ? `scale(${mirrorX ? -1 : 1}, ${mirrorY ? -1 : 1})${rot ? ` rotate(${rot}deg)` : ''}`
-    : rot
-      ? `rotate(${rot}deg)`
-      : undefined;
+  const transform =
+    mirrorX || mirrorY
+      ? `scale(${mirrorX ? -1 : 1}, ${mirrorY ? -1 : 1})${rot ? ` rotate(${rot}deg)` : ''}`
+      : rot
+        ? `rotate(${rot}deg)`
+        : undefined;
   return {
     left: cx - w / 2,
     top: cy - h / 2,
@@ -55,9 +62,9 @@ export function rotatedImgStyle(geo: ImageGeometry, u: number, rot: number, mirr
  * the photo overflowing its frame (WYSIWYG) without any visual jump.
  */
 export interface ImageGeometry {
-  left: number;   // pt from frame left
-  top: number;    // pt from frame top
-  width: number;  // pt
+  left: number; // pt from frame left
+  top: number; // pt from frame top
+  width: number; // pt
   height: number; // pt
 }
 
@@ -71,7 +78,10 @@ export interface ImageGeometry {
  * anchor is persisted explicitly via anchorX/anchorY and the smart default no
  * longer applies — this avoids jumps while dragging.
  */
-export function getEffectiveAnchor(frame: EditorFrame, photo: EditorPhoto): { x: number; y: number } {
+export function getEffectiveAnchor(
+  frame: EditorFrame,
+  photo: EditorPhoto,
+): { x: number; y: number } {
   if (frame.content.type !== 'image') return { x: 0.5, y: 0.5 };
   const c = frame.content;
   let x = c.anchorX ?? 0.5;
@@ -141,8 +151,10 @@ export function getImageGeometry(frame: EditorFrame, photo: EditorPhoto): ImageG
  */
 export function effectivePrintDpi(frame: EditorFrame, photo: EditorPhoto): number | null {
   if (frame.content.type !== 'image') return null;
-  const fw = frame.width, fh = frame.height;
-  const iw = photo.width, ih = photo.height;
+  const fw = frame.width,
+    fh = frame.height;
+  const iw = photo.width,
+    ih = photo.height;
   if (!iw || !ih || fw <= 0 || fh <= 0) return null;
   const c = frame.content as any;
   const fit = c.fit ?? 'fill';
