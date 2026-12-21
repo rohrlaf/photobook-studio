@@ -16,7 +16,11 @@ const execFilePromise = promisify(execFile);
  * (ImageIO) does the decode; sharp bakes the EXIF orientation into pixels.
  * Returns the converted file path, or null when conversion is unavailable.
  */
-async function convertHeicToJpeg(filePath: string, projectRoot: string, outName: string): Promise<string | null> {
+async function convertHeicToJpeg(
+  filePath: string,
+  projectRoot: string,
+  outName: string,
+): Promise<string | null> {
   if (process.platform !== 'darwin') return null;
   const photosDir = path.join(projectRoot, 'photos');
   await fs.promises.mkdir(photosDir, { recursive: true });
@@ -81,7 +85,7 @@ export async function importPhotos(options: ImportOptions): Promise<ImportResult
   const entries = await fs.promises.readdir(sourceDir, { withFileTypes: true });
   const hasSubfolders = entries.some((e) => e.isDirectory());
   const hasImages = entries.some(
-    (e) => e.isFile() && extSet.has(path.extname(e.name).toLowerCase())
+    (e) => e.isFile() && extSet.has(path.extname(e.name).toLowerCase()),
   );
 
   if (hasSubfolders && recursive) {
@@ -168,7 +172,10 @@ async function importSingleFolder(options: ImportOptions): Promise<ImportResult>
         effectiveName = outName;
         relativePath = path.relative(projectRoot, converted);
       } else {
-        result.errors.push({ file: entry.name, error: 'HEIC conversion unavailable on this platform' });
+        result.errors.push({
+          file: entry.name,
+          error: 'HEIC conversion unavailable on this platform',
+        });
         continue;
       }
     }
@@ -256,7 +263,7 @@ export async function generateThumbnail(
   sourcePath: string,
   outputDir: string,
   filename: string,
-  size: number = 400
+  size: number = 400,
 ): Promise<string> {
   await fs.promises.mkdir(outputDir, { recursive: true });
 
@@ -276,7 +283,7 @@ export async function generateThumbnails(
   photos: Photo[],
   projectRoot: string,
   thumbnailDir: string,
-  size: number = 400
+  size: number = 400,
 ): Promise<void> {
   await fs.promises.mkdir(thumbnailDir, { recursive: true });
 
@@ -299,7 +306,7 @@ export async function generateThumbnails(
  */
 export async function scanProjectPhotos(
   projectRoot: string,
-  collections: Collection[]
+  collections: Collection[],
 ): Promise<Map<string, 'ok' | 'missing' | 'moved'>> {
   const status = new Map<string, 'ok' | 'missing' | 'moved'>();
 
@@ -323,7 +330,7 @@ export async function scanProjectPhotos(
  */
 export async function copyPhotosToLinks(
   projectRoot: string,
-  collections: Collection[]
+  collections: Collection[],
 ): Promise<{ copied: number; errors: string[] }> {
   const linksDir = path.join(projectRoot, 'Links');
   await fs.promises.mkdir(linksDir, { recursive: true });
@@ -413,12 +420,7 @@ export async function fixPhotoOrientations(
         const orientation = metadata.orientation ?? 1;
         const rawW = metadata.width ?? 0;
         const rawH = metadata.height ?? 0;
-        if (
-          orientation >= 5 &&
-          orientation <= 8 &&
-          photo.width === rawW &&
-          photo.height === rawH
-        ) {
+        if (orientation >= 5 && orientation <= 8 && photo.width === rawW && photo.height === rawH) {
           photo.width = rawH;
           photo.height = rawW;
           photo.aspectRatio = rawH / rawW;
@@ -460,7 +462,9 @@ export async function generatePreviews(
 
   for (const collection of doc.collections ?? []) {
     for (const photo of collection.photos ?? []) {
-      const absPath = path.isAbsolute(photo.path) ? photo.path : path.resolve(projectPath, photo.path);
+      const absPath = path.isAbsolute(photo.path)
+        ? photo.path
+        : path.resolve(projectPath, photo.path);
       if (!fs.existsSync(absPath)) {
         failed++;
         errors.push(`Missing source: ${photo.filename}`);
@@ -472,7 +476,11 @@ export async function generatePreviews(
       try {
         let src: string = absPath;
         if (/\.(heic|heif)$/i.test(absPath)) {
-          const converted = await convertHeicToJpeg(absPath, projectPath, `${photo.id}-src.jpg`).catch(() => null);
+          const converted = await convertHeicToJpeg(
+            absPath,
+            projectPath,
+            `${photo.id}-src.jpg`,
+          ).catch(() => null);
           if (!converted) throw new Error('HEIC conversion unavailable');
           src = converted;
         }

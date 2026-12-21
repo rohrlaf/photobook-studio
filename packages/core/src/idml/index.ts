@@ -63,7 +63,11 @@ export class IDMLWriter {
 
     const designmap = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <aid style="50" type="document" readerVersion="6.0" featureSet="257" product="8.0(370)" xmlns:aid="http://ns.adobe.com/AdobeInDesign/4.0/">
-  <Document DOMVersion="8.0" Self="doc_${this.doc.meta.title.replace(/\s+/g, '_')}" StoryList="${this.collectStories().map((_, i) => `story_${i}`).join(' ')}" Name="${this.escapeXml(this.doc.meta.title)}" ZeroPoint="0 0" PageWidth="${this.doc.page.width}" PageHeight="${this.doc.page.height}" BindingDirection="LeftToRight" FacingPages="${this.doc.page.facingPages}">
+  <Document DOMVersion="8.0" Self="doc_${this.doc.meta.title.replace(/\s+/g, '_')}" StoryList="${this.collectStories()
+    .map((_, i) => `story_${i}`)
+    .join(
+      ' ',
+    )}" Name="${this.escapeXml(this.doc.meta.title)}" ZeroPoint="0 0" PageWidth="${this.doc.page.width}" PageHeight="${this.doc.page.height}" BindingDirection="LeftToRight" FacingPages="${this.doc.page.facingPages}">
     <Properties>
       <PageColor type="enumeration">Paper</PageColor>
     </Properties>
@@ -73,12 +77,20 @@ export class IDMLWriter {
         <TextWrapMode type="enumeration">None</TextWrapMode>
       </Properties>
     </TextWrapPreferences>
-    ${spreadRefs ? `<SpreadList>
+    ${
+      spreadRefs
+        ? `<SpreadList>
       ${spreadRefs}
-    </SpreadList>` : ''}
-    ${storyRefs ? `<StoryList>
+    </SpreadList>`
+        : ''
+    }
+    ${
+      storyRefs
+        ? `<StoryList>
       ${storyRefs}
-    </StoryList>` : ''}
+    </StoryList>`
+        : ''
+    }
     <Layer Self="layer_1" Name="Layer 1" />
   </Document>
 </aid>`;
@@ -93,7 +105,8 @@ export class IDMLWriter {
   <DocumentFontList>
     ${this.doc.resources.fonts
       .map(
-        (f) => `<Font Self="font_${f.id}" FontFamily="${this.escapeXml(f.family)}" Name="${this.escapeXml(f.name)}" Status="Available" FontStyleName="${f.style}" />`
+        (f) =>
+          `<Font Self="font_${f.id}" FontFamily="${this.escapeXml(f.family)}" Name="${this.escapeXml(f.name)}" Status="Available" FontStyleName="${f.style}" />`,
       )
       .join('\n    ')}
   </DocumentFontList>
@@ -103,19 +116,22 @@ export class IDMLWriter {
     // Resources/Styles.xml
     const paragraphStyles = this.doc.resources.paragraphStyles
       .map(
-        (s) => `<ParagraphStyle Self="pstyle_${s.id}" Name="${this.escapeXml(s.name)}" FontSize="${s.fontSize}" Leading="${s.fontSize * s.lineHeight}" AppliedFont="font_${s.fontFamily.toLowerCase().replace(/\s+/g, '-')}" Justification="${this.mapAlign(s.align)}" SpaceBefore="${s.spaceBefore}" SpaceAfter="${s.spaceAfter}" />`
+        (s) =>
+          `<ParagraphStyle Self="pstyle_${s.id}" Name="${this.escapeXml(s.name)}" FontSize="${s.fontSize}" Leading="${s.fontSize * s.lineHeight}" AppliedFont="font_${s.fontFamily.toLowerCase().replace(/\s+/g, '-')}" Justification="${this.mapAlign(s.align)}" SpaceBefore="${s.spaceBefore}" SpaceAfter="${s.spaceAfter}" />`,
       )
       .join('\n      ');
 
     const charStyles = this.doc.resources.characterStyles
       .map(
-        (s) => `<CharacterStyle Self="cstyle_${s.id}" Name="${this.escapeXml(s.name)}" ${s.fontWeight ? `FontStyle="${s.fontWeight}"` : ''} ${s.fontStyle ? `FontStyle="${s.fontStyle}"` : ''} ${s.color ? `FillColor="color_${s.color.replace('#', '')}"` : ''} />`
+        (s) =>
+          `<CharacterStyle Self="cstyle_${s.id}" Name="${this.escapeXml(s.name)}" ${s.fontWeight ? `FontStyle="${s.fontWeight}"` : ''} ${s.fontStyle ? `FontStyle="${s.fontStyle}"` : ''} ${s.color ? `FillColor="color_${s.color.replace('#', '')}"` : ''} />`,
       )
       .join('\n      ');
 
     const colors = this.doc.resources.colors
       .map(
-        (c) => `<Color Self="color_${c.hex.replace('#', '')}" Name="${this.escapeXml(c.name)}" Model="Process" Space="CMYK" ColorValue="${c.cmyk ? `${c.cmyk.c} ${c.cmyk.m} ${c.cmyk.y} ${c.cmyk.k}` : '0 0 0 100'}" />`
+        (c) =>
+          `<Color Self="color_${c.hex.replace('#', '')}" Name="${this.escapeXml(c.name)}" Model="Process" Space="CMYK" ColorValue="${c.cmyk ? `${c.cmyk.c} ${c.cmyk.m} ${c.cmyk.y} ${c.cmyk.k}` : '0 0 0 100'}" />`,
       )
       .join('\n      ');
 
@@ -156,9 +172,7 @@ export class IDMLWriter {
   }
 
   private generateSpreadXml(spread: Spread, index: number): string {
-    const pagesXml = spread.pages
-      .map((page) => this.generatePageXml(page))
-      .join('\n      ');
+    const pagesXml = spread.pages.map((page) => this.generatePageXml(page)).join('\n      ');
 
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <aid style="50" type="spread" readerVersion="6.0" featureSet="257" product="8.0(370)" xmlns:aid="http://ns.adobe.com/AdobeInDesign/4.0/">

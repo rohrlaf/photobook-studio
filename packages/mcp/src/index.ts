@@ -2,11 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
-import {
-  loadProject,
-  isProject,
-  ensurePhotobookHome,
-} from '@photobook/core';
+import { loadProject, isProject, ensurePhotobookHome } from '@photobook/core';
 
 import type { PhotobookDocument } from '@photobook/types';
 import { registerTools, type McpContext } from './tools.js';

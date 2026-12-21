@@ -21,9 +21,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     description: 'Single photo filling the entire page',
     category: 'grid',
     photoCount: 1,
-    frames: [
-      { type: 'image', x: 0, y: 0, width: 1, height: 1 },
-    ],
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
     margin: 0,
     spacing: 0,
   },
@@ -158,9 +156,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     description: 'Edge-to-edge photo with no margins',
     category: 'editorial',
     photoCount: 1,
-    frames: [
-      { type: 'image', x: 0, y: 0, width: 1, height: 1 },
-    ],
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
     margin: 0,
     spacing: 0,
   },
@@ -197,8 +193,24 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     category: 'editorial',
     photoCount: 1,
     frames: [
-      { type: 'text', x: 0.1, y: 0.1, width: 0.8, height: 0.1, defaultText: 'Chapter Title', paragraphStyleId: 'style-title' },
-      { type: 'text', x: 0.1, y: 0.22, width: 0.8, height: 0.08, defaultText: 'Subtitle or description', paragraphStyleId: 'style-body' },
+      {
+        type: 'text',
+        x: 0.1,
+        y: 0.1,
+        width: 0.8,
+        height: 0.1,
+        defaultText: 'Chapter Title',
+        paragraphStyleId: 'style-title',
+      },
+      {
+        type: 'text',
+        x: 0.1,
+        y: 0.22,
+        width: 0.8,
+        height: 0.08,
+        defaultText: 'Subtitle or description',
+        paragraphStyleId: 'style-body',
+      },
       { type: 'image', x: 0.1, y: 0.35, width: 0.8, height: 0.55 },
     ],
     margin: 0,
@@ -211,7 +223,15 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     category: 'editorial',
     photoCount: 1,
     frames: [
-      { type: 'text', x: 0.15, y: 0.3, width: 0.7, height: 0.3, defaultText: '"Your inspiring quote here"', paragraphStyleId: 'style-title' },
+      {
+        type: 'text',
+        x: 0.15,
+        y: 0.3,
+        width: 0.7,
+        height: 0.3,
+        defaultText: '"Your inspiring quote here"',
+        paragraphStyleId: 'style-title',
+      },
       { type: 'image', x: 0.4, y: 0.7, width: 0.2, height: 0.15 },
     ],
     margin: 0,
@@ -308,7 +328,7 @@ export interface LayoutResult {
 export function applyLayout(
   doc: PhotobookDocument,
   photos: Photo[],
-  options: LayoutOptions
+  options: LayoutOptions,
 ): LayoutResult {
   const template = getTemplate(options.templateId);
   if (!template) {
@@ -392,7 +412,10 @@ export function applyLayout(
       const slotsOfO = slots.filter((f) => !usedFrames.has(f) && slotOrient(f) === o);
       photosOfO.forEach((p, slotIdx) => {
         const f = slotsOfO[slotIdx];
-        if (f) { assignment.push({ photo: p, frame: f }); usedFrames.add(f); }
+        if (f) {
+          assignment.push({ photo: p, frame: f });
+          usedFrames.add(f);
+        }
       });
     }
     // Leftovers (more photos of one orientation than matching slots): give
@@ -401,9 +424,11 @@ export function applyLayout(
     const leftoverPhotos = pagePhotos.filter((p) => !assignedPhotos.has(p));
     const leftoverFrames = slots
       .filter((f) => !usedFrames.has(f))
-      .sort((a, b) =>
-        Math.abs((a.width * pageWidth) / (a.height * pageHeight) - 1) -
-        Math.abs((b.width * pageWidth) / (b.height * pageHeight) - 1));
+      .sort(
+        (a, b) =>
+          Math.abs((a.width * pageWidth) / (a.height * pageHeight) - 1) -
+          Math.abs((b.width * pageWidth) / (b.height * pageHeight) - 1),
+      );
     leftoverPhotos.forEach((p, frameIdx) => {
       const f = leftoverFrames[frameIdx];
       if (f) assignment.push({ photo: p, frame: f });
@@ -419,7 +444,7 @@ export function applyLayout(
         margin,
         effectiveWidth,
         effectiveHeight,
-        photo
+        photo,
       );
 
       const addedFrame = addFrameToPage(page, frame);
@@ -445,7 +470,7 @@ function createFrameFromTemplate(
   margin: number,
   effectiveWidth: number,
   effectiveHeight: number,
-  photo?: Photo
+  photo?: Photo,
 ): Omit<Frame, 'id'> {
   // Calculate absolute position and size
   const x = margin + templateFrame.x * effectiveWidth;
@@ -517,10 +542,7 @@ export interface AutoLayoutOptions {
  * Automatically select and apply the best layout template
  * based on photo count, orientation, and aspect ratios.
  */
-export function autoLayout(
-  doc: PhotobookDocument,
-  options: AutoLayoutOptions = {}
-): LayoutResult {
+export function autoLayout(doc: PhotobookDocument, options: AutoLayoutOptions = {}): LayoutResult {
   // Collect available photos
   let photos: Photo[] = [];
   for (const collection of doc.collections) {
@@ -529,7 +551,12 @@ export function autoLayout(
   }
 
   if (photos.length === 0) {
-    return { pagesCreated: 0, photosPlaced: 0, photosSkipped: 0, errors: ['No unused photos available'] };
+    return {
+      pagesCreated: 0,
+      photosPlaced: 0,
+      photosSkipped: 0,
+      errors: ['No unused photos available'],
+    };
   }
 
   const totalResult: LayoutResult = {
@@ -601,7 +628,7 @@ export const ASPECT_RATIO_PRESETS: Record<string, number> = {
   '9:16': 9 / 16,
   '4:5': 4 / 5,
   '5:4': 5 / 4,
-  'golden': 1.618,
+  golden: 1.618,
 };
 
 export function getAspectRatio(preset: string): number | undefined {
@@ -628,7 +655,7 @@ export function closestAspectRatioPreset(ratio: number): string {
 export function fitToAspectRatio(
   maxWidth: number,
   maxHeight: number,
-  targetRatio: number
+  targetRatio: number,
 ): { width: number; height: number } {
   const maxRatio = maxWidth / maxHeight;
 
@@ -666,7 +693,9 @@ export function fillSpread(
   const spread = doc.spreads[spreadIndex];
   if (!spread) throw new Error(`Spread index ${spreadIndex} out of range`);
   if (spread.type === 'cover') {
-    throw new Error('Cannot fill the cover spread — use photobook_move_page_frames to add content to cover panels');
+    throw new Error(
+      'Cannot fill the cover spread — use photobook_move_page_frames to add content to cover panels',
+    );
   }
 
   const template = getTemplate(options.templateId);
@@ -684,7 +713,13 @@ export function fillSpread(
   const effectiveHeight = pageHeight - 2 * margin;
   const perPage = template.photoCount;
 
-  const result: LayoutResult = { pagesCreated: 0, photosPlaced: 0, photosSkipped: 0, errors: [], warnings: [] };
+  const result: LayoutResult = {
+    pagesCreated: 0,
+    photosPlaced: 0,
+    photosSkipped: 0,
+    errors: [],
+    warnings: [],
+  };
 
   spread.pages.forEach((page, pageIndex) => {
     const batch = available.slice(pageIndex * perPage, (pageIndex + 1) * perPage);
