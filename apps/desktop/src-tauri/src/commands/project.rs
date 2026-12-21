@@ -142,7 +142,10 @@ fn count_content_pages(doc: &serde_json::Value) -> usize {
 /// documents that lack a cover (in memory; persisted on the next save).
 fn ensure_cover(doc: &mut serde_json::Value) {
     let page_count = count_content_pages(doc);
-    let spine_width = (page_count as f64 * 0.5).max(10.0);
+    // Must match calculateSpineWidth() in packages/core/src/document/cover.ts
+    // (Saal least-squares fit: 59 + 0.52 pt per page) so the editor and the
+    // CLI/MCP print exports agree on the cover wrap geometry.
+    let spine_width = (59.0 + 0.52 * page_count as f64).round();
     let doc_title = doc
         .get("meta")
         .and_then(|m| m.get("title"))
