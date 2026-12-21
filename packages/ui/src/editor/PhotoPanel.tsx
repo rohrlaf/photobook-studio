@@ -1,9 +1,10 @@
-import { useState, useMemo, useRef, useCallback, memo } from 'react';
-import { ImageIcon, CheckCircle2, Circle, FolderOpen, Search, Copy, Check, X, FileText, Info } from 'lucide-react';
+import { useState, useMemo, useRef, useCallback, useEffect, memo } from 'react';
+import type { CSSProperties } from 'react';
+import { ImageIcon, CheckCircle2, Circle, FolderOpen, Search, Copy, Check, X, FileText, Info, LayoutGrid, LayoutPanelTop, LayoutDashboard } from 'lucide-react';
 import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
-import { PhotoTooltip, iconButtonChrome, type TooltipData } from '../components/PhotoTooltip';
+import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
 
 interface PhotoPanelProps {
   photos: EditorPhoto[];
@@ -29,6 +30,35 @@ function fallbackCopy(text: string, done: () => void): void {
   } catch { /* ignore */ }
 }
 
+// ============================================================================
+// View modes: squared grid (crop to 4:3), justified rows (Google Photos /
+// Flickr style — equal-height rows filled edge-to-edge), masonry columns
+// (Pinterest style — natural aspect heights in balanced columns). The mode
+// is cycled via the header toggle and remembered in localStorage.
+// ============================================================================
+
+type ViewMode = 'squared' | 'justified' | 'masonry';
+const VIEW_MODES: ViewMode[] = ['squared', 'justified', 'masonry'];
+const VIEW_LABEL: Record<ViewMode, string> = {
+  squared: 'Squared grid',
+  justified: 'Justified rows (aspect ratio)',
+  masonry: 'Masonry columns (aspect ratio)',
+};
+const VIEW_ICON: Record<ViewMode, typeof LayoutGrid> = {
+  squared: LayoutGrid,
+  justified: LayoutPanelTop,
+  masonry: LayoutDashboard,
+};
+const VIEW_STORAGE_KEY = 'photobook-photo-panel-view';
+
+const GAP = 6;
+/** Target photo height for justified rows (px). */
+const TARGET_ROW_H = 100;
+
+function photoAspect(p: EditorPhoto): number {
+  return p.width > 0 && p.height > 0 ? p.width / p.height : 1;
+}
+
 export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, onJumpToPage, currentPageNumbers = [], printDpiByPhotoId }: PhotoPanelProps) {  const [filter, setFilter] = useState<'all' | 'unused' | 'used'>('all');
   const [collectionFilter, setCollectionFilter] = useState<string>('');
   const [search, setSearch] = useState('');
@@ -36,6 +66,33 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   // Per-photo index of the last badge-click jump (for cycling placements)
   const badgeCycleRef = useRef<Map<string, number>>(new Map());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // View mode — cycled via the header toggle, remembered across restarts.
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(VIEW_STORAGE_KEY) : null;
+    return saved === 'justified' || saved === 'masonry' ? saved : 'squared';
+  });
+  const cycleViewMode = useCallback(() => {
+    setViewMode((cur) => {
+      const next = VIEW_MODES[(VIEW_MODES.indexOf(cur) + 1) % VIEW_MODES.length];
+      try { localStorage.setItem(VIEW_STORAGE_KEY, next); } catch { /* ignore */ }
+      return next;
+    });
+    setTooltip(null);
+  }, []);
+
+  // Content width of the scroll area (for the aspect-ratio layouts).
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [contentW, setContentW] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const measure = () => setContentW(el.clientWidth - 16); // p-2 on both sides
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const copyFilename = useCallback((filename: string, photoId?: string) => {
     const done = () => {
@@ -51,10 +108,11 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
     }
   }, []);
 
-  // Click the bottom bar (info icon + filename) to pin the tooltip for that
-  // photo; click again to close. Hovering never opens anything, so browsing
-  // the sidebar is never blocked by a tooltip overlaying the next photos.
-  // The tooltip opens immediately next to the bar (bottom-aligned with it).
+  // Click the info bar (hover-revealed overlay at the photo bottom) to pin
+  // the tooltip for that photo; click again to close. Hovering never opens
+  // anything, so browsing the sidebar is never blocked by a tooltip
+  // overlaying the next photos. The tooltip opens next to the bar
+  // (bottom-aligned with it).
   const toggleTooltip = useCallback((photo: EditorPhoto, triggerEl: HTMLElement) => {
     const r = triggerEl.getBoundingClientRect();
     const data: TooltipData = {
@@ -97,6 +155,187 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   const hasActiveFilters = !!collectionFilter || !!search || filter !== 'all';
   const clearAllFilters = () => { setFilter('all'); setCollectionFilter(''); setSearch(''); };
 
+  // ── Aspect-ratio layouts ──────────────────────────────────────────────
+  // Justified rows: accumulate photos until the row fills the content width
+  // at the target height, then scale the row height so it fits exactly.
+  // The last row never upscales beyond the target height.
+  const justifiedRows = useMemo(() => {
+    if (viewMode !== 'justified' || contentW <= 0) return [];
+    const rows: { photos: EditorPhoto[]; h: number }[] = [];
+    let row: EditorPhoto[] = [];
+    let aspectSum = 0;
+    for (const p of filteredPhotos) {
+      row.push(p);
+      aspectSum += photoAspect(p);
+      if (aspectSum * TARGET_ROW_H + (row.length - 1) * GAP >= contentW) {
+        rows.push({ photos: row, h: (contentW - (row.length - 1) * GAP) / aspectSum });
+        row = [];
+        aspectSum = 0;
+      }
+    }
+    if (row.length) {
+      rows.push({
+        photos: row,
+        h: Math.min(TARGET_ROW_H, (contentW - (row.length - 1) * GAP) / aspectSum),
+      });
+    }
+    return rows;
+  }, [viewMode, contentW, filteredPhotos]);
+
+  // Masonry: two columns, each photo keeps its natural aspect height;
+  // greedy assignment to the currently shorter column balances heights.
+  const masonry = useMemo(() => {
+    if (viewMode !== 'masonry' || contentW <= 0) return null;
+    const colW = (contentW - GAP) / 2;
+    const cols: { photo: EditorPhoto; h: number }[][] = [[], []];
+    const heights = [0, 0];
+    for (const p of filteredPhotos) {
+      const c = heights[0] <= heights[1] ? 0 : 1;
+      const h = colW / photoAspect(p);
+      cols[c].push({ photo: p, h });
+      heights[c] += h + GAP;
+    }
+    return { cols, colW };
+  }, [viewMode, contentW, filteredPhotos]);
+
+  // ── Shared photo card (identical in every view mode; only the
+  // thumbnail sizing and card width differ) ──────────────────────────────
+  const renderCard = (photo: EditorPhoto, thumbStyle: CSSProperties, cardStyle?: CSSProperties) => {
+    const isOnCurrentPage = photo.placements.some((p) => currentPageNumbers.includes(p.pageNumber));
+    const pageLabels = placementsBadge(photo.placements);
+
+    return (
+      <div
+        key={photo.id}
+        className={`group relative rounded-md bg-bg-tertiary border cursor-grab active:cursor-grabbing transition-all ${
+          isOnCurrentPage
+            ? 'border-accent ring-1 ring-accent'
+            : photo.placements.length > 0
+              ? 'border-border hover:border-border-light'
+              : 'border-border opacity-60 hover:opacity-100'
+        }`}
+        style={{ overflow: 'hidden', ...cardStyle }}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData('application/photobook-photo-id', photo.id);
+          e.dataTransfer.effectAllowed = 'copy';
+          // Fallback channel — WKWebView can drop custom MIME types
+          dragPayload.photoId = photo.id;
+          onPhotoDragStart(photo.id);
+        }}
+        onDragEnd={() => {
+          dragPayload.photoId = null;
+        }}
+      >
+        {/* Thumbnail — inline styles for guaranteed rendering */}
+        <div
+          style={{
+            position: 'relative',
+            width: '100%',
+            background: '#111',
+            overflow: 'hidden',
+            ...thumbStyle,
+          }}
+        >
+          {photo.thumbnailUrl ? (
+            <img
+              src={photo.thumbnailUrl}
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+              }}
+              draggable={false}
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none';
+              }}
+            />
+          ) : (
+            <div style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+              <ImageIcon size={20} className="text-text-muted" />
+            </div>
+          )}
+
+          {/* Unused marker — ALWAYS visible (top-right): the at-a-glance
+              signal that a photo is not placed on any page. Unassigned
+              photos are also dimmed (see card className). */}
+          {photo.placements.length === 0 && (
+            <div
+              className="absolute top-1 right-1 bg-black/85 text-orange-400 px-1.5 py-1 rounded shadow-lg border border-orange-400/40"
+              title="Unused — not placed on any page"
+            >
+              <Circle size={10} />
+            </div>
+          )}
+
+          {/* Placement badge — page icon + number(s), "C" for cover.
+              Hover-only (top-right, opposite the info bar overlay).
+              Clicking the badge jumps to the page (clicking the photo
+              itself does NOT jump — that made browsing painful). */}
+          {photo.placements.length > 0 && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                // Cycle through placements on repeated clicks — a photo
+                // can be on multiple pages (e.g. cover + page 23).
+                const list = photo.placements;
+                if (!list.length || !onJumpToPage) return;
+                const prev = badgeCycleRef.current.get(photo.id) ?? -1;
+                const next = (prev + 1) % list.length;
+                badgeCycleRef.current.set(photo.id, next);
+                onJumpToPage(list[next].pageNumber, photo.id);
+              }}
+              className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto"
+              title={`Jump to ${placementsLabel(photo.placements)}${photo.placements.length > 1 ? ' — click again to cycle through pages' : ''}`}
+            >
+              <FileText size={9} />
+              {pageLabels}
+            </button>
+          )}
+
+          {/* Info bar — hover-only overlay at the photo bottom (no reserved
+              space, photos get the full card). Clicking it pins the photo
+              tooltip (click again to close); the copy button copies the
+              filename for search / agent feedback. */}
+          <div
+            data-photo-tooltip-trigger
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleTooltip(photo, e.currentTarget);
+            }}
+            className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-1.5 py-1 bg-black/75 cursor-pointer transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto"
+          >
+            <Info size={10} className="text-white/60 flex-shrink-0" />
+            <span className="text-[10px] text-white/80 truncate flex-1">{photo.filename}</span>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                copyFilename(photo.filename, photo.id);
+              }}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="p-1 -my-1 rounded text-white/60 hover:text-white hover:bg-white/15 cursor-pointer transition-colors flex-shrink-0"
+              title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
+              aria-label="Copy filename"
+            >
+              {copiedId === photo.id ? <Check size={11} className="text-accent" /> : <Copy size={11} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const ViewIcon = VIEW_ICON[viewMode];
+
   return (
     <div data-photo-panel className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden">
       {/* Header */}
@@ -114,6 +353,15 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
               <X size={11} />
             </button>
           )}
+          {/* View mode toggle — cycles squared → justified → masonry */}
+          <button
+            onClick={cycleViewMode}
+            title={`View: ${VIEW_LABEL[viewMode]} — click to switch`}
+            aria-label="Switch photo view mode"
+            className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
+          >
+            <ViewIcon size={13} />
+          </button>
         </span>
       </div>
 
@@ -197,147 +445,45 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
         </div>
       </div>
 
-      {/* Photo grid */}
+      {/* Photo grid — layout depends on the view mode */}
       <div
+        ref={scrollRef}
         className="flex-1 min-h-0 overflow-auto p-2"
         onScroll={() => setTooltip(null)}
-        style={{
+        style={viewMode === 'squared' ? {
           display: 'grid',
           gridTemplateColumns: '1fr 1fr',
           gridAutoRows: 'min-content',
-          gap: '6px',
+          gap: `${GAP}px`,
           alignContent: 'start',
-        }}
+        } : undefined}
       >
-        {filteredPhotos.map((photo) => {
-          const isOnCurrentPage = photo.placements.some((p) => currentPageNumbers.includes(p.pageNumber));
-          const pageLabels = placementsBadge(photo.placements);
+        {viewMode === 'squared' && filteredPhotos.map((photo) =>
+          renderCard(photo, { paddingBottom: '75%' }, { minHeight: 100 }),
+        )}
 
-          return (
-            <div
-              key={photo.id}
-              className={`group relative rounded-md bg-bg-tertiary border cursor-grab active:cursor-grabbing transition-all ${
-                isOnCurrentPage
-                  ? 'border-accent ring-1 ring-accent'
-                  : photo.placements.length > 0
-                    ? 'border-border opacity-60 hover:opacity-100'
-                    : 'border-border hover:border-border-light'
-              }`}
-              style={{ overflow: 'hidden', minHeight: 100 }}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('application/photobook-photo-id', photo.id);
-                e.dataTransfer.effectAllowed = 'copy';
-                // Fallback channel — WKWebView can drop custom MIME types
-                dragPayload.photoId = photo.id;
-                onPhotoDragStart(photo.id);
-              }}
-              onDragEnd={() => {
-                dragPayload.photoId = null;
-              }}
-            >
-              {/* Thumbnail — inline styles for guaranteed rendering */}
-              <div
-                style={{
-                  position: 'relative',
-                  width: '100%',
-                  paddingBottom: '75%',
-                  background: '#111',
-                  overflow: 'hidden',
-                }}
-              >
-                {photo.thumbnailUrl ? (
-                  <img
-                    src={photo.thumbnailUrl}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                    }}
-                    draggable={false}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                ) : (
-                  <div style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}>
-                    <ImageIcon size={20} className="text-text-muted" />
-                  </div>
-                )}
-
-                {/* Placement badge — page icon + number(s), "C" for cover.
-                    Clicking the badge jumps to the page (clicking the photo
-                    itself does NOT jump — that made browsing painful).
-                    Unused photos get an orange circle icon (matches the filter button). */}
-                {photo.placements.length > 0 ? (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      // Cycle through placements on repeated clicks — a photo
-                      // can be on multiple pages (e.g. cover + page 23).
-                      const list = photo.placements;
-                      if (!list.length || !onJumpToPage) return;
-                      const prev = badgeCycleRef.current.get(photo.id) ?? -1;
-                      const next = (prev + 1) % list.length;
-                      badgeCycleRef.current.set(photo.id, next);
-                      onJumpToPage(list[next].pageNumber, photo.id);
-                    }}
-                    className="absolute bottom-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-colors"
-                    title={`Jump to ${placementsLabel(photo.placements)}${photo.placements.length > 1 ? ' — click again to cycle through pages' : ''}`}
-                  >
-                    <FileText size={9} />
-                    {pageLabels}
-                  </button>
-                ) : (
-                  <div
-                    className="absolute bottom-1 right-1 bg-black/85 text-orange-400 px-1.5 py-1 rounded shadow-lg border border-orange-400/40"
-                    title="Unused — not placed on any page"
-                  >
-                    <Circle size={10} />
-                  </div>
+        {viewMode === 'justified' && (
+          <div className="flex flex-col" style={{ gap: `${GAP}px` }}>
+            {justifiedRows.map((row, i) => (
+              <div key={i} className="flex items-start" style={{ gap: `${GAP}px` }}>
+                {row.photos.map((p) =>
+                  renderCard(p, { height: row.h }, { width: photoAspect(p) * row.h, flexShrink: 0 }),
                 )}
               </div>
+            ))}
+          </div>
+        )}
 
-              {/* Bottom bar — info icon + filename. Clicking the bar pins
-                  the photo tooltip (click again to close). The copy button
-                  only exists on hover (display, not opacity): it pushes
-                  the name aside when shown and reserves NO space and
-                  truncates nothing when hidden. */}
-              <div
-                data-photo-tooltip-trigger
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleTooltip(photo, e.currentTarget);
-                }}
-                className="px-1.5 py-1 flex items-center gap-1 cursor-pointer rounded-b-md hover:bg-bg-elevated/70"
-              >
-                <Info size={10} className="text-text-muted flex-shrink-0" />
-                <span className="text-[10px] text-text-muted truncate flex-1">{photo.filename}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    copyFilename(photo.filename, photo.id);
-                  }}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  className={`hidden group-hover:block p-1 -my-1 ${iconButtonChrome}`}
-                  title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
-                  aria-label="Copy filename"
-                >
-                  {copiedId === photo.id ? <Check size={11} className="text-accent" /> : <Copy size={11} />}
-                </button>
+        {viewMode === 'masonry' && masonry && (
+          <div className="flex items-start" style={{ gap: `${GAP}px` }}>
+            {masonry.cols.map((col, i) => (
+              <div key={i} className="flex flex-col" style={{ gap: `${GAP}px`, width: masonry.colW, flexShrink: 0 }}>
+                {col.map(({ photo, h }) => renderCard(photo, { height: h }))}
               </div>
-            </div>
-          );
-        })}
+            ))}
+          </div>
+        )}
+
         {filteredPhotos.length === 0 && (
           <div className="col-span-2 text-center text-text-muted py-8 text-xs">
             No photos match
@@ -358,4 +504,3 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   return prev.photos === next.photos && prev.onJumpToPage === next.onJumpToPage
     && prev.printDpiByPhotoId === next.printDpiByPhotoId;
 });
-
