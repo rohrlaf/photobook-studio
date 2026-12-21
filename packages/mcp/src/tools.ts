@@ -515,26 +515,18 @@ export function registerTools(server: McpServer, ctx: McpContext) {
 
   server.registerTool('photobook_generate_preview', {
     title: 'Generate Interactive Preview',
-    description: 'Generate interactive HTML preview with zoom, pan, spread view, photo tooltips, and print guides.',
-    inputSchema: {
-      open: z.boolean().optional().describe('Open in browser (default: false)'),
-    },
-  }, async ({ open }) => {
+    description: 'Generate interactive HTML preview with zoom, pan, spread view, photo tooltips, and print guides. Returns a file:// URL — open it in the browser from the client side (the server never spawns processes).',
+    inputSchema: {},
+  }, async () => {
     try {
       const { path: projectPath, doc } = await ensureProject();
       const htmlPath = await exportHTML(projectPath, doc);
-      let msg = `Preview: ${htmlPath}`;
-      if (open) {
-        // execFile with an argument array — no shell interpolation of the
-        // path (CodeQL: shell-command-constructed-from-input).
-        const { execFile } = await import('child_process');
-        const win = process.platform === 'win32';
-        const cmd = process.platform === 'darwin' ? 'open' : win ? 'cmd' : 'xdg-open';
-        const args = win ? ['/c', 'start', '', htmlPath] : [htmlPath];
-        execFile(cmd, args);
-        msg += `\nOpened in browser.`;
-      }
-      return textResult(msg);
+      // No server-side browser opening: spawning a process from an MCP server
+      // with input-derived paths is a shell-injection risk surface (CodeQL
+      // js/shell-command-injection-from-environment). Return a file:// URL
+      // instead — the MCP client / agent opens it with its own tools.
+      const url = 'file://' + htmlPath;
+      return textResult(`Preview: ${htmlPath}\nOpen in browser: ${url}`);
     } catch (e) { return errorResult(e instanceof Error ? e.message : String(e)); }
   });
 
