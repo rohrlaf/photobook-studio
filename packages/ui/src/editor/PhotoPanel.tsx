@@ -58,22 +58,23 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   const handleMouseEnter = useCallback((photo: EditorPhoto, e: React.MouseEvent) => {
     if (tooltipCloseTimerRef.current) clearTimeout(tooltipCloseTimerRef.current);
     if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
-    // Fixed position next to the sidebar (not cursor-following): anchor x to
-    // the panel's right edge, y to the hovered thumbnail's top, so the
-    // tooltip stays put while you move over to the copy button.
+    // Fixed position next to the hovered thumbnail (not the sidebar edge,
+    // not the cursor): short reachable path to the copy button. Side =
+    // whichever side of the thumbnail has room in the window.
     const thumbRect = e.currentTarget.getBoundingClientRect();
-    const panelEl = (e.currentTarget as HTMLElement).closest('[data-photo-panel]');
-    const panelRect = panelEl?.getBoundingClientRect();
-    const anchorX = panelRect ? panelRect.right : thumbRect.right;
+    const vw = window.innerWidth;
+    const W = 300 + 12;
+    const side: 'left' | 'right' = thumbRect.right + W + 8 <= vw ? 'right' : 'left';
+    const anchorX = side === 'right' ? thumbRect.right : thumbRect.left;
     const anchorY = thumbRect.top;
     tooltipTimerRef.current = setTimeout(() => {
-      setTooltip({ photo, x: anchorX, y: anchorY, printDpi: printDpiByPhotoId?.get(photo.id) ?? null });
+      setTooltip({ photo, x: anchorX, y: anchorY, side, printDpi: printDpiByPhotoId?.get(photo.id) ?? null });
     }, 600);
   }, [printDpiByPhotoId]);
 
   const handleMouseLeave = useCallback(() => {
     if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
-    tooltipCloseTimerRef.current = setTimeout(() => setTooltip(null), 250);
+    tooltipCloseTimerRef.current = setTimeout(() => setTooltip(null), 400);
   }, []);
 
   const collections = useMemo(() => {
@@ -355,6 +356,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
       {tooltip && (
         <PhotoTooltip
           data={tooltip}
+          bridgeSide={tooltip.side === 'left' ? 'right' : 'left'}
           onMouseEnter={() => {
             if (tooltipCloseTimerRef.current) clearTimeout(tooltipCloseTimerRef.current);
           }}
