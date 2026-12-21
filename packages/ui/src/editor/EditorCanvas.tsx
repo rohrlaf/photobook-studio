@@ -1079,14 +1079,16 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         onMouseEnter={(e) => {
                           if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
                           if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
+                          // Anchor the tooltip to the frame rect (fixed position
+                          // next to the image), NOT the cursor — it stays put
+                          // while you move over to the copy button.
+                          const frameEl = (e.currentTarget as HTMLElement).closest('[data-frame-id]');
+                          const rect = frameEl?.getBoundingClientRect();
+                          const anchorX = rect ? rect.right : e.clientX;
+                          const anchorY = rect ? rect.top : e.clientY;
                           canvasTooltipTimer.current = setTimeout(() => {
-                            setCanvasTooltip({ photo, x: e.clientX, y: e.clientY, printDpi });
+                            setCanvasTooltip({ photo, x: anchorX, y: anchorY, printDpi });
                           }, 300);
-                        }}
-                        onMouseMove={(e) => {
-                          if (canvasTooltip) {
-                            setCanvasTooltip({ ...canvasTooltip, x: e.clientX, y: e.clientY });
-                          }
                         }}
                         onMouseLeave={() => {
                           if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);

@@ -58,8 +58,16 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   const handleMouseEnter = useCallback((photo: EditorPhoto, e: React.MouseEvent) => {
     if (tooltipCloseTimerRef.current) clearTimeout(tooltipCloseTimerRef.current);
     if (tooltipTimerRef.current) clearTimeout(tooltipTimerRef.current);
+    // Fixed position next to the sidebar (not cursor-following): anchor x to
+    // the panel's right edge, y to the hovered thumbnail's top, so the
+    // tooltip stays put while you move over to the copy button.
+    const thumbRect = e.currentTarget.getBoundingClientRect();
+    const panelEl = (e.currentTarget as HTMLElement).closest('[data-photo-panel]');
+    const panelRect = panelEl?.getBoundingClientRect();
+    const anchorX = panelRect ? panelRect.right : thumbRect.right;
+    const anchorY = thumbRect.top;
     tooltipTimerRef.current = setTimeout(() => {
-      setTooltip({ photo, x: e.clientX, y: e.clientY, printDpi: printDpiByPhotoId?.get(photo.id) ?? null });
+      setTooltip({ photo, x: anchorX, y: anchorY, printDpi: printDpiByPhotoId?.get(photo.id) ?? null });
     }, 600);
   }, [printDpiByPhotoId]);
 
@@ -101,7 +109,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   const clearAllFilters = () => { setFilter('all'); setCollectionFilter(''); setSearch(''); };
 
   return (
-    <div className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden">
+    <div data-photo-panel className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex justify-between items-center px-3 py-2.5 border-b border-border">
         <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Photos</span>
@@ -240,10 +248,6 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
               }}
               onMouseEnter={(e) => handleMouseEnter(photo, e)}
               onMouseLeave={handleMouseLeave}
-              onMouseMove={(e) => {
-                // Tooltip follows the pointer once visible
-                if (tooltip) setTooltip({ ...tooltip, x: e.clientX, y: e.clientY });
-              }}
             >
               {/* Thumbnail — inline styles for guaranteed rendering */}
               <div
