@@ -1,5 +1,13 @@
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
+import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle } from 'lucide-react';
+
+/** Orientation icon matching the frame badge (RectangleHorizontal/Vertical). */
+export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; height: number }; size?: number }) {
+  if (photo.width > photo.height) return <RectangleHorizontal size={size} />;
+  if (photo.height > photo.width) return <RectangleVertical size={size} />;
+  return <Square size={size} />;
+}
 
 // ============================================================================
 // Shared Photo Tooltip — used by PhotoPanel and EditorCanvas
@@ -40,7 +48,7 @@ export function PhotoTooltip({ data }: { data: TooltipData }) {
         </div>
         <div className="flex justify-between gap-4">
           <span className="text-text-muted">Ratio</span>
-          <span>{formatRatio(photo.aspectRatio)} · {orientation}</span>
+          <span className="flex items-center gap-1"><OrientationIcon photo={photo} />{formatRatio(photo.aspectRatio)} · {orientation}</span>
         </div>
         {captureDate && (
           <div className="flex justify-between gap-4">
@@ -61,8 +69,9 @@ export function PhotoTooltip({ data }: { data: TooltipData }) {
         {data.printDpi !== undefined && data.printDpi !== null && (
           <div className="flex justify-between gap-4">
             <span className="text-text-muted">Print</span>
-            <span className={data.printDpi < 300 ? 'text-orange-400 font-medium' : 'text-text-secondary'}>
-              ~{Math.round(data.printDpi)} dpi{data.printDpi < 300 ? ' ⚠ below 300' : ''}
+            <span className={`flex items-center gap-1 ${data.printDpi < 300 ? 'text-orange-400 font-medium' : 'text-success'}`}>
+              {data.printDpi < 300 ? <AlertTriangle size={11} /> : <Check size={11} />}
+              {Math.round(data.printDpi)}dpi {data.printDpi < 300 ? '<' : '≥'} 300dpi
             </span>
           </div>
         )}

@@ -1,7 +1,7 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { ImageIcon, Crop, Check, X, AlertTriangle, Repeat, RotateCw, RotateCcw, FlipHorizontal, FlipVertical, Layers, Trash2, AlignLeft, AlignCenter, AlignRight, SlidersHorizontal } from 'lucide-react';
 import type { EditorState, EditorActions, EditorFrame, EditorPage, ResizeHandle } from './useEditorState';
-import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
+import { PhotoTooltip, OrientationIcon, type TooltipData } from '../components/PhotoTooltip';
 import { getImageGeometry, getEffectiveAnchor, effectivePrintDpi, getContentRotation, rotatedImgStyle, COVER_OVERHANG_PT } from './imageGeometry';
 import { logFrontend } from '../lib/tauri';
 import { dragPayload } from './dragPayload';
@@ -133,9 +133,14 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
 
   useEffect(() => {
     setFitScale(calculateFit());
-    const onResize = () => setFitScale(calculateFit());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    // Recompute fit on ANY container size change — window resizes and sidebar
+    // drags alike (ResizeObserver) — so 100% (fit-to-view) never overflows
+    // the visible area when the sidebar width changes.
+    const observer = new ResizeObserver(() => setFitScale(calculateFit()));
+    observer.observe(viewport);
+    return () => observer.disconnect();
   }, [calculateFit]);
 
   // ── Coordinate conversion ──
@@ -1081,12 +1086,13 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       );
                     })()}
 
-                    {/* Selected frame quick info — orientation + print dpi
-                        (hidden in crop mode to keep the view clean) */}
+                    {/* Selected frame quick info — orientation icon + print dpi
+                        (hidden in crop mode to keep the view clean). The icon
+                        matches the hover tooltip (RectangleHorizontal/Vertical). */}
                     {isSelected && !isEditing && frame.content.type === 'image' && photo && (
                       <div className="absolute bottom-1 left-1 z-[140] flex items-center gap-2 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none">
-                        <span>
-                          {photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square'}
+                        <span title={photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square'} className="flex items-center">
+                          <OrientationIcon photo={photo} size={12} />
                         </span>
                         {printDpi !== null && (
                           <span className={lowDpi ? 'text-orange-300' : 'text-white/80'}>
