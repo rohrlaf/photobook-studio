@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
 import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle, Copy, X } from 'lucide-react';

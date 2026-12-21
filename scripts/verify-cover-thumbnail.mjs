@@ -39,11 +39,11 @@ await page.setContent(`
 const metrics = await page.evaluate(() => {
   const row = document.querySelector('div[style*="aspect-ratio"]');
   const rowRect = row.getBoundingClientRect();
-  const panels = [...document.querySelectorAll('.panel')].map((p) => {
+  const domPanels = [...document.querySelectorAll('.panel')].map((p) => {
     const r = p.getBoundingClientRect();
     return { name: p.dataset.name, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, pct: Math.round((r.width / rowRect.width) * 1000) / 10 };
   });
-  return { rowW: Math.round(rowRect.width), rowH: Math.round(rowRect.height), panels };
+  return { rowW: Math.round(rowRect.width), rowH: Math.round(rowRect.height), panels: domPanels };
 });
 
 console.log(JSON.stringify(metrics, null, 1));

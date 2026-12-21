@@ -262,7 +262,7 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
           const photo = state.photos.find((p) => p.id === photoId);
           if (!photo) continue;
           const dpi = effectivePrintDpi(frame, photo);
-          if (dpi != null) map.set(photoId, dpi);
+          if (dpi !== null) map.set(photoId, dpi);
         }
       }
     }

@@ -1,5 +1,4 @@
-import { useState, useMemo, useRef, useCallback, useEffect, memo } from 'react';
-import type { CSSProperties } from 'react';
+import { useState, useMemo, useRef, useCallback, useEffect, memo, type CSSProperties } from 'react';
 import { ImageIcon, CheckCircle2, Circle, FolderOpen, Search, Copy, Check, X, FileText, Info, LayoutGrid, LayoutPanelTop, LayoutDashboard } from 'lucide-react';
 import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
