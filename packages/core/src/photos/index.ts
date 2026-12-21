@@ -4,6 +4,7 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import sharp from 'sharp';
+import type { Metadata as SharpMetadata } from 'sharp';
 import type { Photo, Collection, PhotoMetadata, PhotobookDocument } from '@photobook/types';
 import { createCollection, addPhotoToCollection } from '../document/index.js';
 
@@ -231,7 +232,7 @@ async function importSingleFolder(options: ImportOptions): Promise<ImportResult>
 // EXIF Metadata Extraction
 // ============================================================================
 
-function extractExifMetadata(metadata: sharp.Metadata): PhotoMetadata | undefined {
+function extractExifMetadata(metadata: SharpMetadata): PhotoMetadata | undefined {
   const exif = metadata.exif;
   if (!exif) return undefined;
 

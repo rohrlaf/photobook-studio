@@ -209,6 +209,33 @@ interface RenderCtx {
 
 interface BleedSides { left: boolean; right: boolean; top: boolean; bottom: boolean }
 
+export interface FrameExtension { extL: number; extR: number; extT: number; extB: number }
+
+/**
+ * Bleed/overhang extension for an image frame: a frame that touches an OUTER
+ * cut edge is extended into the bleed area (and, on cover panels, through the
+ * board overhang via extraEdgeExtension) so trimming never leaves a white
+ * sliver. Gutter and spine edges never extend — those are folds, not cuts.
+ * Pure function, exported for testing.
+ */
+export function computeFrameExtension(
+  frame: { x: number; y: number; width: number; height: number },
+  panelW: number,
+  panelH: number,
+  sides: BleedSides,
+  bleed: number,
+  extraEdgeExtension?: { top?: number; bottom?: number },
+): FrameExtension {
+  const eps = 1; // pt tolerance for "touching" the panel edge
+  const touchT = frame.y <= eps;
+  const touchB = frame.y + frame.height >= panelH - eps;
+  const extL = sides.left && frame.x <= eps ? bleed : 0;
+  const extR = sides.right && frame.x + frame.width >= panelW - eps ? bleed : 0;
+  const extT = sides.top && touchT ? bleed + (extraEdgeExtension?.top ?? 0) : 0;
+  const extB = sides.bottom && touchB ? bleed + (extraEdgeExtension?.bottom ?? 0) : 0;
+  return { extL, extR, extT, extB };
+}
+
 async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: number, offsetY: number, mediaH: number, pageLabel: string, panelW: number, panelH: number, sides: BleedSides, extraEdgeExtension?: { top?: number; bottom?: number }) {
   const { pdf, photos, projectPath, bleed, dpi, quality, warnings } = ctx;
   let fx = bleed + offsetX + frame.x;
@@ -244,23 +271,15 @@ async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: numbe
   // extended into the bleed area (the image is re-cropped to cover the
   // extended rect) so trimming never leaves a white sliver. Gutter and
   // spine edges never extend — those are folds, not cuts.
-  if (bleed > 0 || extraEdgeExtension) {
-    const eps = 1; // pt tolerance for "touching" the panel edge
-    const touchT = frame.y <= eps;
-    const touchB = frame.y + frame.height >= panelH - eps;
-    // Cover panels: edge-touching photos also extend through the board
-    // overhang (extraEdgeExtension) so the wrapped edges never print white.
-    const extL = sides.left && frame.x <= eps ? bleed : 0;
-    const extR = sides.right && frame.x + frame.width >= panelW - eps ? bleed : 0;
-    const extT = (sides.top && touchT ? bleed : 0) + (sides.top && touchT ? (extraEdgeExtension?.top ?? 0) : 0);
-    const extB = (sides.bottom && touchB ? bleed : 0) + (sides.bottom && touchB ? (extraEdgeExtension?.bottom ?? 0) : 0);
-    if (extL || extR || extT || extB) {
-      fx -= extL;
-      fyTop -= extT;
-      fw += extL + extR;
-      fh += extT + extB;
-      frame = { ...frame, x: frame.x - extL, y: frame.y - extT, width: fw, height: fh };
-    }
+  const { extL, extR, extT, extB } = computeFrameExtension(
+    frame, panelW, panelH, sides, bleed, extraEdgeExtension,
+  );
+  if (extL || extR || extT || extB) {
+    fx -= extL;
+    fyTop -= extT;
+    fw += extL + extR;
+    fh += extT + extB;
+    frame = { ...frame, x: frame.x - extL, y: frame.y - extT, width: fw, height: fh };
   }
 
   const photo = photos.get(frame.content.photoId);
@@ -383,6 +402,41 @@ async function renderPage(ctx: RenderCtx, pdfPage: any, docPage: any, offsetX: n
 
 // ── Main export ──
 
+/**
+ * Sanitize a document title for use as an export filename: runs of characters
+ * outside [A-Za-z0-9_-] collapse to a single '-', leading/trailing dashes are
+ * stripped, and an empty result falls back to 'photobook'.
+ *
+ * Implemented as a manual scan rather than regex: quantifier regexes over
+ * uncontrolled input (the document title) were flagged by CodeQL
+ * (js/polynomial-redos) — e.g. /-+$/ backtracks quadratically on dash-heavy
+ * strings. This loop is trivially linear. Exported for testing.
+ */
+export function sanitizeFilename(raw: string): string {
+  let out = '';
+  let inInvalidRun = false;
+  for (const ch of raw) {
+    const code = ch.codePointAt(0)!;
+    const isWord =
+      (code >= 0x30 && code <= 0x39) || // 0-9
+      (code >= 0x41 && code <= 0x5a) || // A-Z
+      (code >= 0x61 && code <= 0x7a) || // a-z
+      code === 0x5f; // _
+    if (isWord || code === 0x2d) { // word char or '-'
+      out += ch;
+      inInvalidRun = false;
+    } else if (!inInvalidRun) {
+      out += '-';
+      inInvalidRun = true;
+    }
+  }
+  let start = 0;
+  while (start < out.length && out[start] === '-') start++;
+  let end = out.length;
+  while (end > start && out[end - 1] === '-') end--;
+  return out.slice(start, end) || 'photobook';
+}
+
 export async function exportPdf(
   projectPath: string,
   doc: PhotobookDocument,
@@ -400,7 +454,7 @@ export async function exportPdf(
   const photos = collectPhotos(doc);
   const outDir = options.outputDir ?? path.join(projectPath, 'exports');
   fs.mkdirSync(outDir, { recursive: true });
-  const title = (d.meta?.title ?? 'photobook').replace(/[^\w\-]+/g, '-').replace(/^-+|-+$/g, '') || 'photobook';
+  const title = sanitizeFilename(d.meta?.title ?? 'photobook');
 
   const ctx: RenderCtx = { pdf: null as any, doc, photos, projectPath, bleed, dpi, quality, warnings };
 

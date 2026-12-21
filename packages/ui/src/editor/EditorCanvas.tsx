@@ -216,9 +216,21 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
   // ── Aspect ratio lock toggle (frame hover button, next to crop) ──
   // ── Frame mouse down (select + start move; pan photo only in edit mode) ──
   const handleFrameMouseDown = useCallback((e: React.MouseEvent, frame: EditorFrame, pageIndex: number) => {
-    // While inline text editing is active on this frame, let the textarea
-    // handle mouse events natively (cursor placement, text selection).
-    if (editingTextId === frame.id) return;
+    // While inline text editing is active on this frame: clicks in the
+    // center go to the textarea natively (cursor placement, selection),
+    // but grabbing the frame's edge zone (outer 10px) exits edit mode and
+    // drags the frame — so the frame stays movable while editing.
+    if (editingTextId === frame.id) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const EDGE = 10;
+      const nearEdge =
+        e.clientX - rect.left < EDGE || rect.right - e.clientX < EDGE ||
+        e.clientY - rect.top < EDGE || rect.bottom - e.clientY < EDGE;
+      if (!nearEdge) return;
+      e.preventDefault(); // stop the textarea's caret placement for edge grabs
+      actions.endTransaction();
+      setEditingTextId(null);
+    }
     e.stopPropagation();
     e.preventDefault();
     const isEditingThis = editingFrameId === frame.id;
@@ -853,7 +865,11 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       width: frame.width * PT_TO_PX * scale,
                       height: frame.height * PT_TO_PX * scale,
                       zIndex: menuOpenHere ? 999 : showOverflow ? 100 + frame.zIndex : frame.zIndex,
-                      overflow: showOverflow || menuOpenHere ? 'visible' : 'hidden',
+                      // Selected text frames also need visible overflow: the
+                      // resize handles sit half outside the frame and were
+                      // clipped by overflow:hidden (showOverflow is image-only).
+                      // Text itself still clips via the content div's own overflow.
+                      overflow: showOverflow || menuOpenHere || (isSelected && frame.content.type === 'text') ? 'visible' : 'hidden',
                       // Frame rotation (e.g. 90° vertical spine text) — rotates
                       // about the frame center like the PDF export does
                       transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,

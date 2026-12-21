@@ -258,3 +258,16 @@ describe('loadProject', () => {
     }
   });
 });
+
+describe('calculateSpineWidth', () => {
+  it('matches the Saal least-squares fit (59 + 0.52 pt per page)', () => {
+    expect(calculateSpineWidth(26)).toBe(73);
+    expect(calculateSpineWidth(82)).toBe(102);
+    expect(calculateSpineWidth(160)).toBe(142);
+  });
+
+  it('rounds to whole points', () => {
+    expect(Number.isInteger(calculateSpineWidth(70))).toBe(true);
+    expect(Number.isInteger(calculateSpineWidth(72))).toBe(true);
+  });
+});
