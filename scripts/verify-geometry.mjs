@@ -73,12 +73,12 @@ for (const f of FRAMES) {
 
   // Position the explicit img with our geometry formula (image is 800x800 natural)
   const g = geometry(f.fw, f.fh, 800, 800, f.posX, f.posY, f.k, f.tx, f.ty);
-  await page.evaluate((g) => {
+  await page.evaluate((geo) => {
     const img = document.getElementById('imgExplicit');
-    img.style.left = g.left + 'px';
-    img.style.top = g.top + 'px';
-    img.style.width = g.width + 'px';
-    img.style.height = g.height + 'px';
+    img.style.left = geo.left + 'px';
+    img.style.top = geo.top + 'px';
+    img.style.width = geo.width + 'px';
+    img.style.height = geo.height + 'px';
   }, g);
 
   const bufA = await page.locator('#classic').screenshot();
@@ -88,7 +88,7 @@ for (const f of FRAMES) {
   const diff = await page.evaluate(async ([a, b]) => {
     const load = (b64) => new Promise((res) => {
       const img = new Image();
-      img.onload = () => res(img);
+      img.addEventListener('load', () => res(img));
       img.src = 'data:image/png;base64,' + b64;
     });
     const [ia, ib] = await Promise.all([load(a), load(b)]);
