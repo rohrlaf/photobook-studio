@@ -1,7 +1,7 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
-import { ImageIcon, Crop, Check, X, AlertTriangle, Repeat, RotateCw, RotateCcw, FlipHorizontal, FlipVertical, Layers, Trash2, AlignLeft, AlignCenter, AlignRight, SlidersHorizontal } from 'lucide-react';
+import { ImageIcon, Crop, Check, X, AlertTriangle, Repeat, RotateCw, RotateCcw, FlipHorizontal, FlipVertical, Layers, Trash2, AlignLeft, AlignCenter, AlignRight, SlidersHorizontal, Info } from 'lucide-react';
 import type { EditorState, EditorActions, EditorFrame, EditorPage, ResizeHandle } from './useEditorState';
-import { PhotoTooltip, OrientationIcon, type TooltipData } from '../components/PhotoTooltip';
+import { PhotoTooltip, OrientationIcon, formatRatio, type TooltipData } from '../components/PhotoTooltip';
 import { getImageGeometry, getEffectiveAnchor, effectivePrintDpi, getContentRotation, rotatedImgStyle, COVER_OVERHANG_PT } from './imageGeometry';
 import { logFrontend } from '../lib/tauri';
 import { dragPayload } from './dragPayload';
@@ -48,6 +48,9 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
   const [fitScale, setFitScale] = useState(1);
   const [canvasTooltip, setCanvasTooltip] = useState<TooltipData | null>(null);
   const canvasTooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Delayed close so the pointer can travel from the badge to the tooltip
+  // (e.g. to click the copy button) without the tooltip disappearing.
+  const canvasTooltipCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Images that failed to load — shown with a visible badge instead of
   // failing silently, and logged to the Rust terminal for diagnosis.
   const [failedImageFrames, setFailedImageFrames] = useState<Set<string>>(new Set());
@@ -898,28 +901,6 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                     }}
                     onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
                     onWheel={(e) => handlePhotoWheel(e, frame, pageIndex)}
-                    onMouseEnter={(e) => {
-                      if (isEditing) return;
-                      if (frame.content.type === 'image' && (frame.content as any).photoId) {
-                        const photo = state.photos.find((p) => p.id === (frame.content as any).photoId);
-                        if (photo) {
-                          if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
-                          canvasTooltipTimer.current = setTimeout(() => {
-                            setCanvasTooltip({ photo, x: e.clientX, y: e.clientY, printDpi });
-                          }, 600);
-                        }
-                      }
-                    }}
-                    onMouseMove={(e) => {
-                      // Tooltip follows the pointer once visible
-                      if (canvasTooltip) {
-                        setCanvasTooltip({ ...canvasTooltip, x: e.clientX, y: e.clientY });
-                      }
-                    }}
-                    onMouseLeave={() => {
-                      if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
-                      setCanvasTooltip(null);
-                    }}
                   >
                     {frame.content.type === 'image' && (() => {
                       const content = frame.content;
@@ -1086,31 +1067,41 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       );
                     })()}
 
-                    {/* Selected frame quick info — orientation icon + print dpi
-                        (hidden in crop mode to keep the view clean). The icon
-                        matches the hover tooltip (RectangleHorizontal/Vertical). */}
+                    {/* Selected frame info badge — orientation icon, ratio,
+                        print dpi and an info icon. Hovering the badge opens
+                        the shared photo tooltip; the photo itself no longer
+                        triggers it, keeping the canvas calm. Low print dpi
+                        folds into this badge (orange warning) instead of a
+                        separate warning badge. */}
                     {isSelected && !isEditing && frame.content.type === 'image' && photo && (
-                      <div className="absolute bottom-1 left-1 z-[140] flex items-center gap-2 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none">
-                        <span title={photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square'} className="flex items-center">
-                          <OrientationIcon photo={photo} size={12} />
-                        </span>
+                      <div
+                        className="absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-help"
+                        onMouseEnter={(e) => {
+                          if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
+                          if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
+                          canvasTooltipTimer.current = setTimeout(() => {
+                            setCanvasTooltip({ photo, x: e.clientX, y: e.clientY, printDpi });
+                          }, 300);
+                        }}
+                        onMouseMove={(e) => {
+                          if (canvasTooltip) {
+                            setCanvasTooltip({ ...canvasTooltip, x: e.clientX, y: e.clientY });
+                          }
+                        }}
+                        onMouseLeave={() => {
+                          if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
+                          canvasTooltipCloseTimer.current = setTimeout(() => setCanvasTooltip(null), 250);
+                        }}
+                      >
+                        <OrientationIcon photo={photo} size={12} />
+                        <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
                         {printDpi !== null && (
-                          <span className={lowDpi ? 'text-orange-300' : 'text-white/80'}>
-                            ~{Math.round(printDpi)} dpi
+                          <span className={`flex items-center gap-0.5 ${lowDpi ? 'text-orange-300' : 'text-white/80'}`}>
+                            {lowDpi && <AlertTriangle size={9} />}
+                            {Math.round(printDpi)}dpi
                           </span>
                         )}
-                      </div>
-                    )}
-
-                    {/* Low print resolution warning — orange triangle, details
-                        in the hover tooltip (Print row). */}
-                    {lowDpi && !isEditing && frame.content.type === 'image' && (
-                      <div
-                        className="absolute top-1 left-1 z-[140] flex items-center gap-1 bg-orange-500/90 text-white text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none"
-                        aria-label={`Low print resolution: ~${Math.round(printDpi!)} dpi (target 300)`}
-                      >
-                        <AlertTriangle size={10} />
-                        ~{Math.round(printDpi!)} dpi
+                        <Info size={11} className="opacity-60" />
                       </div>
                     )}
 
@@ -1119,7 +1110,6 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                     {frame.content.type === 'image' && !isEditing && failedImageFrames.has(frame.id) && (
                       <div
                         className="absolute top-1 left-1 z-[140] flex items-center gap-1 bg-red-500/90 text-white text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none"
-                        style={lowDpi ? { top: '1.75rem' } : undefined}
                         title="Image failed to load — check the file path"
                       >
                         <AlertTriangle size={10} />
@@ -1699,7 +1689,15 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
       </div>
 
       {/* Canvas photo tooltip */}
-      {canvasTooltip && !openMenu && <PhotoTooltip data={canvasTooltip} />}
+      {canvasTooltip && !openMenu && (
+        <PhotoTooltip
+          data={canvasTooltip}
+          onMouseEnter={() => {
+            if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
+          }}
+          onMouseLeave={() => setCanvasTooltip(null)}
+        />
+      )}
 
       {/* Swap mode feedback — banner + drag ghost following the cursor */}
       {swapDrag && (() => {
