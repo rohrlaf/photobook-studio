@@ -1069,11 +1069,11 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                       );
                     })()}
 
-                    {/* Selected frame info badge — orientation icon, ratio,
-                        print dpi and an info icon. CLICKING the badge pins
-                        the shared photo tooltip (click again to close);
-                        hovering never opens anything. Low print dpi folds
-                        into this badge (orange warning) instead of a
+                    {/* Selected frame info badge — info icon first, then
+                        orientation icon, ratio and print dpi. CLICKING the
+                        badge pins the shared photo tooltip (click again to
+                        close); hovering never opens anything. Low print dpi
+                        folds into this badge (orange warning) instead of a
                         separate warning badge. */}
                     {isSelected && !isEditing && frame.content.type === 'image' && photo && (
                       <div
@@ -1082,29 +1082,24 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
-                          // Fixed position next to the image, aligned with the
-                          // badge (short hop along the frame edge). Side =
-                          // whichever side of the frame has room.
-                          const badgeEl = e.currentTarget as HTMLElement;
-                          const frameEl = badgeEl.closest('[data-frame-id]');
-                          const frameRect = frameEl?.getBoundingClientRect();
-                          const badgeRect = badgeEl.getBoundingClientRect();
-                          const vw = window.innerWidth;
-                          const W = 300 + 8;
-                          const spaceRight = frameRect ? vw - frameRect.right : 0;
-                          const spaceLeft = frameRect ? frameRect.left : 0;
-                          const side: 'left' | 'right' =
-                            spaceRight >= W ? 'right'
-                            : spaceLeft >= W ? 'left'
-                            : spaceRight >= spaceLeft ? 'right' : 'left';
-                          const anchorX = side === 'right'
-                            ? (frameRect?.right ?? e.clientX)
-                            : (frameRect?.left ?? e.clientX);
-                          const anchorY = badgeRect.top;
-                          const data: TooltipData = { photo, x: anchorX, y: anchorY, printDpi, side };
+                          // The tooltip opens immediately next to the badge
+                          // (bottom-aligned with it), overlaying the photo —
+                          // predictable now that it is clicked on demand.
+                          const badgeRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          const data: TooltipData = {
+                            photo,
+                            anchor: {
+                              left: badgeRect.left,
+                              top: badgeRect.top,
+                              right: badgeRect.right,
+                              bottom: badgeRect.bottom,
+                            },
+                            printDpi,
+                          };
                           setCanvasTooltip((cur) => (cur?.photo.id === photo.id ? null : data));
                         }}
                       >
+                        <Info size={11} className="opacity-60" />
                         <OrientationIcon photo={photo} size={12} />
                         <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
                         {printDpi !== null && (
@@ -1113,7 +1108,6 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                             {Math.round(printDpi)}dpi
                           </span>
                         )}
-                        <Info size={11} className="opacity-60" />
                       </div>
                     )}
 
@@ -1546,6 +1540,46 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                 }
               }
               return strips;
+            })}
+
+            {/* Selection outline through the overhang — the frame's blue
+                border stops at the page content boundary (exactly where the
+                red guide lines run on the cover), while the photo extends
+                through the overhang to the panel edge. Draw the border
+                segments in the overhang area too, so the selected frame
+                visibly reaches the board edges exactly like the photo. */}
+            {isCover && ohPx > 0 && page.frames.map((frame) => {
+              if (frame.content.type !== 'image') return null;
+              const isSel = frame.id === selectedFrameId && pageIndex === selectedPageIndex;
+              const isHl = frame.id === highlightedFrameId;
+              if (!isSel && !isHl) return null;
+              const touchTop = frame.y <= 0.5;
+              const touchBottom = frame.y + frame.height >= doc.pageHeight - 0.5;
+              if (!touchTop && !touchBottom) return null;
+              const u = PT_TO_PX * scale;
+              const color = isSel ? 'var(--color-accent-strong)' : 'var(--color-accent)';
+              const t = 2; // matches the frame's inset box-shadow thickness
+              const seg = (key: string, style: React.CSSProperties) => (
+                <div key={key} className="absolute pointer-events-none" style={{ ...style, background: color }} />
+              );
+              return (
+                <>
+                  {touchTop && (
+                    <>
+                      {seg(`${frame.id}-oh-sel-top`, { left: frame.x * u, top: 0, width: frame.width * u, height: t })}
+                      {seg(`${frame.id}-oh-sel-tl`, { left: frame.x * u, top: 0, width: t, height: ohPx })}
+                      {seg(`${frame.id}-oh-sel-tr`, { left: (frame.x + frame.width) * u - t, top: 0, width: t, height: ohPx })}
+                    </>
+                  )}
+                  {touchBottom && (
+                    <>
+                      {seg(`${frame.id}-oh-sel-bottom`, { left: frame.x * u, top: ohPx + pageH + ohPx - t, width: frame.width * u, height: t })}
+                      {seg(`${frame.id}-oh-sel-bl`, { left: frame.x * u, top: ohPx + pageH, width: t, height: ohPx })}
+                      {seg(`${frame.id}-oh-sel-br`, { left: (frame.x + frame.width) * u - t, top: ohPx + pageH, width: t, height: ohPx })}
+                    </>
+                  )}
+                </>
+              );
             })}
 
             {/* Text format bubble — floats above the selected text frame
