@@ -209,6 +209,33 @@ interface RenderCtx {
 
 interface BleedSides { left: boolean; right: boolean; top: boolean; bottom: boolean }
 
+export interface FrameExtension { extL: number; extR: number; extT: number; extB: number }
+
+/**
+ * Bleed/overhang extension for an image frame: a frame that touches an OUTER
+ * cut edge is extended into the bleed area (and, on cover panels, through the
+ * board overhang via extraEdgeExtension) so trimming never leaves a white
+ * sliver. Gutter and spine edges never extend — those are folds, not cuts.
+ * Pure function, exported for testing.
+ */
+export function computeFrameExtension(
+  frame: { x: number; y: number; width: number; height: number },
+  panelW: number,
+  panelH: number,
+  sides: BleedSides,
+  bleed: number,
+  extraEdgeExtension?: { top?: number; bottom?: number },
+): FrameExtension {
+  const eps = 1; // pt tolerance for "touching" the panel edge
+  const touchT = frame.y <= eps;
+  const touchB = frame.y + frame.height >= panelH - eps;
+  const extL = sides.left && frame.x <= eps ? bleed : 0;
+  const extR = sides.right && frame.x + frame.width >= panelW - eps ? bleed : 0;
+  const extT = sides.top && touchT ? bleed + (extraEdgeExtension?.top ?? 0) : 0;
+  const extB = sides.bottom && touchB ? bleed + (extraEdgeExtension?.bottom ?? 0) : 0;
+  return { extL, extR, extT, extB };
+}
+
 async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: number, offsetY: number, mediaH: number, pageLabel: string, panelW: number, panelH: number, sides: BleedSides, extraEdgeExtension?: { top?: number; bottom?: number }) {
   const { pdf, photos, projectPath, bleed, dpi, quality, warnings } = ctx;
   let fx = bleed + offsetX + frame.x;
@@ -244,23 +271,15 @@ async function renderFrame(ctx: RenderCtx, page: any, frame: any, offsetX: numbe
   // extended into the bleed area (the image is re-cropped to cover the
   // extended rect) so trimming never leaves a white sliver. Gutter and
   // spine edges never extend — those are folds, not cuts.
-  if (bleed > 0 || extraEdgeExtension) {
-    const eps = 1; // pt tolerance for "touching" the panel edge
-    const touchT = frame.y <= eps;
-    const touchB = frame.y + frame.height >= panelH - eps;
-    // Cover panels: edge-touching photos also extend through the board
-    // overhang (extraEdgeExtension) so the wrapped edges never print white.
-    const extL = sides.left && frame.x <= eps ? bleed : 0;
-    const extR = sides.right && frame.x + frame.width >= panelW - eps ? bleed : 0;
-    const extT = (sides.top && touchT ? bleed : 0) + (sides.top && touchT ? (extraEdgeExtension?.top ?? 0) : 0);
-    const extB = (sides.bottom && touchB ? bleed : 0) + (sides.bottom && touchB ? (extraEdgeExtension?.bottom ?? 0) : 0);
-    if (extL || extR || extT || extB) {
-      fx -= extL;
-      fyTop -= extT;
-      fw += extL + extR;
-      fh += extT + extB;
-      frame = { ...frame, x: frame.x - extL, y: frame.y - extT, width: fw, height: fh };
-    }
+  const { extL, extR, extT, extB } = computeFrameExtension(
+    frame, panelW, panelH, sides, bleed, extraEdgeExtension,
+  );
+  if (extL || extR || extT || extB) {
+    fx -= extL;
+    fyTop -= extT;
+    fw += extL + extR;
+    fh += extT + extB;
+    frame = { ...frame, x: frame.x - extL, y: frame.y - extT, width: fw, height: fh };
   }
 
   const photo = photos.get(frame.content.photoId);

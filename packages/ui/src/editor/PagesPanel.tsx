@@ -293,11 +293,22 @@ function SpreadCard({
                   const photo = frame.content.type === 'image'
                     ? photos.find((p) => p.id === (frame.content as any).photoId)
                     : null;
+                  // Cover board overhang: edge-touching image frames extend
+                  // through it, exactly like the PDF export extends them (no
+                  // white slivers on the wrapped board edges). Text frames
+                  // never extend. object-cover re-crops to the extended box,
+                  // matching the export's re-crop semantics.
+                  let extT = 0;
+                  let extB = 0;
+                  if (isCover && frame.content.type === 'image') {
+                    if (frame.y <= 0.5) extT = ohPt;
+                    if (frame.y + frame.height >= pageH - 0.5) extB = ohPt;
+                  }
                   const frameStyle = {
                     left: `${(frame.x / pw) * 100}%`,
-                    top: `${((frame.y + ohPt) / panelH) * 100}%`,
+                    top: `${((frame.y + ohPt - extT) / panelH) * 100}%`,
                     width: `${(frame.width / pw) * 100}%`,
-                    height: `${(frame.height / panelH) * 100}%`,
+                    height: `${((frame.height + extT + extB) / panelH) * 100}%`,
                     zIndex: frame.zIndex,
                   };
                   if (frame.content.type === 'text') {
