@@ -146,6 +146,35 @@ fn ensure_cover(doc: &mut serde_json::Value) {
     // (Saal least-squares fit: 59 + 0.52 pt per page) so the editor and the
     // CLI/MCP print exports agree on the cover wrap geometry.
     let spine_width = (59.0 + 0.52 * page_count as f64).round();
+    let old_spine_width = doc.get("spineWidth").and_then(|v| v.as_f64()).unwrap_or(0.0);
+
+    // Spine-panel frames are center-anchored: when the spine width changes,
+    // shift them by half the delta so a frame centered on the old spine stays
+    // centered on the new one (mirrors recalculateSpineWidth in core).
+    if old_spine_width > 0.0 && (spine_width - old_spine_width).abs() > f64::EPSILON {
+        let shift = (spine_width - old_spine_width) / 2.0;
+        if let Some(spreads) = doc.get_mut("spreads").and_then(|s| s.as_array_mut()) {
+            for spread in spreads.iter_mut() {
+                if spread.get("type").and_then(|t| t.as_str()) != Some("cover") {
+                    continue;
+                }
+                if let Some(pages) = spread.get_mut("pages").and_then(|p| p.as_array_mut()) {
+                    for page in pages.iter_mut() {
+                        if page.get("number").and_then(|n| n.as_i64()) != Some(-1) {
+                            continue;
+                        }
+                        if let Some(frames) = page.get_mut("frames").and_then(|f| f.as_array_mut()) {
+                            for frame in frames.iter_mut() {
+                                if let Some(x) = frame.get("x").and_then(|v| v.as_f64()) {
+                                    frame["x"] = serde_json::json!(x + shift);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let doc_title = doc
         .get("meta")
         .and_then(|m| m.get("title"))

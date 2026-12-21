@@ -314,7 +314,14 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
     const photo = state.photos.find((p) => p.id === photoId);
     if (!photo) return;
 
-    const maxW = state.doc.pageWidth * 0.4;
+    // Spine-panel frames are center-anchored horizontally: dropping on the
+    // spine centers the frame on the (narrow) spine panel instead of the
+    // full page width.
+    const targetPage = state.doc.spreads[state.currentSpreadIndex]?.pages[pageIndex];
+    const isSpine = targetPage?.number === -1;
+    const panelW = isSpine ? (state.doc.spineWidth || 20) : state.doc.pageWidth;
+
+    const maxW = (isSpine ? panelW : state.doc.pageWidth) * 0.4;
     const maxH = state.doc.pageHeight * 0.4;
     let w = maxW;
     let h = w / photo.aspectRatio;
@@ -323,7 +330,9 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
       w = h * photo.aspectRatio;
     }
 
-    const frameX = Math.max(0, Math.min(state.doc.pageWidth - w, x - w / 2));
+    const frameX = isSpine
+      ? (panelW - w) / 2 // center-anchored on the spine panel
+      : Math.max(0, Math.min(state.doc.pageWidth - w, x - w / 2));
     const frameY = Math.max(0, Math.min(state.doc.pageHeight - h, y - h / 2));
 
     const frameId = actions.addFrame(pageIndex, {
@@ -667,13 +676,18 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
           </div>
           <TbButton
             onClick={() => {
-              // Empty image frame, half page size, centered on the selected page
-              const w = state.doc.pageWidth * 0.5;
+              // Empty image frame, half page size, centered on the selected
+              // page. On the spine panel it fits the spine width and is
+              // center-anchored horizontally like any spine frame.
+              const page = state.doc.spreads[state.currentSpreadIndex]?.pages[state.selectedPageIndex];
+              const isSpine = page?.number === -1;
+              const panelW = isSpine ? (state.doc.spineWidth || 20) : state.doc.pageWidth;
+              const w = isSpine ? Math.min(panelW, state.doc.pageWidth * 0.5) : state.doc.pageWidth * 0.5;
               const h = state.doc.pageHeight * 0.5;
               const pageIndex = state.selectedPageIndex;
               const id = actions.addFrame(pageIndex, {
                 type: 'image',
-                x: (state.doc.pageWidth - w) / 2,
+                x: (panelW - w) / 2,
                 y: (state.doc.pageHeight - h) / 2,
                 width: w,
                 height: h,
