@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
-import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle, Copy } from 'lucide-react';
+import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle, Copy, X } from 'lucide-react';
 
 /** Orientation icon matching the frame badge (RectangleHorizontal/Vertical). */
 export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; height: number }; size?: number }) {
@@ -14,6 +14,11 @@ export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; 
 // Shared Photo Tooltip — the single tooltip component used by both the
 // editor canvas (via the frame badge) and the Photos panel. Same rows,
 // same information, everywhere.
+//
+// Interaction model: CLICK to open (via the trigger element, marked with
+// [data-photo-tooltip-trigger]), click the trigger again / the X / anywhere
+// outside to close. No hover involvement — hovering through the photo
+// sidebar never opens or closes anything.
 // ============================================================================
 
 export interface TooltipData {
@@ -44,32 +49,41 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function PhotoTooltip({ data, onMouseEnter, onMouseLeave, bridgeSide }: {
+export function PhotoTooltip({ data, onClose }: {
   data: TooltipData;
-  /** Hover-intent handlers so the pointer can travel from the trigger to the
-      tooltip (e.g. to reach the copy button) without it closing. */
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
-  /** Side of the tooltip that faces the image — gets a transparent bridge
-      strip so the pointer path between image and tooltip never hovers
-      other pictures (which would change focus/selection). */
-  bridgeSide?: 'left' | 'right';
+  /** Close request — X button or a click outside the tooltip. Clicks on
+      the trigger element are ignored here; the trigger toggles itself. */
+  onClose: () => void;
 }) {
   const { photo } = data;
   const captureDate = extractCaptureDate(photo.filename);
   const orientation = photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square';
   const [copied, setCopied] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Click outside closes. Capture phase, so canvas/panel handlers that
+  // stopPropagation cannot swallow the event. Clicks inside the tooltip
+  // and on the trigger element are ignored.
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (rootRef.current?.contains(target)) return;
+      if (target.closest?.('[data-photo-tooltip-trigger]')) return;
+      onClose();
+    };
+    window.addEventListener('mousedown', handler, true);
+    return () => window.removeEventListener('mousedown', handler, true);
+  }, [onClose]);
 
   // Fixed position next to the image: explicit side of the anchor point,
   // clamped to the window. No cursor following.
   const TOOLTIP_W = 300;
-  const BRIDGE = 12;
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
   const side = data.side ?? 'right';
-  const outerW = TOOLTIP_W + (bridgeSide ? BRIDGE : 0);
-  const rawLeft = side === 'right' ? data.x : data.x - outerW;
-  const left = Math.max(8, Math.min(rawLeft, vw - outerW - 8));
+  const rawLeft = side === 'right' ? data.x : data.x - TOOLTIP_W;
+  const left = Math.max(8, Math.min(rawLeft, vw - TOOLTIP_W - 8));
   const top = Math.max(8, Math.min(data.y, vh - 300));
 
   const onCopy = async () => {
@@ -80,38 +94,34 @@ export function PhotoTooltip({ data, onMouseEnter, onMouseLeave, bridgeSide }: {
 
   return (
     <div
+      ref={rootRef}
       className="fixed z-[999]"
-      style={{
-        left,
-        top,
-        width: outerW,
-        // Transparent bridge strip on the image-facing side: the pointer
-        // path between image and tooltip hovers this element, never the
-        // pictures in between.
-        paddingLeft: bridgeSide === 'left' ? BRIDGE : 0,
-        paddingRight: bridgeSide === 'right' ? BRIDGE : 0,
-      }}
+      style={{ left, top, width: TOOLTIP_W }}
       onMouseDown={(e) => e.stopPropagation()}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
     >
-    <div
-      className="group bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3"
-      style={{ width: TOOLTIP_W }}
-    >
-      {/* Filename — full name; the copy button only appears on hover and
-          is absolutely positioned so it never reserves space or truncates
-          the name prematurely. */}
-      <div className="relative mb-1.5">
-        <div className="text-xs font-semibold text-text-primary break-all leading-snug pr-0 group-hover:pr-7 transition-[padding]">
+    <div className="bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3">
+      {/* Filename with the copy button always visible, inlined right after
+          the name (flex column for the name, so the button never overlaps
+          or weirdly pushes the text), plus the close X top right. */}
+      <div className="flex items-start gap-1 mb-1.5">
+        <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1 min-w-0">
           {photo.filename}
         </div>
         <button
           onClick={onCopy}
           title={copied ? 'Copied!' : 'Copy photo name'}
-          className="absolute top-0 right-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+          aria-label="Copy photo name"
+          className="flex-shrink-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer"
         >
           {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
+        </button>
+        <button
+          onClick={onClose}
+          title="Close"
+          aria-label="Close"
+          className="flex-shrink-0 p-1 -mr-1 -mt-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer"
+        >
+          <X size={12} />
         </button>
       </div>
       <div className="space-y-1 text-[11px] text-text-secondary">
