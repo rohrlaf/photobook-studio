@@ -18,10 +18,12 @@ export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; 
 
 export interface TooltipData {
   photo: EditorPhoto;
-  /** Anchor point for the fixed tooltip position (image rect corner),
+  /** Anchor point for the fixed tooltip position (image rect edge),
       NOT the cursor — the tooltip stays put next to the image. */
   x: number;
   y: number;
+  /** Which side of the anchor point the tooltip sits on. */
+  side?: 'left' | 'right';
   /** Effective print resolution of this placement (when computable) */
   printDpi?: number | null;
 }
@@ -42,24 +44,33 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function PhotoTooltip({ data, onMouseEnter, onMouseLeave }: {
+export function PhotoTooltip({ data, onMouseEnter, onMouseLeave, bridgeSide }: {
   data: TooltipData;
   /** Hover-intent handlers so the pointer can travel from the trigger to the
       tooltip (e.g. to reach the copy button) without it closing. */
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
+  /** Side of the tooltip that faces the image — gets a transparent bridge
+      strip so the pointer path between image and tooltip never hovers
+      other pictures (which would change focus/selection). */
+  bridgeSide?: 'left' | 'right';
 }) {
   const { photo } = data;
   const captureDate = extractCaptureDate(photo.filename);
   const orientation = photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square';
   const [copied, setCopied] = useState(false);
 
-  // Flip near the right/bottom window edge so values are never clipped
+  // Fixed position next to the image: explicit side of the anchor point,
+  // clamped to the window. No cursor following.
   const TOOLTIP_W = 300;
+  const BRIDGE = 12;
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-  const left = data.x + 16 + TOOLTIP_W > vw ? Math.max(8, data.x - TOOLTIP_W - 16) : data.x + 16;
-  const top = Math.max(8, Math.min(data.y + 16, vh - 280));
+  const side = data.side ?? 'right';
+  const outerW = TOOLTIP_W + (bridgeSide ? BRIDGE : 0);
+  const rawLeft = side === 'right' ? data.x : data.x - outerW;
+  const left = Math.max(8, Math.min(rawLeft, vw - outerW - 8));
+  const top = Math.max(8, Math.min(data.y, vh - 300));
 
   const onCopy = async () => {
     await copyText(photo.filename);
@@ -69,11 +80,24 @@ export function PhotoTooltip({ data, onMouseEnter, onMouseLeave }: {
 
   return (
     <div
-      className="fixed z-[999] group bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3 max-w-[300px]"
-      style={{ left, top }}
+      className="fixed z-[999]"
+      style={{
+        left,
+        top,
+        width: outerW,
+        // Transparent bridge strip on the image-facing side: the pointer
+        // path between image and tooltip hovers this element, never the
+        // pictures in between.
+        paddingLeft: bridgeSide === 'left' ? BRIDGE : 0,
+        paddingRight: bridgeSide === 'right' ? BRIDGE : 0,
+      }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
+    >
+    <div
+      className="group bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3"
+      style={{ width: TOOLTIP_W }}
     >
       {/* Filename — full name; the copy button only appears on hover and
           is absolutely positioned so it never reserves space or truncates
@@ -131,6 +155,7 @@ export function PhotoTooltip({ data, onMouseEnter, onMouseLeave }: {
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 }

@@ -1079,20 +1079,35 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
                         onMouseEnter={(e) => {
                           if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
                           if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
-                          // Anchor the tooltip to the frame rect (fixed position
-                          // next to the image), NOT the cursor — it stays put
-                          // while you move over to the copy button.
-                          const frameEl = (e.currentTarget as HTMLElement).closest('[data-frame-id]');
-                          const rect = frameEl?.getBoundingClientRect();
-                          const anchorX = rect ? rect.right : e.clientX;
-                          const anchorY = rect ? rect.top : e.clientY;
+                          // Fixed position next to the image, aligned with the
+                          // badge (short path along the frame edge — never a
+                          // diagonal across the spread). Side = whichever side
+                          // of the frame has room; the transparent bridge on
+                          // the image-facing side keeps the pointer path from
+                          // hovering other pictures.
+                          const badgeEl = e.currentTarget as HTMLElement;
+                          const frameEl = badgeEl.closest('[data-frame-id]');
+                          const frameRect = frameEl?.getBoundingClientRect();
+                          const badgeRect = badgeEl.getBoundingClientRect();
+                          const vw = window.innerWidth;
+                          const W = 300 + 12;
+                          const spaceRight = frameRect ? vw - frameRect.right : 0;
+                          const spaceLeft = frameRect ? frameRect.left : 0;
+                          const side: 'left' | 'right' =
+                            spaceRight >= W + 8 ? 'right'
+                            : spaceLeft >= W + 8 ? 'left'
+                            : spaceRight >= spaceLeft ? 'right' : 'left';
+                          const anchorX = side === 'right'
+                            ? (frameRect?.right ?? e.clientX)
+                            : (frameRect?.left ?? e.clientX);
+                          const anchorY = badgeRect.top;
                           canvasTooltipTimer.current = setTimeout(() => {
-                            setCanvasTooltip({ photo, x: anchorX, y: anchorY, printDpi });
+                            setCanvasTooltip({ photo, x: anchorX, y: anchorY, printDpi, side });
                           }, 300);
                         }}
                         onMouseLeave={() => {
                           if (canvasTooltipTimer.current) clearTimeout(canvasTooltipTimer.current);
-                          canvasTooltipCloseTimer.current = setTimeout(() => setCanvasTooltip(null), 250);
+                          canvasTooltipCloseTimer.current = setTimeout(() => setCanvasTooltip(null), 400);
                         }}
                       >
                         <OrientationIcon photo={photo} size={12} />
@@ -1694,6 +1709,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
       {canvasTooltip && !openMenu && (
         <PhotoTooltip
           data={canvasTooltip}
+          bridgeSide={canvasTooltip.side === 'left' ? 'right' : 'left'}
           onMouseEnter={() => {
             if (canvasTooltipCloseTimer.current) clearTimeout(canvasTooltipCloseTimer.current);
           }}
