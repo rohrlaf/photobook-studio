@@ -86,6 +86,26 @@ export function calculateSpineWidth(pageCount: number): number {
 }
 
 /**
+ * Recalculate the spine width from the page count and keep spine-panel frames
+ * center-anchored: frames placed on the spine shift by half the width delta,
+ * so a frame centered on the old spine stays centered on the new one (and
+ * off-center frames keep their relative offset). No shift when no previous
+ * width existed (legacy documents) or the width is unchanged.
+ */
+export function recalculateSpineWidth(doc: PhotobookDocument): void {
+  const oldW = doc.spineWidth ?? 0;
+  const newW = calculateSpineWidth(countContentPages(doc));
+  if (oldW > 0 && newW !== oldW) {
+    const shift = (newW - oldW) / 2;
+    const spine = findCoverSpread(doc)?.pages.find((p) => p.number === SPINE_PAGE);
+    if (spine) {
+      for (const frame of spine.frames) frame.x += shift;
+    }
+  }
+  doc.spineWidth = newW;
+}
+
+/**
  * Cover panels extend this far above and below the interior pages (points).
  * Saal's cover is a constant 28.8cm tall while interior trim is 27.6cm +
  * 3mm bleed = 28.2cm — the extra 6mm is the cover board overhang
@@ -201,7 +221,7 @@ export function ensureCover(doc: PhotobookDocument): { migrated: boolean } {
     doc.hasCover = true;
     migrated = true;
   }
-  doc.spineWidth = calculateSpineWidth(countContentPages(doc));
+  recalculateSpineWidth(doc);
 
   // Default vertical spine text as a real (rotated) text frame — added when
   // the spine panel is empty, so every base photobook has one.
@@ -281,7 +301,7 @@ export function deletePages(
 
   renumberContentPages(doc);
   reindexPlacements(doc);
-  if (doc.hasCover) doc.spineWidth = calculateSpineWidth(countContentPages(doc));
+  if (doc.hasCover) recalculateSpineWidth(doc);
 
   return { deleted: deleted.sort((a, b) => a - b), remaining: countContentPages(doc) };
 }

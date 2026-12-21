@@ -3,8 +3,7 @@ import type { PhotobookDocument, Page } from '@photobook/types';
 import {
   renumberContentPages,
   reindexPlacements,
-  countContentPages,
-  calculateSpineWidth,
+  recalculateSpineWidth,
 } from './cover.js';
 
 // ============================================================================
@@ -23,7 +22,7 @@ function minContentIndex(doc: PhotobookDocument): number {
 function afterStructuralChange(doc: PhotobookDocument): void {
   renumberContentPages(doc);
   reindexPlacements(doc);
-  if (doc.hasCover) doc.spineWidth = calculateSpineWidth(countContentPages(doc));
+  if (doc.hasCover) recalculateSpineWidth(doc);
 }
 
 /**

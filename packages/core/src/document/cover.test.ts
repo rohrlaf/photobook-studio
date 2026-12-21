@@ -14,6 +14,7 @@ import {
   getCoverPanel,
   reindexPlacements,
   calculateSpineWidth,
+  recalculateSpineWidth,
   placementLabel,
   formatPlacements,
   BACK_COVER_PAGE,
@@ -269,5 +270,50 @@ describe('calculateSpineWidth', () => {
   it('rounds to whole points', () => {
     expect(Number.isInteger(calculateSpineWidth(70))).toBe(true);
     expect(Number.isInteger(calculateSpineWidth(72))).toBe(true);
+  });
+});
+
+describe('recalculateSpineWidth', () => {
+  const makeSpineFrame = (x: number) => ({
+    id: 'f1', type: 'text', x, y: 100, width: 260, height: 16,
+    rotation: 90, zIndex: 1, content: { type: 'text', text: 'spine' },
+  }) as any;
+
+  it('shifts spine-panel frames by half the delta (center-anchored)', () => {
+    const doc = createDocument({ title: 'T' });
+    // Simulate an existing book: 82 content pages, spine frame centered on
+    // the old 41pt spine (x = (41 - 260) / 2 = -109.5)
+    doc.spineWidth = 41;
+    const spine = doc.spreads[0].pages.find((p) => p.number === SPINE_PAGE)!;
+    const frame = makeSpineFrame(-109.5);
+    spine.frames.push(frame);
+    for (let i = 0; i < 82; i++) {
+      doc.spreads.push({ id: `s${i}`, type: 'content', pages: [{ id: `p${i}`, number: i + 1, frames: [] }] });
+    }
+    recalculateSpineWidth(doc);
+    expect(doc.spineWidth).toBe(102);
+    // shift = (102 - 41) / 2 = 30.5 → frame stays centered: (102-260)/2 = -79
+    expect(frame.x).toBeCloseTo(-79, 5);
+  });
+
+  it('does not shift frames when no previous spine width existed', () => {
+    const doc = createDocument({ title: 'T' });
+    doc.spineWidth = undefined;
+    const spine = doc.spreads[0].pages.find((p) => p.number === SPINE_PAGE)!;
+    const frame = makeSpineFrame(5);
+    spine.frames.push(frame);
+    recalculateSpineWidth(doc);
+    expect(frame.x).toBe(5);
+    expect(doc.spineWidth).toBe(calculateSpineWidth(0));
+  });
+
+  it('leaves frames untouched when the width is unchanged', () => {
+    const doc = createDocument({ title: 'T' });
+    const spine = doc.spreads[0].pages.find((p) => p.number === SPINE_PAGE)!;
+    const frame = makeSpineFrame(7);
+    spine.frames.push(frame);
+    recalculateSpineWidth(doc);
+    recalculateSpineWidth(doc);
+    expect(frame.x).toBe(7);
   });
 });
