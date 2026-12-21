@@ -3,8 +3,7 @@ import {
   FilePlus2, FileMinus2, Copy, ChevronUp, ChevronDown,
   ImageIcon, Lock, LocateFixed, FileText,
 } from 'lucide-react';
-import type { EditorState, EditorActions, EditorSpread, EditorDoc } from './useEditorState';
-import { renumberContentPages } from './useEditorState';
+import { renumberContentPages, type EditorState, type EditorActions, type EditorSpread, type EditorDoc } from './useEditorState';
 import { COVER_OVERHANG_PT } from './imageGeometry';
 
 interface PagesPanelProps {

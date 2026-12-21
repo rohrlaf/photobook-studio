@@ -346,8 +346,8 @@ export function applyLayout(
   const effectiveHeight = pageHeight - 2 * margin;
 
   // Group photos into pages
-  for (let i = 0; i < availablePhotos.length; i += photosPerPage) {
-    const pagePhotos = availablePhotos.slice(i, i + photosPerPage);
+  for (let pageStart = 0; pageStart < availablePhotos.length; pageStart += photosPerPage) {
+    const pagePhotos = availablePhotos.slice(pageStart, pageStart + photosPerPage);
     if (pagePhotos.length === 0) break;
 
     // Calculate page number based on existing pages
@@ -390,8 +390,8 @@ export function applyLayout(
     for (const o of ['portrait', 'landscape', 'square'] as const) {
       const photosOfO = pagePhotos.filter((p) => orientOf(p.aspectRatio) === o);
       const slotsOfO = slots.filter((f) => !usedFrames.has(f) && slotOrient(f) === o);
-      photosOfO.forEach((p, i) => {
-        const f = slotsOfO[i];
+      photosOfO.forEach((p, slotIdx) => {
+        const f = slotsOfO[slotIdx];
         if (f) { assignment.push({ photo: p, frame: f }); usedFrames.add(f); }
       });
     }
@@ -404,8 +404,8 @@ export function applyLayout(
       .sort((a, b) =>
         Math.abs((a.width * pageWidth) / (a.height * pageHeight) - 1) -
         Math.abs((b.width * pageWidth) / (b.height * pageHeight) - 1));
-    leftoverPhotos.forEach((p, i) => {
-      const f = leftoverFrames[i];
+    leftoverPhotos.forEach((p, frameIdx) => {
+      const f = leftoverFrames[frameIdx];
       if (f) assignment.push({ photo: p, frame: f });
     });
     // Restore template frame order for stable z-order/placement

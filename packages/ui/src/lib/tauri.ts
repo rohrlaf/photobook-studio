@@ -262,12 +262,12 @@ export const photos = {
   },
 
   async generateThumbnailsBatch(
-    photos: string[],
+    photoPaths: string[],
     outputDir: string,
     size?: number
   ): Promise<{ success: string[]; errors: string[] }> {
     return invoke<{ success: string[]; errors: string[] }>('generate_thumbnails_batch', {
-      args: { photos, output_dir: outputDir, size },
+      args: { photos: photoPaths, output_dir: outputDir, size },
     });
   },
 };

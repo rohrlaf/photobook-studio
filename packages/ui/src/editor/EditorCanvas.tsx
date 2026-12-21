@@ -840,7 +840,7 @@ export function EditorCanvas({ state, actions, currentSpread, onDropPhoto, highl
           const panelW = getPanelWidth(pageIndex);
           const panelLabel = getPanelLabel(page, pageIndex);
           // While a menu is open on this page, let it escape the page clip
-          const pageMenuOpen = openMenu != null && page.frames.some((f) => f.id === openMenu.frameId);
+          const pageMenuOpen = openMenu !== null && page.frames.some((f) => f.id === openMenu.frameId);
           return (
           <div key={page.id} className="relative flex-shrink-0 bg-white" style={{ width: panelW, height: pageH + 2 * ohPx }}>
             {/* Page content (clipped) — offset down by the cover overhang */}

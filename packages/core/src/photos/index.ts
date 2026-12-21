@@ -3,8 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
-import sharp from 'sharp';
-import type { Metadata as SharpMetadata } from 'sharp';
+import sharp, { type Metadata as SharpMetadata } from 'sharp';
 import type { Photo, Collection, PhotoMetadata, PhotobookDocument } from '@photobook/types';
 import { createCollection, addPhotoToCollection } from '../document/index.js';
 
@@ -127,7 +126,7 @@ async function importSingleFolder(options: ImportOptions): Promise<ImportResult>
     collectionName,
     extensions = DEFAULT_EXTENSIONS,
     extractMetadata = true,
-    generateThumbnails = false,
+    generateThumbnails: genThumbnails = false,
     thumbnailDir,
   } = options;
 
@@ -202,7 +201,7 @@ async function importSingleFolder(options: ImportOptions): Promise<ImportResult>
       }
 
       // Generate thumbnail if requested
-      if (generateThumbnails && thumbnailDir) {
+      if (genThumbnails && thumbnailDir) {
         await generateThumbnail(effectiveFilePath, thumbnailDir, effectiveName);
       }
 
