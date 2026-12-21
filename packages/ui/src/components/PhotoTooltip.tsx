@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
 import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle, Copy, X } from 'lucide-react';
@@ -23,15 +24,21 @@ export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; 
 
 export interface TooltipData {
   photo: EditorPhoto;
-  /** Anchor point for the fixed tooltip position (image rect edge),
-      NOT the cursor — the tooltip stays put next to the image. */
-  x: number;
-  y: number;
-  /** Which side of the anchor point the tooltip sits on. */
-  side?: 'left' | 'right';
+  /** Rect of the trigger element (frame badge / sidebar bottom bar).
+      The tooltip opens immediately next to it — to the right, bottom-aligned
+      with the trigger so it grows upward beside it — flipping left or below
+      when there is no room. Overlaying the photo is intentional: the tooltip
+      is opened on demand by clicking the trigger. */
+  anchor: { left: number; top: number; right: number; bottom: number };
   /** Effective print resolution of this placement (when computable) */
   printDpi?: number | null;
 }
+
+/** Shared chrome for small icon buttons (copy, close, …) so every one of
+    them looks and behaves identically — same colors, hover backdrop,
+    cursor and transition. Padding is added per context. */
+export const iconButtonChrome =
+  'rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors flex-shrink-0';
 
 /** Clipboard copy with a textarea fallback for WKWebView. */
 async function copyText(text: string): Promise<void> {
@@ -76,15 +83,28 @@ export function PhotoTooltip({ data, onClose }: {
     return () => window.removeEventListener('mousedown', handler, true);
   }, [onClose]);
 
-  // Fixed position next to the image: explicit side of the anchor point,
-  // clamped to the window. No cursor following.
+  // Position immediately next to the trigger (badge / sidebar bar): to its
+  // right, bottom-aligned so the tooltip grows upward beside it. Flips left
+  // when there is no room on the right, and hangs below the trigger when
+  // there is not enough room above. Clamped to the window either way.
   const TOOLTIP_W = 300;
+  const GAP = 6;
+  const H_EST = 260; // estimated height, for the above/below flip decision
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-  const side = data.side ?? 'right';
-  const rawLeft = side === 'right' ? data.x : data.x - TOOLTIP_W;
+  const a = data.anchor;
+  const spaceRight = vw - a.right - GAP;
+  const spaceLeft = a.left - GAP;
+  const side: 'left' | 'right' =
+    spaceRight >= TOOLTIP_W ? 'right'
+    : spaceLeft >= TOOLTIP_W ? 'left'
+    : spaceRight >= spaceLeft ? 'right' : 'left';
+  const rawLeft = side === 'right' ? a.right + GAP : a.left - GAP - TOOLTIP_W;
   const left = Math.max(8, Math.min(rawLeft, vw - TOOLTIP_W - 8));
-  const top = Math.max(8, Math.min(data.y, vh - 300));
+  const above = a.bottom - H_EST >= 8;
+  const positionStyle: CSSProperties = above
+    ? { left, bottom: vh - a.bottom, width: TOOLTIP_W, maxHeight: a.bottom - 8, overflowY: 'auto' }
+    : { left, top: a.bottom + GAP, width: TOOLTIP_W, maxHeight: vh - a.bottom - GAP - 8, overflowY: 'auto' };
 
   const onCopy = async () => {
     await copyText(photo.filename);
@@ -96,30 +116,30 @@ export function PhotoTooltip({ data, onClose }: {
     <div
       ref={rootRef}
       className="fixed z-[999]"
-      style={{ left, top, width: TOOLTIP_W }}
+      style={positionStyle}
       onMouseDown={(e) => e.stopPropagation()}
     >
     <div className="bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3">
-      {/* Filename with the copy button always visible, inlined right after
-          the name (flex column for the name, so the button never overlaps
-          or weirdly pushes the text), plus the close X top right. */}
-      <div className="flex items-start gap-1 mb-1.5">
-        <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1 min-w-0">
-          {photo.filename}
-        </div>
+      {/* Header row: copy button first, then the filename, then the close
+          X — all vertically centered on one line so the icons share the
+          same horizontal alignment. The name wraps inside its own column. */}
+      <div className="flex items-center gap-1 mb-1.5">
         <button
           onClick={onCopy}
           title={copied ? 'Copied!' : 'Copy photo name'}
           aria-label="Copy photo name"
-          className="flex-shrink-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer"
+          className={`p-1 ${iconButtonChrome}`}
         >
           {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
         </button>
+        <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1 min-w-0">
+          {photo.filename}
+        </div>
         <button
           onClick={onClose}
           title="Close"
           aria-label="Close"
-          className="flex-shrink-0 p-1 -mr-1 -mt-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer"
+          className={`p-1 ${iconButtonChrome}`}
         >
           <X size={12} />
         </button>
@@ -161,7 +181,7 @@ export function PhotoTooltip({ data, onClose }: {
         {photo.placements.length > 0 && (
           <div className="flex justify-between gap-4">
             <span className="text-text-muted">Placed on</span>
-            <span className="text-success">{placementsLabel(photo.placements)}</span>
+            <span className="text-accent">{placementsLabel(photo.placements)}</span>
           </div>
         )}
       </div>

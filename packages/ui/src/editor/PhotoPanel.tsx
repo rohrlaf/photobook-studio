@@ -3,7 +3,7 @@ import { ImageIcon, CheckCircle2, Circle, FolderOpen, Search, Copy, Check, X, Fi
 import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
-import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
+import { PhotoTooltip, iconButtonChrome, type TooltipData } from '../components/PhotoTooltip';
 
 interface PhotoPanelProps {
   photos: EditorPhoto[];
@@ -54,19 +54,12 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
   // Click the bottom bar (info icon + filename) to pin the tooltip for that
   // photo; click again to close. Hovering never opens anything, so browsing
   // the sidebar is never blocked by a tooltip overlaying the next photos.
-  const toggleTooltip = useCallback((photo: EditorPhoto, cardEl: HTMLElement) => {
-    const rect = cardEl.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const W = 300 + 8;
-    // Fixed position next to the clicked thumbnail. Side = whichever side
-    // of the thumbnail has room in the window.
-    const side: 'left' | 'right' = rect.right + W <= vw ? 'right' : 'left';
-    const anchorX = side === 'right' ? rect.right : rect.left;
+  // The tooltip opens immediately next to the bar (bottom-aligned with it).
+  const toggleTooltip = useCallback((photo: EditorPhoto, triggerEl: HTMLElement) => {
+    const r = triggerEl.getBoundingClientRect();
     const data: TooltipData = {
       photo,
-      x: anchorX,
-      y: rect.top,
-      side,
+      anchor: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
       printDpi: printDpiByPhotoId?.get(photo.id) ?? null,
     };
     setTooltip((cur) => (cur?.photo.id === photo.id ? null : data));
@@ -323,8 +316,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
                 data-photo-tooltip-trigger
                 onClick={(e) => {
                   e.stopPropagation();
-                  const card = e.currentTarget.parentElement;
-                  if (card) toggleTooltip(photo, card);
+                  toggleTooltip(photo, e.currentTarget);
                 }}
                 className="px-1.5 py-1 flex items-center gap-1 cursor-pointer rounded-b-md hover:bg-bg-elevated/70"
               >
@@ -336,7 +328,7 @@ export const PhotoPanel = memo(function PhotoPanel({ photos, onPhotoDragStart, o
                     copyFilename(photo.filename, photo.id);
                   }}
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="hidden group-hover:block p-0.5 text-text-muted hover:text-text-primary cursor-pointer flex-shrink-0"
+                  className={`hidden group-hover:block p-1 -my-1 ${iconButtonChrome}`}
                   title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
                   aria-label="Copy filename"
                 >
