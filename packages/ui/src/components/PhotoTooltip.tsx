@@ -18,6 +18,8 @@ export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; 
 
 export interface TooltipData {
   photo: EditorPhoto;
+  /** Anchor point for the fixed tooltip position (image rect corner),
+      NOT the cursor — the tooltip stays put next to the image. */
   x: number;
   y: number;
   /** Effective print resolution of this placement (when computable) */
@@ -67,55 +69,38 @@ export function PhotoTooltip({ data, onMouseEnter, onMouseLeave }: {
 
   return (
     <div
-      className="fixed z-[999] bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3 max-w-[300px]"
+      className="fixed z-[999] group bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3 max-w-[300px]"
       style={{ left, top }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
-      {/* Filename — full name plus copy button, so the name can be pasted
-          into instructions for the designing agent. */}
-      <div className="flex items-start gap-1.5 mb-1.5">
-        <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1">
+      {/* Filename — full name; the copy button only appears on hover and
+          is absolutely positioned so it never reserves space or truncates
+          the name prematurely. */}
+      <div className="relative mb-1.5">
+        <div className="text-xs font-semibold text-text-primary break-all leading-snug pr-0 group-hover:pr-7 transition-[padding]">
           {photo.filename}
         </div>
         <button
           onClick={onCopy}
           title={copied ? 'Copied!' : 'Copy photo name'}
-          className="flex-shrink-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer"
+          className="absolute top-0 right-0 p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-tertiary cursor-pointer opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
         >
           {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
         </button>
       </div>
       <div className="space-y-1 text-[11px] text-text-secondary">
-        {captureDate && (
-          <div className="flex justify-between gap-4">
-            <span className="text-text-muted">Captured</span>
-            <span>{captureDate}</span>
-          </div>
-        )}
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Resolution</span>
-          <span>{photo.width} × {photo.height}px</span>
-        </div>
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Ratio</span>
-          <span>{formatRatio(photo.aspectRatio)}</span>
-        </div>
+        {/* Order mirrors the frame badge: orientation, ratio, print dpi —
+            then the secondary info (captured, collection below it). */}
         <div className="flex justify-between gap-4">
           <span className="text-text-muted">Orientation</span>
           <span className="flex items-center gap-1"><OrientationIcon photo={photo} />{orientation}</span>
         </div>
         <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Collection</span>
-          <span className="truncate max-w-[140px]">{photo.collectionName}</span>
+          <span className="text-text-muted">Ratio</span>
+          <span>{formatRatio(photo.aspectRatio)}</span>
         </div>
-        {photo.placements.length > 0 && (
-          <div className="flex justify-between gap-4">
-            <span className="text-text-muted">Placed on</span>
-            <span className="text-success">{placementsLabel(photo.placements)}</span>
-          </div>
-        )}
         {data.printDpi !== undefined && data.printDpi !== null && (
           <div className="flex justify-between gap-4">
             <span className="text-text-muted">Print</span>
@@ -123,6 +108,26 @@ export function PhotoTooltip({ data, onMouseEnter, onMouseLeave }: {
               {data.printDpi < 300 ? <AlertTriangle size={11} /> : <Check size={11} />}
               {Math.round(data.printDpi)}dpi {data.printDpi < 300 ? '<' : '≥'} 300dpi
             </span>
+          </div>
+        )}
+        {captureDate && (
+          <div className="flex justify-between gap-4">
+            <span className="text-text-muted">Captured</span>
+            <span>{captureDate}</span>
+          </div>
+        )}
+        <div className="flex justify-between gap-4">
+          <span className="text-text-muted">Collection</span>
+          <span className="truncate max-w-[140px]">{photo.collectionName}</span>
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-text-muted">Resolution</span>
+          <span>{photo.width} × {photo.height}px</span>
+        </div>
+        {photo.placements.length > 0 && (
+          <div className="flex justify-between gap-4">
+            <span className="text-text-muted">Placed on</span>
+            <span className="text-success">{placementsLabel(photo.placements)}</span>
           </div>
         )}
       </div>
