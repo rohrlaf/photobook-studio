@@ -172,14 +172,22 @@ export function createSpineTextFrame(doc: PhotobookDocument): Frame {
  * exists or no longer contains that photo.
  */
 export function reindexPlacements(doc: PhotobookDocument): void {
-  const loc = new Map<string, { photoId: string; spreadId: string; pageId: string; pageNumber: number }>();
+  const loc = new Map<
+    string,
+    { photoId: string; spreadId: string; pageId: string; pageNumber: number }
+  >();
   for (const spread of doc.spreads) {
     for (const page of spread.pages) {
       for (const frame of page.frames) {
         if (frame.content.type === 'image') {
           const photoId = (frame.content as { photoId?: string }).photoId;
           if (photoId) {
-            loc.set(frame.id, { photoId, spreadId: spread.id, pageId: page.id, pageNumber: page.number });
+            loc.set(frame.id, {
+              photoId,
+              spreadId: spread.id,
+              pageId: page.id,
+              pageNumber: page.number,
+            });
           }
         }
       }
@@ -338,7 +346,9 @@ export function movePageFrames(
   } else {
     dstPage = getCoverPanel(doc, target);
     if (!dstPage) {
-      throw new Error(`Cover panel "${target}" not found — enable the book cover first (photobook_set_cover)`);
+      throw new Error(
+        `Cover panel "${target}" not found — enable the book cover first (photobook_set_cover)`,
+      );
     }
   }
 

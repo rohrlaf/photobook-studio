@@ -31,35 +31,116 @@ export const PRINT_SERVICES: PrintService[] = [
       cropMarks: false,
       maxFileSizeMb: 2000,
       pdfVersion: '1.4',
-      notes: 'Upload via saal-digital.at web designer only (no desktop app). Their importer extracts each PDF page as a JPEG and reflows images into the product spreads — page aspect must match the product (inner spread 42.6×27.6 cm for Fotobuch 21x28) or images get cropped. Cover and inner pages upload as separate PDFs.',
+      notes:
+        'Upload via saal-digital.at web designer only (no desktop app). Their importer extracts each PDF page as a JPEG and reflows images into the product spreads — page aspect must match the product (inner spread 42.6×27.6 cm for Fotobuch 21x28) or images get cropped. Cover and inner pages upload as separate PDFs.',
     },
     products: [
       {
         id: 'saal-a4-portrait-layflat',
         serviceId: 'saal-digital',
         name: 'Fotobuch 21 x 28 (Hardcover)',
-        description: 'Marketed as "A4-Hochformat". Real data from saal-digital.at: closed book 21.5×27.5 cm, inner spread 42.6×27.6 cm (single page ≈ 21.3×27.6 cm), layflat, FUJIFILM Crystal Archive HD paper. PDF upload via web only; their importer extracts page images and reflows them into spreads.',
+        description:
+          'Marketed as "A4-Hochformat". Real data from saal-digital.at: closed book 21.5×27.5 cm, inner spread 42.6×27.6 cm (single page ≈ 21.3×27.6 cm), layflat, FUJIFILM Crystal Archive HD paper. PDF upload via web only; their importer extracts page images and reflows them into spreads.',
         category: 'photo-book',
         sizes: [
-          { id: '21x28-portrait', name: '21×28 cm Portrait (A4-Hochformat)', widthMm: 213, heightMm: 276, orientation: 'portrait', priceModifier: 0 },
-          { id: 'a4-landscape', name: 'A4 Landscape (30×21 cm)', widthMm: 297, heightMm: 210, orientation: 'landscape', priceModifier: 0 },
-          { id: '20x20', name: '20×20 cm Square', widthMm: 200, heightMm: 200, orientation: 'square', priceModifier: -5 },
-          { id: '30x30', name: '30×30 cm Square', widthMm: 300, heightMm: 300, orientation: 'square', priceModifier: 15 },
+          {
+            id: '21x28-portrait',
+            name: '21×28 cm Portrait (A4-Hochformat)',
+            widthMm: 213,
+            heightMm: 276,
+            orientation: 'portrait',
+            priceModifier: 0,
+          },
+          {
+            id: 'a4-landscape',
+            name: 'A4 Landscape (30×21 cm)',
+            widthMm: 297,
+            heightMm: 210,
+            orientation: 'landscape',
+            priceModifier: 0,
+          },
+          {
+            id: '20x20',
+            name: '20×20 cm Square',
+            widthMm: 200,
+            heightMm: 200,
+            orientation: 'square',
+            priceModifier: -5,
+          },
+          {
+            id: '30x30',
+            name: '30×30 cm Square',
+            widthMm: 300,
+            heightMm: 300,
+            orientation: 'square',
+            priceModifier: 15,
+          },
         ],
         bindings: [
-          { id: 'layflat', name: 'Layflat', description: 'Pages lay completely flat — ideal for panoramas', priceModifier: 0 },
-          { id: 'perfect-bound', name: 'Perfect Bound', description: 'Traditional book binding', priceModifier: -8 },
+          {
+            id: 'layflat',
+            name: 'Layflat',
+            description: 'Pages lay completely flat — ideal for panoramas',
+            priceModifier: 0,
+          },
+          {
+            id: 'perfect-bound',
+            name: 'Perfect Bound',
+            description: 'Traditional book binding',
+            priceModifier: -8,
+          },
         ],
         paperTypes: [
-          { id: 'photo-paper-glossy', name: 'Photo Paper Glossy', description: 'Brilliant colors, slight reflection', gsm: 200, finish: 'glossy', priceModifier: 0 },
-          { id: 'photo-paper-silk', name: 'Photo Paper Silk', description: 'Elegant matte finish', gsm: 200, finish: 'silk', priceModifier: 5 },
-          { id: 'fine-art', name: 'Fine Art Paper', description: 'Museum-quality matte paper', gsm: 310, finish: 'fine-art', priceModifier: 15 },
+          {
+            id: 'photo-paper-glossy',
+            name: 'Photo Paper Glossy',
+            description: 'Brilliant colors, slight reflection',
+            gsm: 200,
+            finish: 'glossy',
+            priceModifier: 0,
+          },
+          {
+            id: 'photo-paper-silk',
+            name: 'Photo Paper Silk',
+            description: 'Elegant matte finish',
+            gsm: 200,
+            finish: 'silk',
+            priceModifier: 5,
+          },
+          {
+            id: 'fine-art',
+            name: 'Fine Art Paper',
+            description: 'Museum-quality matte paper',
+            gsm: 310,
+            finish: 'fine-art',
+            priceModifier: 15,
+          },
         ],
         coverMaterials: [
-          { id: 'hardcover-photo', name: 'Hardcover with Photo', description: 'Full photo wrap cover', priceModifier: 0 },
-          { id: 'hardcover-linen', name: 'Hardcover Linen', description: 'Elegant linen texture', priceModifier: 8 },
-          { id: 'hardcover-leather', name: 'Hardcover Leather', description: 'Premium genuine leather', priceModifier: 25 },
-          { id: 'softcover', name: 'Softcover', description: 'Flexible paperback cover', priceModifier: -10 },
+          {
+            id: 'hardcover-photo',
+            name: 'Hardcover with Photo',
+            description: 'Full photo wrap cover',
+            priceModifier: 0,
+          },
+          {
+            id: 'hardcover-linen',
+            name: 'Hardcover Linen',
+            description: 'Elegant linen texture',
+            priceModifier: 8,
+          },
+          {
+            id: 'hardcover-leather',
+            name: 'Hardcover Leather',
+            description: 'Premium genuine leather',
+            priceModifier: 25,
+          },
+          {
+            id: 'softcover',
+            name: 'Softcover',
+            description: 'Flexible paperback cover',
+            priceModifier: -10,
+          },
         ],
         pageCount: {
           min: 26,
@@ -69,7 +150,7 @@ export const PRINT_SERVICES: PrintService[] = [
         },
         basePrice: 29.99, // observed 30-day best price on saal-digital.at (list 43.99€)
         priceModifiers: [
-          { id: 'extra-pages', name: 'Additional pages', type: 'per-page', value: 0.80 },
+          { id: 'extra-pages', name: 'Additional pages', type: 'per-page', value: 0.8 },
         ],
       },
       {
@@ -79,16 +160,54 @@ export const PRINT_SERVICES: PrintService[] = [
         description: 'Premium photo book with thick pages and exceptional color reproduction.',
         category: 'photo-book',
         sizes: [
-          { id: '22x30-portrait', name: '22×30 cm Portrait', widthMm: 220, heightMm: 300, orientation: 'portrait', priceModifier: 0 },
-          { id: '30x22-landscape', name: '30×22 cm Landscape', widthMm: 300, heightMm: 220, orientation: 'landscape', priceModifier: 0 },
-          { id: '30x30-square', name: '30×30 cm Square', widthMm: 300, heightMm: 300, orientation: 'square', priceModifier: 10 },
+          {
+            id: '22x30-portrait',
+            name: '22×30 cm Portrait',
+            widthMm: 220,
+            heightMm: 300,
+            orientation: 'portrait',
+            priceModifier: 0,
+          },
+          {
+            id: '30x22-landscape',
+            name: '30×22 cm Landscape',
+            widthMm: 300,
+            heightMm: 220,
+            orientation: 'landscape',
+            priceModifier: 0,
+          },
+          {
+            id: '30x30-square',
+            name: '30×30 cm Square',
+            widthMm: 300,
+            heightMm: 300,
+            orientation: 'square',
+            priceModifier: 10,
+          },
         ],
         bindings: [
-          { id: 'layflat', name: 'Layflat', description: 'Standard for Professional Line', priceModifier: 0 },
+          {
+            id: 'layflat',
+            name: 'Layflat',
+            description: 'Standard for Professional Line',
+            priceModifier: 0,
+          },
         ],
         paperTypes: [
-          { id: 'pro-photo-glossy', name: 'Professional Photo Paper', gsm: 250, finish: 'glossy', priceModifier: 0 },
-          { id: 'pro-photo-silk', name: 'Professional Silk', gsm: 250, finish: 'silk', priceModifier: 8 },
+          {
+            id: 'pro-photo-glossy',
+            name: 'Professional Photo Paper',
+            gsm: 250,
+            finish: 'glossy',
+            priceModifier: 0,
+          },
+          {
+            id: 'pro-photo-silk',
+            name: 'Professional Silk',
+            gsm: 250,
+            finish: 'silk',
+            priceModifier: 8,
+          },
         ],
         coverMaterials: [
           { id: 'pro-hardcover-photo', name: 'Hardcover Photo Wrap', priceModifier: 0 },
@@ -99,7 +218,7 @@ export const PRINT_SERVICES: PrintService[] = [
           min: 26,
           max: 160,
           step: 2,
-          additionalPageCost: 1.20,
+          additionalPageCost: 1.2,
         },
         basePrice: 59.99,
         priceModifiers: [],
@@ -136,18 +255,58 @@ export const PRINT_SERVICES: PrintService[] = [
         description: 'Classic photo book with various sizes and cover options.',
         category: 'photo-book',
         sizes: [
-          { id: 'pixum-a4-p', name: 'A4 Portrait', widthMm: 210, heightMm: 297, orientation: 'portrait', priceModifier: 0 },
-          { id: 'pixum-a4-l', name: 'A4 Landscape', widthMm: 297, heightMm: 210, orientation: 'landscape', priceModifier: 0 },
-          { id: 'pixum-20x20', name: '20×20 cm', widthMm: 200, heightMm: 200, orientation: 'square', priceModifier: -4 },
-          { id: 'pixum-30x30', name: '30×30 cm', widthMm: 300, heightMm: 300, orientation: 'square', priceModifier: 12 },
+          {
+            id: 'pixum-a4-p',
+            name: 'A4 Portrait',
+            widthMm: 210,
+            heightMm: 297,
+            orientation: 'portrait',
+            priceModifier: 0,
+          },
+          {
+            id: 'pixum-a4-l',
+            name: 'A4 Landscape',
+            widthMm: 297,
+            heightMm: 210,
+            orientation: 'landscape',
+            priceModifier: 0,
+          },
+          {
+            id: 'pixum-20x20',
+            name: '20×20 cm',
+            widthMm: 200,
+            heightMm: 200,
+            orientation: 'square',
+            priceModifier: -4,
+          },
+          {
+            id: 'pixum-30x30',
+            name: '30×30 cm',
+            widthMm: 300,
+            heightMm: 300,
+            orientation: 'square',
+            priceModifier: 12,
+          },
         ],
         bindings: [
           { id: 'pixum-layflat', name: 'Layflat', priceModifier: 0 },
           { id: 'pixum-standard', name: 'Standard Binding', priceModifier: -6 },
         ],
         paperTypes: [
-          { id: 'pixum-standard-paper', name: 'Standard Paper', gsm: 150, finish: 'glossy', priceModifier: 0 },
-          { id: 'pixum-photo-paper', name: 'Photo Paper', gsm: 200, finish: 'glossy', priceModifier: 6 },
+          {
+            id: 'pixum-standard-paper',
+            name: 'Standard Paper',
+            gsm: 150,
+            finish: 'glossy',
+            priceModifier: 0,
+          },
+          {
+            id: 'pixum-photo-paper',
+            name: 'Photo Paper',
+            gsm: 200,
+            finish: 'glossy',
+            priceModifier: 6,
+          },
         ],
         coverMaterials: [
           { id: 'pixum-softcover', name: 'Softcover', priceModifier: -8 },
@@ -158,7 +317,7 @@ export const PRINT_SERVICES: PrintService[] = [
           min: 22,
           max: 200,
           step: 2,
-          additionalPageCost: 0.60,
+          additionalPageCost: 0.6,
         },
         basePrice: 24.95,
         priceModifiers: [],
@@ -196,15 +355,40 @@ export const PRINT_SERVICES: PrintService[] = [
         description: 'Gallery-quality photo book with premium materials.',
         category: 'photo-book',
         sizes: [
-          { id: 'ww-21x28', name: '21×28 cm', widthMm: 210, heightMm: 280, orientation: 'portrait', priceModifier: 0 },
-          { id: 'ww-28x21', name: '28×21 cm', widthMm: 280, heightMm: 210, orientation: 'landscape', priceModifier: 0 },
-          { id: 'ww-30x30', name: '30×30 cm', widthMm: 300, heightMm: 300, orientation: 'square', priceModifier: 20 },
+          {
+            id: 'ww-21x28',
+            name: '21×28 cm',
+            widthMm: 210,
+            heightMm: 280,
+            orientation: 'portrait',
+            priceModifier: 0,
+          },
+          {
+            id: 'ww-28x21',
+            name: '28×21 cm',
+            widthMm: 280,
+            heightMm: 210,
+            orientation: 'landscape',
+            priceModifier: 0,
+          },
+          {
+            id: 'ww-30x30',
+            name: '30×30 cm',
+            widthMm: 300,
+            heightMm: 300,
+            orientation: 'square',
+            priceModifier: 20,
+          },
         ],
-        bindings: [
-          { id: 'ww-layflat', name: 'Layflat', priceModifier: 0 },
-        ],
+        bindings: [{ id: 'ww-layflat', name: 'Layflat', priceModifier: 0 }],
         paperTypes: [
-          { id: 'ww-fine-art', name: 'Fine Art Paper', gsm: 310, finish: 'fine-art', priceModifier: 0 },
+          {
+            id: 'ww-fine-art',
+            name: 'Fine Art Paper',
+            gsm: 310,
+            finish: 'fine-art',
+            priceModifier: 0,
+          },
         ],
         coverMaterials: [
           { id: 'ww-linen', name: 'Linen Hardcover', priceModifier: 0 },
@@ -214,9 +398,9 @@ export const PRINT_SERVICES: PrintService[] = [
           min: 20,
           max: 100,
           step: 2,
-          additionalPageCost: 1.50,
+          additionalPageCost: 1.5,
         },
-        basePrice: 49.00,
+        basePrice: 49.0,
         priceModifiers: [],
       },
     ],
@@ -244,9 +428,7 @@ export function listPrintServices(): PrintService[] {
 // Cost Estimation
 // ============================================================================
 
-export function estimateCost(
-  config: PrintConfiguration
-): CostEstimate | null {
+export function estimateCost(config: PrintConfiguration): CostEstimate | null {
   const service = getPrintService(config.serviceId);
   if (!service) return null;
 
@@ -340,7 +522,7 @@ export function estimateCost(
 export function getPageSettingsForProduct(
   serviceId: string,
   productId: string,
-  sizeId: string
+  sizeId: string,
 ): { width: number; height: number; bleed: number } | null {
   const product = getPrintProduct(serviceId, productId);
   if (!product) return null;

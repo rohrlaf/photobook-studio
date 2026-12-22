@@ -19,10 +19,7 @@ export interface ProjectData {
   version: string;
 }
 
-export async function saveProject(
-  projectPath: string,
-  doc: PhotobookDocument
-): Promise<void> {
+export async function saveProject(projectPath: string, doc: PhotobookDocument): Promise<void> {
   const projectFile = path.join(projectPath, PROJECT_FILE);
   const data: ProjectData = { document: doc, version: '0.1.0' };
   doc.meta.modified = new Date().toISOString();
@@ -50,10 +47,7 @@ export async function isProject(projectPath: string): Promise<boolean> {
   }
 }
 
-export async function initProject(
-  projectPath: string,
-  doc: PhotobookDocument
-): Promise<void> {
+export async function initProject(projectPath: string, doc: PhotobookDocument): Promise<void> {
   await fs.promises.mkdir(projectPath, { recursive: true });
   await fs.promises.mkdir(path.join(projectPath, 'Links'), { recursive: true });
   await fs.promises.mkdir(path.join(projectPath, 'photos'), { recursive: true });
@@ -71,9 +65,10 @@ export async function initProject(
 export async function exportIDML(
   projectPath: string,
   doc: PhotobookDocument,
-  outputPath?: string
+  outputPath?: string,
 ): Promise<string> {
-  const output = outputPath ?? path.join(projectPath, 'exports', `${doc.meta.title.replace(/\s+/g, '-')}.idml`);
+  const output =
+    outputPath ?? path.join(projectPath, 'exports', `${doc.meta.title.replace(/\s+/g, '-')}.idml`);
   await fs.promises.mkdir(path.dirname(output), { recursive: true });
   await copyPhotosToLinks(projectPath, doc.collections);
   const buffer = await writeIDML(doc);
@@ -84,7 +79,7 @@ export async function exportIDML(
 export async function exportHTML(
   projectPath: string,
   doc: PhotobookDocument,
-  outputPath?: string
+  outputPath?: string,
 ): Promise<string> {
   const output = outputPath ?? path.join(projectPath, 'exports', 'preview.html');
   await fs.promises.mkdir(path.dirname(output), { recursive: true });
@@ -156,19 +151,19 @@ function extractCaptureDate(filename: string): string | null {
 function friendlyAspectRatio(ratio: number): string {
   const presets: [number, string][] = [
     [1, '1:1'],
-    [3/2, '3:2'],
-    [2/3, '2:3'],
-    [4/3, '4:3'],
-    [3/4, '3:4'],
-    [16/9, '16:9'],
-    [9/16, '9:16'],
-    [4/5, '4:5'],
-    [5/4, '5:4'],
-    [3/2, '3:2'],
-    [2/1, '2:1'],
-    [1/2, '1:2'],
-    [7/5, '7:5'],
-    [5/7, '5:7'],
+    [3 / 2, '3:2'],
+    [2 / 3, '2:3'],
+    [4 / 3, '4:3'],
+    [3 / 4, '3:4'],
+    [16 / 9, '16:9'],
+    [9 / 16, '9:16'],
+    [4 / 5, '4:5'],
+    [5 / 4, '5:4'],
+    [3 / 2, '3:2'],
+    [2 / 1, '2:1'],
+    [1 / 2, '1:2'],
+    [7 / 5, '7:5'],
+    [5 / 7, '5:7'],
     [1.618, 'γ (golden)'],
   ];
   let best = '';
@@ -202,8 +197,8 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
   const facingPages = doc.page.facingPages;
 
   // Print tolerance values (in points)
-  const bleedPt = bleed || 8.5;           // 3mm standard bleed
-  const safeMarginPt = 17;                 // ~6mm safe zone from trim edge
+  const bleedPt = bleed || 8.5; // 3mm standard bleed
+  const safeMarginPt = 17; // ~6mm safe zone from trim edge
   const bleedPctX = (bleedPt / width) * 100;
   const bleedPctY = (bleedPt / height) * 100;
   const safePctX = (safeMarginPt / width) * 100;
@@ -212,12 +207,22 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
   // ── Build spread data (groups of 1-2 pages) ──
   interface FrameData {
     type: string;
-    x: number; y: number; w: number; h: number;
-    src?: string; fit?: string;
-    filename?: string; photoWidth?: number; photoHeight?: number;
-    collection?: string; captureDate?: string | null; source?: string | null;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    src?: string;
+    fit?: string;
+    filename?: string;
+    photoWidth?: number;
+    photoHeight?: number;
+    collection?: string;
+    captureDate?: string | null;
+    source?: string | null;
     aspectRatio?: string;
-    text?: string; fontSize?: number; fontFamily?: string;
+    text?: string;
+    fontSize?: number;
+    fontFamily?: string;
     pageNumber: number;
     pageSide: 'left' | 'right' | 'single';
   }
@@ -237,51 +242,53 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
         spread.pages.length === 1 ? 'single' : pageIdx === 0 ? 'left' : 'right';
       return {
         number: page.number,
-        frames: page.frames.map((frame): FrameData | null => {
-          const base = {
-            type: frame.type,
-            x: (frame.x / width) * 100,
-            y: (frame.y / height) * 100,
-            w: (frame.width / width) * 100,
-            h: (frame.height / height) * 100,
-            pageNumber: page.number,
-            pageSide: side,
-          };
-          if (frame.content.type === 'image') {
-            const imgContent = frame.content as { photoId: string; fit: string };
-            const photo = findPhoto(doc, imgContent.photoId);
-            if (!photo) return null;
-            const imgPath = path.join(projectRoot, photo.path);
-            const ratio = photo.width / photo.height;
-            return {
-              ...base,
-              type: 'image',
-              src: `file://${imgPath}`,
-              fit: imgContent.fit === 'fill' ? 'cover' : 'contain',
-              filename: photo.filename,
-              photoWidth: photo.width,
-              photoHeight: photo.height,
-              collection: doc.collections.find((c) => c.id === photo.collectionId)?.name ?? '',
-              captureDate: extractCaptureDate(photo.filename),
-              source: extractSource(photo.filename),
-              aspectRatio: friendlyAspectRatio(ratio),
+        frames: page.frames
+          .map((frame): FrameData | null => {
+            const base = {
+              type: frame.type,
+              x: (frame.x / width) * 100,
+              y: (frame.y / height) * 100,
+              w: (frame.width / width) * 100,
+              h: (frame.height / height) * 100,
+              pageNumber: page.number,
+              pageSide: side,
             };
-          }
-          if (frame.content.type === 'text') {
-            const textContent = frame.content as { text: string; paragraphStyleId?: string };
-            const style = doc.resources.paragraphStyles.find(
-              (s) => s.id === textContent.paragraphStyleId
-            );
-            return {
-              ...base,
-              type: 'text',
-              text: textContent.text,
-              fontSize: style?.fontSize ?? 12,
-              fontFamily: style?.fontFamily ?? 'Inter',
-            };
-          }
-          return null;
-        }).filter((f): f is FrameData => f !== null),
+            if (frame.content.type === 'image') {
+              const imgContent = frame.content as { photoId: string; fit: string };
+              const photo = findPhoto(doc, imgContent.photoId);
+              if (!photo) return null;
+              const imgPath = path.join(projectRoot, photo.path);
+              const ratio = photo.width / photo.height;
+              return {
+                ...base,
+                type: 'image',
+                src: `file://${imgPath}`,
+                fit: imgContent.fit === 'fill' ? 'cover' : 'contain',
+                filename: photo.filename,
+                photoWidth: photo.width,
+                photoHeight: photo.height,
+                collection: doc.collections.find((c) => c.id === photo.collectionId)?.name ?? '',
+                captureDate: extractCaptureDate(photo.filename),
+                source: extractSource(photo.filename),
+                aspectRatio: friendlyAspectRatio(ratio),
+              };
+            }
+            if (frame.content.type === 'text') {
+              const textContent = frame.content as { text: string; paragraphStyleId?: string };
+              const style = doc.resources.paragraphStyles.find(
+                (s) => s.id === textContent.paragraphStyleId,
+              );
+              return {
+                ...base,
+                type: 'text',
+                text: textContent.text,
+                fontSize: style?.fontSize ?? 12,
+                fontFamily: style?.fontFamily ?? 'Inter',
+              };
+            }
+            return null;
+          })
+          .filter((f): f is FrameData => f !== null),
       };
     }),
   }));
@@ -294,41 +301,45 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
   }));
 
   // ── Static print HTML (all pages, for @media print) ──
-  const printPagesHtml = doc.spreads.flatMap((spread) =>
-    spread.pages.map((page) => {
-      const framesHtml = page.frames.map((frame) => {
-        const xPct = ((frame.x / width) * 100).toFixed(4);
-        const yPct = ((frame.y / height) * 100).toFixed(4);
-        const wPct = ((frame.width / width) * 100).toFixed(4);
-        const hPct = ((frame.height / height) * 100).toFixed(4);
-        const style = `left:${xPct}%;top:${yPct}%;width:${wPct}%;height:${hPct}%;`;
-        if (frame.content.type === 'image') {
-          const imgContent = frame.content as { photoId: string; fit: string };
-          const photo = findPhoto(doc, imgContent.photoId);
-          if (!photo) return '';
-          const imgPath = path.join(projectRoot, photo.path);
-          const fit = imgContent.fit === 'fill' ? 'cover' : 'contain';
-          return `<div class="frame" style="${style}"><img src="file://${imgPath}" style="object-fit:${fit};width:100%;height:100%;" /></div>`;
-        }
-        if (frame.content.type === 'text') {
-          const textContent = frame.content as { text: string; paragraphStyleId?: string };
-          const pStyle = doc.resources.paragraphStyles.find(
-            (s) => s.id === textContent.paragraphStyleId
-          );
-          const fontSize = pStyle ? (pStyle.fontSize * 0.3528).toFixed(2) : '4.23';
-          const fontFamily = pStyle?.fontFamily ?? 'Inter';
-          return `<div class="frame" style="${style}display:flex;align-items:center;padding:2%;font-size:${fontSize}mm;font-family:'${fontFamily}',sans-serif;color:#1a1a1a;line-height:1.4;">${escapeHtml(textContent.text)}</div>`;
-        }
-        return '';
-      }).join('\n');
-      return `<div class="page">${framesHtml}</div>`;
-    })
-  ).join('\n');
+  const printPagesHtml = doc.spreads
+    .flatMap((spread) =>
+      spread.pages.map((page) => {
+        const framesHtml = page.frames
+          .map((frame) => {
+            const xPct = ((frame.x / width) * 100).toFixed(4);
+            const yPct = ((frame.y / height) * 100).toFixed(4);
+            const wPct = ((frame.width / width) * 100).toFixed(4);
+            const hPct = ((frame.height / height) * 100).toFixed(4);
+            const style = `left:${xPct}%;top:${yPct}%;width:${wPct}%;height:${hPct}%;`;
+            if (frame.content.type === 'image') {
+              const imgContent = frame.content as { photoId: string; fit: string };
+              const photo = findPhoto(doc, imgContent.photoId);
+              if (!photo) return '';
+              const imgPath = path.join(projectRoot, photo.path);
+              const fit = imgContent.fit === 'fill' ? 'cover' : 'contain';
+              return `<div class="frame" style="${style}"><img src="file://${imgPath}" style="object-fit:${fit};width:100%;height:100%;" /></div>`;
+            }
+            if (frame.content.type === 'text') {
+              const textContent = frame.content as { text: string; paragraphStyleId?: string };
+              const pStyle = doc.resources.paragraphStyles.find(
+                (s) => s.id === textContent.paragraphStyleId,
+              );
+              const fontSize = pStyle ? (pStyle.fontSize * 0.3528).toFixed(2) : '4.23';
+              const fontFamily = pStyle?.fontFamily ?? 'Inter';
+              return `<div class="frame" style="${style}display:flex;align-items:center;padding:2%;font-size:${fontSize}mm;font-family:'${fontFamily}',sans-serif;color:#1a1a1a;line-height:1.4;">${escapeHtml(textContent.text)}</div>`;
+            }
+            return '';
+          })
+          .join('\n');
+        return `<div class="page">${framesHtml}</div>`;
+      }),
+    )
+    .join('\n');
 
   const totalPhotos = doc.collections.reduce((n, c) => n + c.photos.length, 0);
   const usedPhotos = doc.collections.reduce(
     (n, c) => n + c.photos.filter((p) => p.placements.length > 0).length,
-    0
+    0,
   );
   const totalPages = doc.spreads.reduce((n, s) => n + s.pages.length, 0);
 
@@ -1341,7 +1352,7 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
 export async function exportProject(
   projectPath: string,
   doc: PhotobookDocument,
-  options: ExportOptions
+  options: ExportOptions,
 ): Promise<string> {
   switch (options.format) {
     case 'idml':

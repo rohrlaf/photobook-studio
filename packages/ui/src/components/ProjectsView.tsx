@@ -66,7 +66,10 @@ export function ProjectsView({
             onClick={() => onOpenProject(p.path)}
             className="flex flex-col items-start p-5 bg-bg-secondary border border-border rounded-xl cursor-pointer text-left hover:border-accent transition-colors group"
           >
-            <BookOpen size={32} className="text-text-muted group-hover:text-accent transition-colors mb-3" />
+            <BookOpen
+              size={32}
+              className="text-text-muted group-hover:text-accent transition-colors mb-3"
+            />
             <h3 className="text-base font-semibold text-text-primary mb-2">{p.title}</h3>
             <div className="flex items-center gap-4 text-sm text-text-secondary mb-1">
               <span className="flex items-center gap-1.5">

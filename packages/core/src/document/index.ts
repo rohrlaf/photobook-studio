@@ -19,7 +19,7 @@ import { ensureCover } from './cover.js';
 export interface CreateDocumentOptions {
   title: string;
   author?: string;
-  pageWidth?: number;  // in points
+  pageWidth?: number; // in points
   pageHeight?: number;
   bleed?: number;
   facingPages?: boolean;
@@ -33,7 +33,7 @@ export const PAGE_PRESETS: Record<string, { width: number; height: number; name:
   '20x20cm': { width: 566.93, height: 566.93, name: '20×20 cm' },
   '30x30cm': { width: 850.39, height: 850.39, name: '30×30 cm' },
   '21x30cm': { width: 595.28, height: 850.39, name: 'A4 (21×30 cm)' },
-  '15x20cm': { width: 425.20, height: 566.93, name: '15×20 cm' },
+  '15x20cm': { width: 425.2, height: 566.93, name: '15×20 cm' },
   '25x25cm': { width: 708.66, height: 708.66, name: '25×25 cm' },
   '30x20cm': { width: 850.39, height: 566.93, name: '30×20 cm (landscape)' },
 };
@@ -74,8 +74,18 @@ function createDefaultResources(): DocumentResources {
     fonts: [
       { id: 'font-inter', name: 'Inter', family: 'Inter', style: 'regular' },
       { id: 'font-inter-bold', name: 'Inter Bold', family: 'Inter', style: 'bold' },
-      { id: 'font-playfair', name: 'Playfair Display', family: 'Playfair Display', style: 'regular' },
-      { id: 'font-playfair-bold', name: 'Playfair Display Bold', family: 'Playfair Display', style: 'bold' },
+      {
+        id: 'font-playfair',
+        name: 'Playfair Display',
+        family: 'Playfair Display',
+        style: 'regular',
+      },
+      {
+        id: 'font-playfair-bold',
+        name: 'Playfair Display Bold',
+        family: 'Playfair Display',
+        style: 'bold',
+      },
     ],
     colors: [
       { id: 'color-black', name: 'Black', hex: '#000000', cmyk: { c: 0, m: 0, y: 0, k: 100 } },
@@ -228,7 +238,7 @@ export function createCollection(name: string, path: string): Collection {
 
 export function addPhotoToCollection(
   collection: Collection,
-  photo: Omit<Photo, 'id' | 'collectionId' | 'placements'>
+  photo: Omit<Photo, 'id' | 'collectionId' | 'placements'>,
 ): Photo {
   const newPhoto: Photo = {
     ...photo,
@@ -277,7 +287,7 @@ export function trackPlacement(
   photoId: string,
   spreadId: string,
   pageId: string,
-  frameId: string
+  frameId: string,
 ): void {
   // Find the photo
   for (const collection of doc.collections) {

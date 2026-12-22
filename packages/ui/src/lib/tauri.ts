@@ -14,9 +14,8 @@
 // ============================================================================
 
 export function isTauri(): boolean {
-  return typeof window !== 'undefined' && (
-    '__TAURI__' in window ||
-    '__TAURI_INTERNALS__' in window
+  return (
+    typeof window !== 'undefined' && ('__TAURI__' in window || '__TAURI_INTERNALS__' in window)
   );
 }
 
@@ -33,9 +32,7 @@ export function isWeb(): boolean {
  */
 export function resolveImageUrl(photoPath: string, projectPath: string): string {
   // Resolve relative paths against the project root
-  let absolutePath = photoPath.startsWith('/')
-    ? photoPath
-    : `${projectPath}/${photoPath}`;
+  let absolutePath = photoPath.startsWith('/') ? photoPath : `${projectPath}/${photoPath}`;
 
   // Normalize .. and . segments
   const parts = absolutePath.split('/');
@@ -216,7 +213,9 @@ export async function setWindowTitle(title: string): Promise<void> {
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     await getCurrentWindow().setTitle(title);
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 /**
@@ -249,11 +248,7 @@ export const photos = {
     return invoke<PhotoInfo>('get_photo_metadata', { path });
   },
 
-  async generateThumbnail(
-    sourcePath: string,
-    outputDir: string,
-    size?: number
-  ): Promise<string> {
+  async generateThumbnail(sourcePath: string, outputDir: string, size?: number): Promise<string> {
     return invoke<string>('generate_thumbnail', {
       sourcePath,
       outputDir,
@@ -262,12 +257,12 @@ export const photos = {
   },
 
   async generateThumbnailsBatch(
-    photos: string[],
+    photoPaths: string[],
     outputDir: string,
-    size?: number
+    size?: number,
   ): Promise<{ success: string[]; errors: string[] }> {
     return invoke<{ success: string[]; errors: string[] }>('generate_thumbnails_batch', {
-      args: { photos, output_dir: outputDir, size },
+      args: { photos: photoPaths, output_dir: outputDir, size },
     });
   },
 };
@@ -296,10 +291,7 @@ export const export_ = {
     return invoke<ExportResult>('export_idml', { args });
   },
 
-  async html(args: {
-    project_path: string;
-    output_path?: string;
-  }): Promise<ExportResult> {
+  async html(args: { project_path: string; output_path?: string }): Promise<ExportResult> {
     return invoke<ExportResult>('export_html', { args });
   },
 };
@@ -309,7 +301,10 @@ export const export_ = {
 // ============================================================================
 
 export const sync = {
-  async init(projectPath: string, remoteUrl?: string): Promise<{ success: boolean; message: string }> {
+  async init(
+    projectPath: string,
+    remoteUrl?: string,
+  ): Promise<{ success: boolean; message: string }> {
     return invoke<{ success: boolean; message: string }>('sync_init', {
       args: { project_path: projectPath, remote_url: remoteUrl },
     });
@@ -319,7 +314,10 @@ export const sync = {
     return invoke<SyncStatus>('sync_status', { projectPath });
   },
 
-  async push(projectPath: string, message?: string): Promise<{ success: boolean; message: string }> {
+  async push(
+    projectPath: string,
+    message?: string,
+  ): Promise<{ success: boolean; message: string }> {
     return invoke<{ success: boolean; message: string }>('sync_push', {
       args: { project_path: projectPath, message },
     });

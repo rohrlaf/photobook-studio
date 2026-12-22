@@ -1,12 +1,32 @@
 import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import {
-  Import, ChevronLeft, ChevronRight,
-  Minus, Plus, Maximize2,
-  Ruler, Magnet, Undo2, Redo2,
-  ImageIcon, FileText, FilePlus2, FileMinus2,
-  Wand2, Images, LayoutList, LayoutGrid, Type, BookmarkPlus,
+  Import,
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  Maximize2,
+  Ruler,
+  Magnet,
+  Undo2,
+  Redo2,
+  ImageIcon,
+  FileText,
+  FilePlus2,
+  FileMinus2,
+  Wand2,
+  Images,
+  LayoutList,
+  LayoutGrid,
+  Type,
+  BookmarkPlus,
 } from 'lucide-react';
-import { useEditorState, type EditorDoc, type EditorPhoto, type EditorFrame } from './useEditorState';
+import {
+  useEditorState,
+  type EditorDoc,
+  type EditorPhoto,
+  type EditorFrame,
+} from './useEditorState';
 import { EditorCanvas } from './EditorCanvas';
 import { PhotoPanel } from './PhotoPanel';
 import { effectivePrintDpi } from './imageGeometry';
@@ -110,8 +130,13 @@ function toEditorDoc(doc: PhotobookDocLike): EditorDoc {
  * source of truth (the stored photo.placements arrays go stale when frames
  * are edited in the UI).
  */
-function derivePlacements(doc: PhotobookDocLike): Map<string, { pageNumber: number; pageId?: string; spreadId?: string; frameId?: string }[]> {
-  const map = new Map<string, { pageNumber: number; pageId?: string; spreadId?: string; frameId?: string }[]>();
+function derivePlacements(
+  doc: PhotobookDocLike,
+): Map<string, { pageNumber: number; pageId?: string; spreadId?: string; frameId?: string }[]> {
+  const map = new Map<
+    string,
+    { pageNumber: number; pageId?: string; spreadId?: string; frameId?: string }[]
+  >();
   for (const s of doc.spreads ?? []) {
     for (const p of s.pages ?? []) {
       for (const f of p.frames ?? []) {
@@ -143,7 +168,7 @@ function toEditorPhotos(doc: PhotobookDocLike, projectPath: string): EditorPhoto
       // Prefer generated preview images (smaller decode memory); fall back
       // to the full image when no preview exists yet
       thumbnailUrl: resolveImageUrl((p as any).previewPath ?? p.path, projectPath),
-    }))
+    })),
   );
 }
 
@@ -216,11 +241,12 @@ function TbButton({ onClick, disabled, active, title, className, children }: TbB
       className={`
         flex items-center justify-center gap-1.5 h-9 px-3 rounded-md text-sm font-medium
         border cursor-pointer transition-colors whitespace-nowrap
-        ${disabled
-          ? 'bg-bg-tertiary border-border text-text-muted cursor-not-allowed opacity-50'
-          : active
-            ? 'bg-accent border-accent text-white'
-            : 'bg-bg-elevated border-border-light text-text-primary hover:bg-border-light'
+        ${
+          disabled
+            ? 'bg-bg-tertiary border-border text-text-muted cursor-not-allowed opacity-50'
+            : active
+              ? 'bg-accent border-accent text-white'
+              : 'bg-bg-elevated border-border-light text-text-primary hover:bg-border-light'
         }
         ${className ?? ''}
       `}
@@ -238,18 +264,27 @@ function TbDivider() {
 // EditorView Component
 // ============================================================================
 
-export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegisterSave }: EditorViewProps) {
+export function EditorView({
+  doc,
+  projectPath,
+  onSave,
+  onImportPhotos,
+  onRegisterSave,
+}: EditorViewProps) {
   const editorDoc = useMemo(() => toEditorDoc(doc), [doc]);
   const editorPhotos = useMemo(() => toEditorPhotos(doc, projectPath), [doc, projectPath]);
 
-  const { state, actions, currentSpread, getSelectedFrame } = useEditorState(editorDoc, editorPhotos);
+  const { state, actions, currentSpread, getSelectedFrame } = useEditorState(
+    editorDoc,
+    editorPhotos,
+  );
 
   const selectedFrame = getSelectedFrame();
 
   // Persist the effective object-position anchor before the first manual
   // zoom/pan from the properties panel, so the smart default stops applying
   // (avoids a visual jump when the anchor would otherwise flip to center)
-    // Effective print DPI per photo id — feeds the shared tooltip's Print row
+  // Effective print DPI per photo id — feeds the shared tooltip's Print row
   // in the Photos panel, so panel and editor tooltips show the same info.
   const printDpiByPhotoId = useMemo(() => {
     const map = new Map<string, number>();
@@ -262,16 +297,16 @@ export function EditorView({ doc, projectPath, onSave, onImportPhotos, onRegiste
           const photo = state.photos.find((p) => p.id === photoId);
           if (!photo) continue;
           const dpi = effectivePrintDpi(frame, photo);
-          if (dpi != null) map.set(photoId, dpi);
+          if (dpi !== null) map.set(photoId, dpi);
         }
       }
     }
     return map;
   }, [state.doc, state.photos]);
 
-const currentPageNumbers = useMemo(
+  const currentPageNumbers = useMemo(
     () => currentSpread?.pages.map((p) => p.number) ?? [],
-    [currentSpread]
+    [currentSpread],
   );
   const handlePhotoDragStart = useCallback(() => {}, []);
 
@@ -308,7 +343,14 @@ const currentPageNumbers = useMemo(
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      )
+        return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const last = state.doc.spreads.length - 1;
       const cur = state.currentSpreadIndex;
@@ -331,51 +373,54 @@ const currentPageNumbers = useMemo(
   }, [state.currentSpreadIndex, state.doc.spreads.length, actions]);
 
   // ── Handle photo drop on canvas ──
-  const handleDropPhoto = useCallback((photoId: string, pageIndex: number, x: number, y: number) => {
-    const photo = state.photos.find((p) => p.id === photoId);
-    if (!photo) return;
+  const handleDropPhoto = useCallback(
+    (photoId: string, pageIndex: number, x: number, y: number) => {
+      const photo = state.photos.find((p) => p.id === photoId);
+      if (!photo) return;
 
-    // Spine-panel frames are center-anchored horizontally: dropping on the
-    // spine centers the frame on the (narrow) spine panel instead of the
-    // full page width.
-    const targetPage = state.doc.spreads[state.currentSpreadIndex]?.pages[pageIndex];
-    const isSpine = targetPage?.number === -1;
-    const panelW = isSpine ? (state.doc.spineWidth || 20) : state.doc.pageWidth;
+      // Spine-panel frames are center-anchored horizontally: dropping on the
+      // spine centers the frame on the (narrow) spine panel instead of the
+      // full page width.
+      const targetPage = state.doc.spreads[state.currentSpreadIndex]?.pages[pageIndex];
+      const isSpine = targetPage?.number === -1;
+      const panelW = isSpine ? state.doc.spineWidth || 20 : state.doc.pageWidth;
 
-    const maxW = (isSpine ? panelW : state.doc.pageWidth) * 0.4;
-    const maxH = state.doc.pageHeight * 0.4;
-    let w = maxW;
-    let h = w / photo.aspectRatio;
-    if (h > maxH) {
-      h = maxH;
-      w = h * photo.aspectRatio;
-    }
+      const maxW = (isSpine ? panelW : state.doc.pageWidth) * 0.4;
+      const maxH = state.doc.pageHeight * 0.4;
+      let w = maxW;
+      let h = w / photo.aspectRatio;
+      if (h > maxH) {
+        h = maxH;
+        w = h * photo.aspectRatio;
+      }
 
-    const frameX = isSpine
-      ? (panelW - w) / 2 // center-anchored on the spine panel
-      : Math.max(0, Math.min(state.doc.pageWidth - w, x - w / 2));
-    const frameY = Math.max(0, Math.min(state.doc.pageHeight - h, y - h / 2));
+      const frameX = isSpine
+        ? (panelW - w) / 2 // center-anchored on the spine panel
+        : Math.max(0, Math.min(state.doc.pageWidth - w, x - w / 2));
+      const frameY = Math.max(0, Math.min(state.doc.pageHeight - h, y - h / 2));
 
-    const frameId = actions.addFrame(pageIndex, {
-      type: 'image',
-      x: frameX,
-      y: frameY,
-      width: w,
-      height: h,
-      rotation: 0,
-      zIndex: 0,
-      content: {
+      const frameId = actions.addFrame(pageIndex, {
         type: 'image',
-        photoId: photo.id,
-        fit: 'fill',
-        src: resolveImageUrl(photo.path, projectPath),
-      },
-      constraints: {
-        aspectRatio: photo.aspectRatio,
-      },
-    });
-    actions.selectFrame(frameId, pageIndex);
-  }, [state.photos, state.doc, projectPath, actions]);
+        x: frameX,
+        y: frameY,
+        width: w,
+        height: h,
+        rotation: 0,
+        zIndex: 0,
+        content: {
+          type: 'image',
+          photoId: photo.id,
+          fit: 'fill',
+          src: resolveImageUrl(photo.path, projectPath),
+        },
+        constraints: {
+          aspectRatio: photo.aspectRatio,
+        },
+      });
+      actions.selectFrame(frameId, pageIndex);
+    },
+    [state.photos, state.doc, projectPath, actions],
+  );
 
   // ── Save ──
   const handleSave = useCallback(() => {
@@ -422,29 +467,44 @@ const currentPageNumbers = useMemo(
     }
     layoutSlotsRef.current = slots;
     setLayoutDialogOpen(true);
-  }, [currentSpread, state.doc.pageWidth, state.doc.pageHeight, state.selectedPageIndex, showToast]);
+  }, [
+    currentSpread,
+    state.doc.pageWidth,
+    state.doc.pageHeight,
+    state.selectedPageIndex,
+    showToast,
+  ]);
 
-  const submitLayoutSave = useCallback((name: string) => {
-    const slots = layoutSlotsRef.current;
-    setLayoutDialogOpen(false);
-    if (!slots || !name.trim()) return;
-    const trimmed = name.trim();
-    const dupe = getCustomLayouts().find((t) => t.name.toLowerCase() === trimmed.toLowerCase());
-    if (dupe) {
-      saveCustomLayout({ ...dupe, slots, description: `Custom layout with ${slots.length} slots` });
-      showToast(`Layout "${dupe.name}" overwritten — now ${slots.length} slots`);
-      return;
-    }
-    const template: LayoutTemplate = {
-      id: `custom-${Date.now()}`,
-      name: trimmed,
-      category: 'collage',
-      description: `Custom layout with ${slots.length} slots`,
-      slots,
-    };
-    saveCustomLayout(template);
-    showToast(`Layout "${trimmed}" saved — ${slots.length} slots, available in the Layouts picker`);
-  }, [showToast]);
+  const submitLayoutSave = useCallback(
+    (name: string) => {
+      const slots = layoutSlotsRef.current;
+      setLayoutDialogOpen(false);
+      if (!slots || !name.trim()) return;
+      const trimmed = name.trim();
+      const dupe = getCustomLayouts().find((t) => t.name.toLowerCase() === trimmed.toLowerCase());
+      if (dupe) {
+        saveCustomLayout({
+          ...dupe,
+          slots,
+          description: `Custom layout with ${slots.length} slots`,
+        });
+        showToast(`Layout "${dupe.name}" overwritten — now ${slots.length} slots`);
+        return;
+      }
+      const template: LayoutTemplate = {
+        id: `custom-${Date.now()}`,
+        name: trimmed,
+        category: 'collage',
+        description: `Custom layout with ${slots.length} slots`,
+        slots,
+      };
+      saveCustomLayout(template);
+      showToast(
+        `Layout "${trimmed}" saved — ${slots.length} slots, available in the Layouts picker`,
+      );
+    },
+    [showToast],
+  );
 
   // ── Inline page jump (click the pagination label between the arrows) ──
   const [jumpEditing, setJumpEditing] = useState(false);
@@ -471,31 +531,34 @@ const currentPageNumbers = useMemo(
   }, [jumpValue, state.doc.spreads, actions, showToast]);
 
   // ── Jump to page (from photo panel click) ──
-  const handleJumpToPage = useCallback((pageNumber: number, photoId?: string) => {
-    const spreadIndex = state.doc.spreads.findIndex((s) =>
-      s.pages.some((p) => p.number === pageNumber)
-    );
-    if (spreadIndex >= 0) {
-      actions.setCurrentSpread(spreadIndex);
+  const handleJumpToPage = useCallback(
+    (pageNumber: number, photoId?: string) => {
+      const spreadIndex = state.doc.spreads.findIndex((s) =>
+        s.pages.some((p) => p.number === pageNumber),
+      );
+      if (spreadIndex >= 0) {
+        actions.setCurrentSpread(spreadIndex);
 
-      // Find and highlight the frame containing this photo
-      if (photoId) {
-        const spread = state.doc.spreads[spreadIndex];
-        for (const page of spread.pages) {
-          if (page.number !== pageNumber) continue;
-          const frame = page.frames.find((f) => {
-            if (f.content.type !== 'image') return false;
-            return (f.content as any).photoId === photoId;
-          });
-          if (frame) {
-            setHighlightedFrameId(frame.id);
-            actions.selectFrame(frame.id, spread.pages.indexOf(page));
-            break;
+        // Find and highlight the frame containing this photo
+        if (photoId) {
+          const spread = state.doc.spreads[spreadIndex];
+          for (const page of spread.pages) {
+            if (page.number !== pageNumber) continue;
+            const frame = page.frames.find((f) => {
+              if (f.content.type !== 'image') return false;
+              return (f.content as any).photoId === photoId;
+            });
+            if (frame) {
+              setHighlightedFrameId(frame.id);
+              actions.selectFrame(frame.id, spread.pages.indexOf(page));
+              break;
+            }
           }
         }
       }
-    }
-  }, [state.doc.spreads, actions]);
+    },
+    [state.doc.spreads, actions],
+  );
 
   // ── Aspect ratio presets ──
 
@@ -509,7 +572,7 @@ const currentPageNumbers = useMemo(
   const currentSpreadIsCover = currentSpread?.type === 'cover';
   const currentSpreadLabel = currentSpreadIsCover
     ? 'Cover'
-    : currentSpread?.pages.map((p) => p.number).join('–') ?? '—';
+    : (currentSpread?.pages.map((p) => p.number).join('–') ?? '—');
   const contentSpreadCount = state.doc.spreads.filter((s) => s.type !== 'cover').length;
   // Spread numbering counts content spreads only — the cover is unnumbered.
   // Arrows still cycle through all spreads including the cover.
@@ -526,18 +589,10 @@ const currentPageNumbers = useMemo(
             <Import size={16} />
             <span>Import</span>
           </TbButton>
-          <TbButton
-            onClick={actions.undo}
-            disabled={!state.canUndo}
-            title="Undo (Ctrl+Z)"
-          >
+          <TbButton onClick={actions.undo} disabled={!state.canUndo} title="Undo (Ctrl+Z)">
             <Undo2 size={16} />
           </TbButton>
-          <TbButton
-            onClick={actions.redo}
-            disabled={!state.canRedo}
-            title="Redo (Ctrl+Shift+Z)"
-          >
+          <TbButton onClick={actions.redo} disabled={!state.canRedo} title="Redo (Ctrl+Shift+Z)">
             <Redo2 size={16} />
           </TbButton>
         </div>
@@ -569,15 +624,18 @@ const currentPageNumbers = useMemo(
             />
           ) : (
             <span
-              onClick={() => { setJumpValue(''); setJumpEditing(true); }}
+              onClick={() => {
+                setJumpValue('');
+                setJumpEditing(true);
+              }}
               className="text-sm text-text-secondary min-w-[100px] text-center tabular-nums cursor-pointer hover:text-text-primary rounded px-1"
-              title={currentSpreadIsCover
-                ? `Wrap-around cover (mandatory) · back/spine/front · ${currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0} frames — click to jump to a page`
-                : `Spread ${currentContentIndex} of ${contentSpreadCount} · Pages ${currentSpreadLabel} · ${currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0} frames — click to jump to a page`}
+              title={
+                currentSpreadIsCover
+                  ? `Wrap-around cover (mandatory) · back/spine/front · ${currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0} frames — click to jump to a page`
+                  : `Spread ${currentContentIndex} of ${contentSpreadCount} · Pages ${currentSpreadLabel} · ${currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0} frames — click to jump to a page`
+              }
             >
-              <span className="text-text-primary font-medium">
-                {currentSpreadLabel}
-              </span>
+              <span className="text-text-primary font-medium">{currentSpreadLabel}</span>
               {!currentSpreadIsCover && (
                 <>
                   <span className="text-text-muted text-xs mx-1.5">·</span>
@@ -604,7 +662,11 @@ const currentPageNumbers = useMemo(
           <TbButton
             onClick={() => setPendingDeleteSpreadIndex(state.currentSpreadIndex)}
             disabled={currentSpreadIsCover || contentSpreadCount <= 1}
-            title={currentSpreadIsCover ? 'The wrap-around cover is mandatory and cannot be deleted' : 'Delete current spread'}
+            title={
+              currentSpreadIsCover
+                ? 'The wrap-around cover is mandatory and cannot be deleted'
+                : 'Delete current spread'
+            }
           >
             <FileMinus2 size={16} />
           </TbButton>
@@ -614,31 +676,46 @@ const currentPageNumbers = useMemo(
 
         {/* Zoom */}
         <div className="flex items-center gap-1">
-          <TbButton onClick={() => {
-            // Keep the viewport center fixed when zooming via toolbar
-            const newZoom = Math.max(0.1, Math.min(10, state.zoom / 1.25));
-            const r = newZoom / state.zoom;
-            actions.setZoom(newZoom);
-            actions.setPan(state.panX * r, state.panY * r);
-          }} title="Zoom out">
+          <TbButton
+            onClick={() => {
+              // Keep the viewport center fixed when zooming via toolbar
+              const newZoom = Math.max(0.1, Math.min(10, state.zoom / 1.25));
+              const r = newZoom / state.zoom;
+              actions.setZoom(newZoom);
+              actions.setPan(state.panX * r, state.panY * r);
+            }}
+            title="Zoom out"
+          >
             <Minus size={16} />
           </TbButton>
           <span
             className="text-xs text-text-muted min-w-[44px] text-center tabular-nums cursor-pointer hover:text-text-primary"
-            onClick={() => { actions.setZoom(1); actions.setPan(0, 0); }}
+            onClick={() => {
+              actions.setZoom(1);
+              actions.setPan(0, 0);
+            }}
             title="Zoom is relative to fit — 100% = fit to view. Click to reset."
           >
             {Math.round(state.zoom * 100)}%
           </span>
-          <TbButton onClick={() => {
-            const newZoom = Math.max(0.1, Math.min(10, state.zoom * 1.25));
-            const r = newZoom / state.zoom;
-            actions.setZoom(newZoom);
-            actions.setPan(state.panX * r, state.panY * r);
-          }} title="Zoom in">
+          <TbButton
+            onClick={() => {
+              const newZoom = Math.max(0.1, Math.min(10, state.zoom * 1.25));
+              const r = newZoom / state.zoom;
+              actions.setZoom(newZoom);
+              actions.setPan(state.panX * r, state.panY * r);
+            }}
+            title="Zoom in"
+          >
             <Plus size={16} />
           </TbButton>
-          <TbButton onClick={() => { actions.setZoom(1); actions.setPan(0, 0); }} title="Fit to view (100%)">
+          <TbButton
+            onClick={() => {
+              actions.setZoom(1);
+              actions.setPan(0, 0);
+            }}
+            title="Fit to view (100%)"
+          >
             <Maximize2 size={16} />
           </TbButton>
         </div>
@@ -700,10 +777,13 @@ const currentPageNumbers = useMemo(
               // Empty image frame, half page size, centered on the selected
               // page. On the spine panel it fits the spine width and is
               // center-anchored horizontally like any spine frame.
-              const page = state.doc.spreads[state.currentSpreadIndex]?.pages[state.selectedPageIndex];
+              const page =
+                state.doc.spreads[state.currentSpreadIndex]?.pages[state.selectedPageIndex];
               const isSpine = page?.number === -1;
-              const panelW = isSpine ? (state.doc.spineWidth || 20) : state.doc.pageWidth;
-              const w = isSpine ? Math.min(panelW, state.doc.pageWidth * 0.5) : state.doc.pageWidth * 0.5;
+              const panelW = isSpine ? state.doc.spineWidth || 20 : state.doc.pageWidth;
+              const w = isSpine
+                ? Math.min(panelW, state.doc.pageWidth * 0.5)
+                : state.doc.pageWidth * 0.5;
               const h = state.doc.pageHeight * 0.5;
               const pageIndex = state.selectedPageIndex;
               const id = actions.addFrame(pageIndex, {
@@ -725,7 +805,13 @@ const currentPageNumbers = useMemo(
           </TbButton>
           <TbButton
             onClick={() => {
-              const id = actions.addTextFrame(0, state.doc.pageWidth * 0.1, state.doc.pageHeight * 0.1, state.doc.pageWidth * 0.8, 40);
+              const id = actions.addTextFrame(
+                0,
+                state.doc.pageWidth * 0.1,
+                state.doc.pageHeight * 0.1,
+                state.doc.pageWidth * 0.8,
+                40,
+              );
               actions.selectFrame(id, 0);
             }}
             title="Add text frame"
@@ -860,26 +946,28 @@ const currentPageNumbers = useMemo(
       )}
 
       {/* Delete-spread confirmation (shared by toolbar and pages panel) */}
-      {pendingDeleteSpreadIndex !== null && (() => {
-        const spread = state.doc.spreads[pendingDeleteSpreadIndex];
-        if (!spread) return null;
-        const label = spread.type === 'cover'
-          ? 'the cover'
-          : `page${spread.pages.length > 1 ? 's' : ''} ${spread.pages.map((p) => p.number).join('–')}`;
-        return (
-          <ConfirmDialog
-            title="Delete spread?"
-            message={`Delete the spread with ${label}? All frames and photo placements on it will be removed. You can undo this with Ctrl+Z.`}
-            confirmLabel="Delete spread"
-            danger
-            onConfirm={() => {
-              actions.removeSpread(pendingDeleteSpreadIndex);
-              setPendingDeleteSpreadIndex(null);
-            }}
-            onCancel={() => setPendingDeleteSpreadIndex(null)}
-          />
-        );
-      })()}
+      {pendingDeleteSpreadIndex !== null &&
+        (() => {
+          const spread = state.doc.spreads[pendingDeleteSpreadIndex];
+          if (!spread) return null;
+          const label =
+            spread.type === 'cover'
+              ? 'the cover'
+              : `page${spread.pages.length > 1 ? 's' : ''} ${spread.pages.map((p) => p.number).join('–')}`;
+          return (
+            <ConfirmDialog
+              title="Delete spread?"
+              message={`Delete the spread with ${label}? All frames and photo placements on it will be removed. You can undo this with Ctrl+Z.`}
+              confirmLabel="Delete spread"
+              danger
+              onConfirm={() => {
+                actions.removeSpread(pendingDeleteSpreadIndex);
+                setPendingDeleteSpreadIndex(null);
+              }}
+              onCancel={() => setPendingDeleteSpreadIndex(null)}
+            />
+          );
+        })()}
 
       {/* Save-layout dialog (with live duplicate-name warning) */}
       {layoutDialogOpen && (
@@ -889,7 +977,9 @@ const currentPageNumbers = useMemo(
           defaultValue={`My Layout (${layoutSlotsRef.current?.length ?? 0} photos)`}
           confirmLabel="Save Layout"
           getWarning={(v) => {
-            const dupe = getCustomLayouts().find((t) => t.name.toLowerCase() === v.trim().toLowerCase());
+            const dupe = getCustomLayouts().find(
+              (t) => t.name.toLowerCase() === v.trim().toLowerCase(),
+            );
             return dupe
               ? `A layout named "${dupe.name}" already exists (${dupe.slots.length} slots) — saving will overwrite it.`
               : null;

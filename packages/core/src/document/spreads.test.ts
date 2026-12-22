@@ -94,7 +94,12 @@ describe('fillSpread', () => {
 
   it('respects maxPhotos and skips already-placed photos', () => {
     const doc = docWithSpreads(1);
-    const photos = [addPhoto(doc, 'p1'), addPhoto(doc, 'p2'), addPhoto(doc, 'p3'), addPhoto(doc, 'p4')];
+    const photos = [
+      addPhoto(doc, 'p1'),
+      addPhoto(doc, 'p2'),
+      addPhoto(doc, 'p3'),
+      addPhoto(doc, 'p4'),
+    ];
     fillSpread(doc, 1, photos, { templateId: 'grid-2x2-spaced', maxPhotos: 2 });
     expect(photos[0].placements).toHaveLength(1);
     expect(photos[1].placements).toHaveLength(1);

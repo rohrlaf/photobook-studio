@@ -1,0 +1,18 @@
+{
+  "minTokens": 50,
+  "threshold": 4,
+  "ignore": [
+    "**/dist/**",
+    "**/node_modules/**",
+    "**/target/**",
+    "**/.turbo/**",
+    "**/coverage/**",
+    "**/playwright-report/**",
+    "**/.pdfcheck/**",
+    "**/*.md",
+    "**/package.json",
+    "**/tsconfig*.json",
+    "**/pnpm-lock.yaml"
+  ],
+  "reporters": ["console"]
+}

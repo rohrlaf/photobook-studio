@@ -37,7 +37,10 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
   const counts = [...new Set(allLayouts.map((t) => t.slots.length))].sort((a, b) => a - b);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+      onClick={onClose}
+    >
       <div
         className="w-[720px] max-h-[80vh] bg-bg-secondary border border-border rounded-xl shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -115,7 +118,10 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                   className="group relative flex flex-col items-center gap-2 p-3 bg-bg-tertiary border border-border rounded-lg hover:border-accent transition-colors"
                 >
                   <button
-                    onClick={() => { onSelect(template); onClose(); }}
+                    onClick={() => {
+                      onSelect(template);
+                      onClose();
+                    }}
                     className="flex flex-col items-center gap-2 w-full cursor-pointer text-left"
                     title={template.description}
                   >
@@ -146,7 +152,9 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
 
                     {/* Template name */}
                     <div className="w-full">
-                      <div className="text-xs font-medium text-text-primary truncate">{template.name}</div>
+                      <div className="text-xs font-medium text-text-primary truncate">
+                        {template.name}
+                      </div>
                       <div className="text-[10px] text-text-muted capitalize">
                         {isCustom ? 'Custom' : template.category}
                       </div>

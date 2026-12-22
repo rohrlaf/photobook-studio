@@ -1,11 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
-import { RectangleHorizontal, RectangleVertical, Square, Check, AlertTriangle, Copy, X } from 'lucide-react';
+import {
+  RectangleHorizontal,
+  RectangleVertical,
+  Square,
+  Check,
+  AlertTriangle,
+  Copy,
+  X,
+} from 'lucide-react';
 
 /** Orientation icon matching the frame badge (RectangleHorizontal/Vertical). */
-export function OrientationIcon({ photo, size = 11 }: { photo: { width: number; height: number }; size?: number }) {
+export function OrientationIcon({
+  photo,
+  size = 11,
+}: {
+  photo: { width: number; height: number };
+  size?: number;
+}) {
   if (photo.width > photo.height) return <RectangleHorizontal size={size} />;
   if (photo.height > photo.width) return <RectangleVertical size={size} />;
   return <Square size={size} />;
@@ -56,7 +69,10 @@ async function copyText(text: string): Promise<void> {
   }
 }
 
-export function PhotoTooltip({ data, onClose }: {
+export function PhotoTooltip({
+  data,
+  onClose,
+}: {
   data: TooltipData;
   /** Close request — X button or a click outside the tooltip. Clicks on
       the trigger element are ignored here; the trigger toggles itself. */
@@ -64,7 +80,8 @@ export function PhotoTooltip({ data, onClose }: {
 }) {
   const { photo } = data;
   const captureDate = extractCaptureDate(photo.filename);
-  const orientation = photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square';
+  const orientation =
+    photo.width > photo.height ? 'Landscape' : photo.height > photo.width ? 'Portrait' : 'Square';
   const [copied, setCopied] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -96,15 +113,25 @@ export function PhotoTooltip({ data, onClose }: {
   const spaceRight = vw - a.right - GAP;
   const spaceLeft = a.left - GAP;
   const side: 'left' | 'right' =
-    spaceRight >= TOOLTIP_W ? 'right'
-    : spaceLeft >= TOOLTIP_W ? 'left'
-    : spaceRight >= spaceLeft ? 'right' : 'left';
+    spaceRight >= TOOLTIP_W
+      ? 'right'
+      : spaceLeft >= TOOLTIP_W
+        ? 'left'
+        : spaceRight >= spaceLeft
+          ? 'right'
+          : 'left';
   const rawLeft = side === 'right' ? a.right + GAP : a.left - GAP - TOOLTIP_W;
   const left = Math.max(8, Math.min(rawLeft, vw - TOOLTIP_W - 8));
   const above = a.bottom - H_EST >= 8;
   const positionStyle: CSSProperties = above
     ? { left, bottom: vh - a.bottom, width: TOOLTIP_W, maxHeight: a.bottom - 8, overflowY: 'auto' }
-    : { left, top: a.bottom + GAP, width: TOOLTIP_W, maxHeight: vh - a.bottom - GAP - 8, overflowY: 'auto' };
+    : {
+        left,
+        top: a.bottom + GAP,
+        width: TOOLTIP_W,
+        maxHeight: vh - a.bottom - GAP - 8,
+        overflowY: 'auto',
+      };
 
   const onCopy = async () => {
     await copyText(photo.filename);
@@ -119,73 +146,80 @@ export function PhotoTooltip({ data, onClose }: {
       style={positionStyle}
       onMouseDown={(e) => e.stopPropagation()}
     >
-    <div className="bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3">
-      {/* Header row: copy button first, then the filename, then the close
+      <div className="bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3">
+        {/* Header row: copy button first, then the filename, then the close
           X — all vertically centered on one line so the icons share the
           same horizontal alignment. The name wraps inside its own column. */}
-      <div className="flex items-center gap-1 mb-1.5">
-        <button
-          onClick={onCopy}
-          title={copied ? 'Copied!' : 'Copy photo name'}
-          aria-label="Copy photo name"
-          className={`p-1 ${iconButtonChrome}`}
-        >
-          {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
-        </button>
-        <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1 min-w-0">
-          {photo.filename}
+        <div className="flex items-center gap-1 mb-1.5">
+          <button
+            onClick={onCopy}
+            title={copied ? 'Copied!' : 'Copy photo name'}
+            aria-label="Copy photo name"
+            className={`p-1 ${iconButtonChrome}`}
+          >
+            {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
+          </button>
+          <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1 min-w-0">
+            {photo.filename}
+          </div>
+          <button
+            onClick={onClose}
+            title="Close"
+            aria-label="Close"
+            className={`p-1 ${iconButtonChrome}`}
+          >
+            <X size={12} />
+          </button>
         </div>
-        <button
-          onClick={onClose}
-          title="Close"
-          aria-label="Close"
-          className={`p-1 ${iconButtonChrome}`}
-        >
-          <X size={12} />
-        </button>
-      </div>
-      <div className="space-y-1 text-[11px] text-text-secondary">
-        {/* Order mirrors the frame badge: orientation, ratio, print dpi —
+        <div className="space-y-1 text-[11px] text-text-secondary">
+          {/* Order mirrors the frame badge: orientation, ratio, print dpi —
             then the secondary info (captured, collection below it). */}
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Orientation</span>
-          <span className="flex items-center gap-1"><OrientationIcon photo={photo} />{orientation}</span>
-        </div>
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Ratio</span>
-          <span>{formatRatio(photo.aspectRatio)}</span>
-        </div>
-        {data.printDpi !== undefined && data.printDpi !== null && (
           <div className="flex justify-between gap-4">
-            <span className="text-text-muted">Print</span>
-            <span className={`flex items-center gap-1 ${data.printDpi < 300 ? 'text-orange-400 font-medium' : 'text-success'}`}>
-              {data.printDpi < 300 ? <AlertTriangle size={11} /> : <Check size={11} />}
-              {Math.round(data.printDpi)}dpi {data.printDpi < 300 ? '<' : '≥'} 300dpi
+            <span className="text-text-muted">Orientation</span>
+            <span className="flex items-center gap-1">
+              <OrientationIcon photo={photo} />
+              {orientation}
             </span>
           </div>
-        )}
-        {captureDate && (
           <div className="flex justify-between gap-4">
-            <span className="text-text-muted">Captured</span>
-            <span>{captureDate}</span>
+            <span className="text-text-muted">Ratio</span>
+            <span>{formatRatio(photo.aspectRatio)}</span>
           </div>
-        )}
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Collection</span>
-          <span className="truncate max-w-[140px]">{photo.collectionName}</span>
-        </div>
-        <div className="flex justify-between gap-4">
-          <span className="text-text-muted">Resolution</span>
-          <span>{photo.width} × {photo.height}px</span>
-        </div>
-        {photo.placements.length > 0 && (
+          {data.printDpi !== undefined && data.printDpi !== null && (
+            <div className="flex justify-between gap-4">
+              <span className="text-text-muted">Print</span>
+              <span
+                className={`flex items-center gap-1 ${data.printDpi < 300 ? 'text-orange-400 font-medium' : 'text-success'}`}
+              >
+                {data.printDpi < 300 ? <AlertTriangle size={11} /> : <Check size={11} />}
+                {Math.round(data.printDpi)}dpi {data.printDpi < 300 ? '<' : '≥'} 300dpi
+              </span>
+            </div>
+          )}
+          {captureDate && (
+            <div className="flex justify-between gap-4">
+              <span className="text-text-muted">Captured</span>
+              <span>{captureDate}</span>
+            </div>
+          )}
           <div className="flex justify-between gap-4">
-            <span className="text-text-muted">Placed on</span>
-            <span className="text-accent">{placementsLabel(photo.placements)}</span>
+            <span className="text-text-muted">Collection</span>
+            <span className="truncate max-w-[140px]">{photo.collectionName}</span>
           </div>
-        )}
+          <div className="flex justify-between gap-4">
+            <span className="text-text-muted">Resolution</span>
+            <span>
+              {photo.width} × {photo.height}px
+            </span>
+          </div>
+          {photo.placements.length > 0 && (
+            <div className="flex justify-between gap-4">
+              <span className="text-text-muted">Placed on</span>
+              <span className="text-accent">{placementsLabel(photo.placements)}</span>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
     </div>
   );
 }
@@ -208,8 +242,15 @@ export function extractCaptureDate(filename: string): string | null {
 
 export function formatRatio(ratio: number): string {
   const common: [number, string][] = [
-    [1, '1:1'], [3/2, '3:2'], [2/3, '2:3'], [4/3, '4:3'], [3/4, '3:4'],
-    [16/9, '16:9'], [9/16, '9:16'], [5/4, '5:4'], [4/5, '4:5'],
+    [1, '1:1'],
+    [3 / 2, '3:2'],
+    [2 / 3, '2:3'],
+    [4 / 3, '4:3'],
+    [3 / 4, '3:4'],
+    [16 / 9, '16:9'],
+    [9 / 16, '9:16'],
+    [5 / 4, '5:4'],
+    [4 / 5, '4:5'],
   ];
   for (const [value, label] of common) {
     if (Math.abs(ratio - value) < 0.01) return label;
