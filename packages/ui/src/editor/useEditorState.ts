@@ -77,6 +77,7 @@ export interface EditorDoc {
   pageHeight: number; // points
   bleed: number; // points
   facingPages: boolean;
+  binding?: string; // 'layflat' | 'perfect' | 'spiral' | 'saddle' — drives spine fold guides
   hasCover: boolean; // whether the book has a wrap-around cover
   spineWidth: number; // spine width in points (calculated from page count)
   spreads: EditorSpread[];

@@ -8,6 +8,19 @@ import type { CSSProperties } from 'react';
  */
 export const COVER_OVERHANG_PT = 8.5; // 3mm
 
+/**
+ * Spine fold strip width in points, per binding — the folded strips at each
+ * side of the spine panel, INSIDE the calculated spine width. The flat,
+ * readable spine area is what remains between them. Editor guide lines only
+ * (nothing prints); Saal Digital templates mark the same fold lines.
+ *   layflat (hard cover): ~8mm hinge per side   perfect (soft cover): ~3mm
+ * Spiral/saddle bindings have no spine folds (no entry). 1mm = 2.83465pt.
+ */
+export const SPINE_FOLD_PT: Record<string, number> = {
+  layflat: 22.68, // 8mm
+  perfect: 8.5, // 3mm
+};
+
 /** Content rotation of an image frame's photo (0/90/180/270), normalized. */
 export function getContentRotation(frame: EditorFrame): number {
   if (frame.content.type !== 'image') return 0;
