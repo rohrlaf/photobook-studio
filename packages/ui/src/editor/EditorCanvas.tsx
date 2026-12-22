@@ -2333,26 +2333,30 @@ export function EditorCanvas({
                     }}
                   />
                 )}
-              {/* Cover fold shadows — between back/spine and spine/front */}
-              {isCover && pageIndex === 0 && (
-                <div
-                  className="absolute top-0 bottom-0 pointer-events-none z-[5]"
-                  style={{
-                    right: 0,
-                    width: 16,
-                    background: 'linear-gradient(to left, rgba(0,0,0,0.2), transparent)',
-                  }}
-                />
-              )}
-              {isCover && pageIndex === 2 && (
-                <div
-                  className="absolute top-0 bottom-0 pointer-events-none z-[5]"
-                  style={{
-                    left: 0,
-                    width: 16,
-                    background: 'linear-gradient(to right, rgba(0,0,0,0.2), transparent)',
-                  }}
-                />
+              {/* Cover fold shadows — on the spine panel's fold strips, between
+                  the spine border and the fold guide lines: the curved strips
+                  catch the shadow, the flat covers and readable spine stay lit.
+                  Width matches the fold strip (fallback 16px when the binding
+                  has no fold width, e.g. spiral/saddle). */}
+              {isCover && spineIdx >= 0 && pageIndex === spineIdx && (
+                <>
+                  <div
+                    className="absolute top-0 bottom-0 pointer-events-none z-[5]"
+                    style={{
+                      left: 0,
+                      width: foldPx > 0 ? foldPx : 16,
+                      background: 'linear-gradient(to right, rgba(0,0,0,0.2), transparent)',
+                    }}
+                  />
+                  <div
+                    className="absolute top-0 bottom-0 pointer-events-none z-[5]"
+                    style={{
+                      right: 0,
+                      width: foldPx > 0 ? foldPx : 16,
+                      background: 'linear-gradient(to left, rgba(0,0,0,0.2), transparent)',
+                    }}
+                  />
+                </>
               )}
             </div>
           );
