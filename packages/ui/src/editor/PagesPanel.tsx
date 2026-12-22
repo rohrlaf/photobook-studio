@@ -17,7 +17,12 @@ import {
   type EditorSpread,
   type EditorDoc,
 } from './useEditorState';
-import { COVER_OVERHANG_PT } from './imageGeometry';
+import {
+  COVER_OVERHANG_PT,
+  getContentRotation,
+  getImageGeometry,
+  rotatedImgStyle,
+} from './imageGeometry';
 
 interface PagesPanelProps {
   state: EditorState;
@@ -358,17 +363,61 @@ function SpreadCard({
                       </div>
                     );
                   }
-                  return photo?.thumbnailUrl ? (
-                    <img
-                      key={frame.id}
-                      src={photo.thumbnailUrl}
-                      className="absolute object-cover"
-                      style={frameStyle}
-                      draggable={false}
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div key={frame.id} className="absolute bg-gray-200" style={frameStyle} />
+                  if (!photo?.thumbnailUrl) {
+                    return (
+                      <div key={frame.id} className="absolute bg-gray-200" style={frameStyle} />
+                    );
+                  }
+                  // Explicit image geometry (same math as the editor canvas) so
+                  // spread frames — panoramas split across two pages via
+                  // offsetX/contentScale — render as continuous halves in the
+                  // thumbnail instead of duplicated object-cover center crops.
+                  // Falls back to object-cover when geometry or cqw units are
+                  // unavailable. The extended cover box re-crops like the
+                  // export does, so geometry is computed against it.
+                  const geoFrame =
+                    extT || extB ? { ...frame, height: frame.height + extT + extB } : frame;
+                  const geo = SUPPORTS_CQW ? getImageGeometry(geoFrame, photo) : null;
+                  if (!geo) {
+                    return (
+                      <img
+                        key={frame.id}
+                        src={photo.thumbnailUrl}
+                        className="absolute object-cover"
+                        style={frameStyle}
+                        draggable={false}
+                        loading="lazy"
+                      />
+                    );
+                  }
+                  // cqw per pt — the panel (containerType: inline-size) is the
+                  // query container, and its scale is uniform across axes.
+                  const u = 100 / pw;
+                  const gs = rotatedImgStyle(
+                    geo,
+                    u,
+                    getContentRotation(frame),
+                    !!(frame.content as any).mirrorX,
+                    !!(frame.content as any).mirrorY,
+                  );
+                  return (
+                    <div key={frame.id} className="absolute overflow-hidden" style={frameStyle}>
+                      <img
+                        src={photo.thumbnailUrl}
+                        className="absolute pointer-events-none select-none"
+                        style={{
+                          left: `${gs.left}cqw`,
+                          top: `${gs.top}cqw`,
+                          width: `${gs.width}cqw`,
+                          height: `${gs.height}cqw`,
+                          maxWidth: 'none',
+                          transform: gs.transform,
+                          transformOrigin: gs.transformOrigin,
+                        }}
+                        draggable={false}
+                        loading="lazy"
+                      />
+                    </div>
                   );
                 })}
                 {page.frames.length === 0 && (
