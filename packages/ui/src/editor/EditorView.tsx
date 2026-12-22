@@ -42,7 +42,7 @@ import { resolveImageUrl } from '../lib/tauri';
 
 interface PhotobookDocLike {
   meta: { title: string };
-  page: { width: number; height: number; bleed: number; facingPages: boolean };
+  page: { width: number; height: number; bleed: number; facingPages: boolean; binding?: string };
   hasCover?: boolean;
   spineWidth?: number;
   collections: {
@@ -100,6 +100,7 @@ function toEditorDoc(doc: PhotobookDocLike): EditorDoc {
     pageHeight: doc.page.height,
     bleed: doc.page.bleed,
     facingPages: doc.page.facingPages,
+    binding: doc.page.binding,
     hasCover: (doc as any).hasCover ?? false,
     spineWidth: (doc as any).spineWidth ?? 0,
     spreads: doc.spreads.map((s) => ({

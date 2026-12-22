@@ -38,6 +38,7 @@ import {
   getContentRotation,
   rotatedImgStyle,
   COVER_OVERHANG_PT,
+  SPINE_FOLD_PT,
 } from './imageGeometry';
 import { logFrontend } from '../lib/tauri';
 import { dragPayload } from './dragPayload';
@@ -1002,6 +1003,23 @@ export function EditorCanvas({
     return { top: frame.y <= 0.5, bottom: frame.y + frame.height >= doc.pageHeight - 0.5 };
   };
 
+  // Spine fold guides (editor-only, nothing prints): the calculated spine
+  // width already INCLUDES the folded strips at each side of the spine
+  // panel — the flat, readable spine area is what remains between the two
+  // fold lines. Strip width depends on the binding (hard cover ~8mm, soft
+  // cover ~3mm); spiral/saddle have no spine folds. Each fold strip is
+  // delimited by its panel edge + its fold line — the double-line look
+  // Saal Digital's cover templates show.
+  const spineIdx = isCover ? currentSpread.pages.findIndex((p) => p.number === -1) : -1;
+  const foldPt = isCover ? (SPINE_FOLD_PT[doc.binding ?? 'layflat'] ?? 0) : 0;
+  const foldPx = foldPt * PT_TO_PX * scale;
+  const spineX =
+    spineIdx > 0
+      ? currentSpread.pages.slice(0, spineIdx).reduce((n, _p, i) => n + getPanelWidth(i), 0)
+      : 0;
+  const showFoldGuides =
+    showGuides && !openMenu && spineIdx >= 0 && foldPx > 0 && spineW > 2 * foldPx + 2;
+
   return (
     <div
       ref={viewportRef}
@@ -1049,6 +1067,38 @@ export function EditorCanvas({
             stroke="rgba(91, 141, 239, 0.4)"
             strokeWidth={1}
             strokeDasharray="4 4"
+          />
+        </svg>
+      )}
+
+      {/* Spine fold guides — dashed lines inside the spine panel delimiting
+          the flat readable spine area (editor-only, nothing prints) */}
+      {showFoldGuides && (
+        <svg
+          className="absolute top-0 left-0 pointer-events-none z-[2]"
+          width={spreadW}
+          height={spreadH}
+          style={{
+            transform: `translate(${viewW / 2 - spreadW / 2 + effPanX}px, ${viewH / 2 - spreadH / 2 + effPanY}px)`,
+          }}
+        >
+          <line
+            x1={spineX + foldPx}
+            y1={0}
+            x2={spineX + foldPx}
+            y2={spreadH}
+            stroke="rgba(224, 162, 60, 0.8)"
+            strokeWidth={1}
+            strokeDasharray="5 4"
+          />
+          <line
+            x1={spineX + spineW - foldPx}
+            y1={0}
+            x2={spineX + spineW - foldPx}
+            y2={spreadH}
+            stroke="rgba(224, 162, 60, 0.8)"
+            strokeWidth={1}
+            strokeDasharray="5 4"
           />
         </svg>
       )}
