@@ -25,10 +25,7 @@ import {
 
 const program = new Command();
 
-program
-  .name('photobook')
-  .description('AI-native photobook creation tool')
-  .version('0.1.0');
+program.name('photobook').description('AI-native photobook creation tool').version('0.1.0');
 
 // ============================================================================
 // init — Create a new photobook project
@@ -137,7 +134,9 @@ program
         if (result.imported > 0) {
           doc.collections.push(result.collection);
           console.log(
-            chalk.green(`✓ Collection "${result.collection.name}": ${result.imported} photos imported`)
+            chalk.green(
+              `✓ Collection "${result.collection.name}": ${result.imported} photos imported`,
+            ),
           );
           if (result.errors.length > 0) {
             console.log(chalk.yellow(`  ⚠ ${result.errors.length} errors`));
@@ -148,7 +147,9 @@ program
       await saveProject(projectDir, doc);
 
       const stats = getPhotoStats(doc.collections);
-      console.log(chalk.dim(`\nTotal: ${stats.total} photos in ${doc.collections.length} collections`));
+      console.log(
+        chalk.dim(`\nTotal: ${stats.total} photos in ${doc.collections.length} collections`),
+      );
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
       process.exit(1);
@@ -178,7 +179,7 @@ program
       let collections = doc.collections;
       if (options.collection) {
         collections = collections.filter((c) =>
-          c.name.toLowerCase().includes(options.collection.toLowerCase())
+          c.name.toLowerCase().includes(options.collection.toLowerCase()),
         );
       }
 
@@ -196,7 +197,9 @@ program
               : chalk.dim('○ unused');
 
           const ratio = photo.aspectRatio.toFixed(2);
-          console.log(`   ${status} ${photo.filename} ${chalk.dim(`(${photo.width}×${photo.height}, ${ratio}:1)`)}`);
+          console.log(
+            `   ${status} ${photo.filename} ${chalk.dim(`(${photo.width}×${photo.height}, ${ratio}:1)`)}`,
+          );
         }
       }
 
@@ -251,7 +254,7 @@ program
       let photos = doc.collections.flatMap((c) => c.photos);
       if (options.collection) {
         const col = doc.collections.find((c) =>
-          c.name.toLowerCase().includes(options.collection.toLowerCase())
+          c.name.toLowerCase().includes(options.collection.toLowerCase()),
         );
         if (!col) {
           console.error(chalk.red(`Error: Collection not found: ${options.collection}`));
@@ -275,7 +278,9 @@ program
       if (options.auto || !options.template) {
         result = autoLayout(doc, {
           collectionId: options.collection
-            ? doc.collections.find((c) => c.name.toLowerCase().includes(options.collection.toLowerCase()))?.id
+            ? doc.collections.find((c) =>
+                c.name.toLowerCase().includes(options.collection.toLowerCase()),
+              )?.id
             : undefined,
         });
       } else {
@@ -387,7 +392,7 @@ program
 
 program
   .command('preview')
-  .description('Generate HTML preview (prints a file:// URL to open)' )
+  .description('Generate HTML preview (prints a file:// URL to open)')
   .option('-p, --port <port>', 'Port for local server', '3000')
   .action(async () => {
     try {
@@ -521,9 +526,7 @@ program
 // skills — Manage AI skills
 // ============================================================================
 
-const skillsCmd = program
-  .command('skills')
-  .description('Manage AI skills (reusable workflows)');
+const skillsCmd = program.command('skills').description('Manage AI skills (reusable workflows)');
 
 skillsCmd
   .command('list')
@@ -547,13 +550,18 @@ skillsCmd
 
       console.log(chalk.bold('\n🤖 Available Skills\n'));
       for (const skill of skills) {
-        const sourceBadge = skill.source === 'builtin' ? chalk.blue('[builtin]')
-          : skill.source === 'user' ? chalk.green('[user]')
-          : chalk.yellow('[project]');
+        const sourceBadge =
+          skill.source === 'builtin'
+            ? chalk.blue('[builtin]')
+            : skill.source === 'user'
+              ? chalk.green('[user]')
+              : chalk.yellow('[project]');
         console.log(`  ${chalk.bold(skill.name)} ${sourceBadge}`);
         console.log(`    ${chalk.dim(skill.description)}`);
         if (skill.triggers.length > 0) {
-          console.log(`    ${chalk.dim('Triggers:')} ${skill.triggers.map((t) => chalk.cyan(`"${t}"`)).join(', ')}`);
+          console.log(
+            `    ${chalk.dim('Triggers:')} ${skill.triggers.map((t) => chalk.cyan(`"${t}"`)).join(', ')}`,
+          );
         }
         console.log();
       }
@@ -610,9 +618,7 @@ skillsCmd
 // preferences — Manage user preferences
 // ============================================================================
 
-const prefsCmd = program
-  .command('preferences')
-  .description('Manage user preferences');
+const prefsCmd = program.command('preferences').description('Manage user preferences');
 
 prefsCmd
   .command('show')
@@ -624,7 +630,9 @@ prefsCmd
       console.log(chalk.bold('\n⚙️  User Preferences\n'));
       console.log(chalk.bold('Style:'));
       console.log(`  Favorite layouts: ${prefs.style.favoriteLayouts.join(', ')}`);
-      console.log(`  Fonts: ${prefs.style.headingFont} (headings), ${prefs.style.defaultFont} (body)`);
+      console.log(
+        `  Fonts: ${prefs.style.headingFont} (headings), ${prefs.style.defaultFont} (body)`,
+      );
       console.log(`  Spacing: ${prefs.style.defaultSpacing}`);
       console.log(`  Binding: ${prefs.style.preferredBinding}`);
       console.log(`  Accent color: ${prefs.style.colorAccent}`);
@@ -636,11 +644,17 @@ prefsCmd
       console.log();
       console.log(chalk.bold('Layout Rules:'));
       console.log(`  Max photos per page: ${prefs.layoutRules.maxPhotosPerPage}`);
-      console.log(`  Full-bleed for landscapes: ${prefs.layoutRules.fullBleedForLandscapes ? 'yes' : 'no'}`);
-      console.log(`  Chapter intro per collection: ${prefs.layoutRules.chapterIntroPerCollection ? 'yes' : 'no'}`);
+      console.log(
+        `  Full-bleed for landscapes: ${prefs.layoutRules.fullBleedForLandscapes ? 'yes' : 'no'}`,
+      );
+      console.log(
+        `  Chapter intro per collection: ${prefs.layoutRules.chapterIntroPerCollection ? 'yes' : 'no'}`,
+      );
       console.log();
       console.log(chalk.bold('AI:'));
-      console.log(`  Layout suggestions: ${prefs.ai.enableLayoutSuggestions ? 'enabled' : 'disabled'}`);
+      console.log(
+        `  Layout suggestions: ${prefs.ai.enableLayoutSuggestions ? 'enabled' : 'disabled'}`,
+      );
       console.log(`  Auto-apply skills: ${prefs.ai.autoApplySkills ? 'enabled' : 'disabled'}`);
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);

@@ -1,10 +1,22 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  FilePlus2, FileMinus2, Copy, ChevronUp, ChevronDown,
-  ImageIcon, Lock, LocateFixed, FileText,
+  FilePlus2,
+  FileMinus2,
+  Copy,
+  ChevronUp,
+  ChevronDown,
+  ImageIcon,
+  Lock,
+  LocateFixed,
+  FileText,
 } from 'lucide-react';
-import type { EditorState, EditorActions, EditorSpread, EditorDoc } from './useEditorState';
-import { renumberContentPages } from './useEditorState';
+import {
+  renumberContentPages,
+  type EditorState,
+  type EditorActions,
+  type EditorSpread,
+  type EditorDoc,
+} from './useEditorState';
 import { COVER_OVERHANG_PT } from './imageGeometry';
 
 interface PagesPanelProps {
@@ -45,7 +57,7 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
     const eRect = el.getBoundingClientRect();
     const margin = 8;
     if (eRect.top < cRect.top + margin) {
-      container.scrollTop -= (cRect.top + margin) - eRect.top;
+      container.scrollTop -= cRect.top + margin - eRect.top;
     } else if (eRect.bottom > cRect.bottom - margin) {
       container.scrollTop += eRect.bottom - (cRect.bottom - margin);
     }
@@ -57,7 +69,10 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
     const container = listRef.current;
     if (!container) return;
     const el = container.querySelector(`[data-spread-index="${currentSpreadIndex}"]`);
-    if (!el) { setCurrentOutOfView(false); return; }
+    if (!el) {
+      setCurrentOutOfView(false);
+      return;
+    }
     const cRect = container.getBoundingClientRect();
     const eRect = el.getBoundingClientRect();
     const margin = 4;
@@ -102,7 +117,9 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
     <div className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative">
       {/* Header */}
       <div className="flex justify-between items-center px-3 py-2.5 border-b border-border">
-        <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Pages</span>
+        <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+          Pages
+        </span>
         <div className="flex items-center gap-2">
           <span className="text-xs text-text-muted">
             {contentSpreads} spreads{hasCover ? ' + cover' : ''}
@@ -111,7 +128,11 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
       </div>
 
       {/* Spreads list with hover insert zones */}
-      <div ref={listRef} className="flex-1 min-h-0 overflow-auto p-2" onScroll={checkCurrentVisibility}>
+      <div
+        ref={listRef}
+        className="flex-1 min-h-0 overflow-auto p-2"
+        onScroll={checkCurrentVisibility}
+      >
         {/* Insert zone at the very top (after the mandatory cover, if present) */}
         <InsertZone
           onInsert={() => actions.addSpread(hasCover ? 0 : -1)}
@@ -122,31 +143,31 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
           // Numbering counts content spreads only — the cover is unnumbered
           const contentIndex = index - (hasCover ? 1 : 0) + 1;
           return (
-          <div key={spread.id} data-spread-index={index}>
-            <SpreadCard
-              spread={spread}
-              index={index}
-              isActive={index === currentSpreadIndex}
-              totalSpreads={doc.spreads.length}
-              photos={state.photos}
-              pageW={pageW}
-              pageH={pageH}
-              spineW={spineW}
-              firstSpreadIsCover={hasCover}
-              contentIndex={contentIndex}
-              contentTotal={contentSpreads}
-              onSelect={() => actions.setCurrentSpread(index)}
-              onDelete={() => onRequestDeleteSpread(index)}
-              onDuplicate={() => handleDuplicateSpread(index)}
-              onMoveUp={() => moveSpread(index, 'up')}
-              onMoveDown={() => moveSpread(index, 'down')}
-            />
-            {/* Insert zone after each spread */}
-            <InsertZone
-              onInsert={() => actions.addSpread(index)}
-              label={`Insert after spread ${index + 1}`}
-            />
-          </div>
+            <div key={spread.id} data-spread-index={index}>
+              <SpreadCard
+                spread={spread}
+                index={index}
+                isActive={index === currentSpreadIndex}
+                totalSpreads={doc.spreads.length}
+                photos={state.photos}
+                pageW={pageW}
+                pageH={pageH}
+                spineW={spineW}
+                firstSpreadIsCover={hasCover}
+                contentIndex={contentIndex}
+                contentTotal={contentSpreads}
+                onSelect={() => actions.setCurrentSpread(index)}
+                onDelete={() => onRequestDeleteSpread(index)}
+                onDuplicate={() => handleDuplicateSpread(index)}
+                onMoveUp={() => moveSpread(index, 'up')}
+                onMoveDown={() => moveSpread(index, 'down')}
+              />
+              {/* Insert zone after each spread */}
+              <InsertZone
+                onInsert={() => actions.addSpread(index)}
+                label={`Insert after spread ${index + 1}`}
+              />
+            </div>
           );
         })}
       </div>
@@ -249,13 +270,13 @@ function SpreadCard({
     0,
   );
   const photoCount = spread.pages.reduce(
-    (n, p) => n + p.frames.filter((f) => f.content.type === 'image' && (f.content as any).photoId).length,
+    (n, p) =>
+      n + p.frames.filter((f) => f.content.type === 'image' && (f.content as any).photoId).length,
     0,
   );
   const emptyFrames = imageFrameCount - photoCount;
   // Panel widths: cover spine is narrow, back/front panels are full page width
-  const panelWidth = (pageNumber: number) =>
-    isCover && pageNumber === -1 ? spineW : pageW;
+  const panelWidth = (pageNumber: number) => (isCover && pageNumber === -1 ? spineW : pageW);
   const totalW = spread.pages.reduce((n, p) => n + panelWidth(p.number), 0);
   // Cover panels extend above/below the page area by the board overhang
   const ohPt = isCover ? COVER_OVERHANG_PT : 0;
@@ -276,10 +297,7 @@ function SpreadCard({
     >
       {/* Spread thumbnail — panels sized proportionally (spine is narrow) */}
       <div className="p-1.5">
-        <div
-          className="flex gap-0.5 w-full"
-          style={{ aspectRatio: `${totalW} / ${panelH}` }}
-        >
+        <div className="flex gap-0.5 w-full" style={{ aspectRatio: `${totalW} / ${panelH}` }}>
           {spread.pages.map((page) => {
             const pw = panelWidth(page.number);
             return (
@@ -290,9 +308,10 @@ function SpreadCard({
               >
                 {/* Mini frame preview — positions relative to the panel width */}
                 {page.frames.map((frame) => {
-                  const photo = frame.content.type === 'image'
-                    ? photos.find((p) => p.id === (frame.content as any).photoId)
-                    : null;
+                  const photo =
+                    frame.content.type === 'image'
+                      ? photos.find((p) => p.id === (frame.content as any).photoId)
+                      : null;
                   // Cover board overhang: edge-touching image frames extend
                   // through it, exactly like the PDF export extends them (no
                   // white slivers on the wrapped board edges). Text frames
@@ -349,11 +368,7 @@ function SpreadCard({
                       loading="lazy"
                     />
                   ) : (
-                    <div
-                      key={frame.id}
-                      className="absolute bg-gray-200"
-                      style={frameStyle}
-                    />
+                    <div key={frame.id} className="absolute bg-gray-200" style={frameStyle} />
                   );
                 })}
                 {page.frames.length === 0 && (
@@ -371,9 +386,11 @@ function SpreadCard({
       <div className="flex items-center justify-between px-2 py-1 border-t border-border/50">
         <span
           className="text-[10px] text-text-muted flex items-center gap-1"
-          title={isCover
-            ? 'Mandatory wrap-around cover — panels are not page-numbered'
-            : `${photoCount} photo(s) placed, ${imageFrameCount} image frame(s) total${emptyFrames > 0 ? ` — ${emptyFrames} empty` : ''} on pages ${pageNumbers}`}
+          title={
+            isCover
+              ? 'Mandatory wrap-around cover — panels are not page-numbered'
+              : `${photoCount} photo(s) placed, ${imageFrameCount} image frame(s) total${emptyFrames > 0 ? ` — ${emptyFrames} empty` : ''} on pages ${pageNumbers}`
+          }
         >
           {isCover && <Lock size={9} className="flex-shrink-0" />}
           {isCover ? 'Cover' : <FileText size={9} className="flex-shrink-0" />}
@@ -381,7 +398,10 @@ function SpreadCard({
           <ImageIcon size={9} className="flex-shrink-0" />
           {photoCount}
           {emptyFrames > 0 && (
-            <span className="text-orange-400 flex items-center gap-0.5" title={`${emptyFrames} empty frame(s) — page unfinished`}>
+            <span
+              className="text-orange-400 flex items-center gap-0.5"
+              title={`${emptyFrames} empty frame(s) — page unfinished`}
+            >
               <FileMinus2 size={9} />
               {emptyFrames}
             </span>
@@ -398,7 +418,10 @@ function SpreadCard({
       {showActions && !isCover && (
         <div className="absolute top-1 right-1 z-[100] flex gap-0.5 bg-bg-elevated/95 rounded-md p-0.5 shadow-lg border border-border">
           <button
-            onClick={(e) => { e.stopPropagation(); onMoveUp(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onMoveUp();
+            }}
             disabled={!canMoveUp}
             className="p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
             title="Move up"
@@ -406,7 +429,10 @@ function SpreadCard({
             <ChevronUp size={14} />
           </button>
           <button
-            onClick={(e) => { e.stopPropagation(); onMoveDown(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onMoveDown();
+            }}
             disabled={index === totalSpreads - 1}
             className="p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
             title="Move down"
@@ -414,14 +440,20 @@ function SpreadCard({
             <ChevronDown size={14} />
           </button>
           <button
-            onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDuplicate();
+            }}
             className="p-1 text-text-secondary hover:text-text-primary cursor-pointer"
             title="Duplicate spread"
           >
             <Copy size={14} />
           </button>
           <button
-            onClick={(e) => { e.stopPropagation(); onDelete(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
             className="p-1 text-text-secondary hover:text-error cursor-pointer"
             title="Delete spread"
           >

@@ -24,6 +24,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Check formatting (oxfmt)
+        run: pnpm format:check
+
+      - name: Lint (oxlint)
+        run: pnpm lint
+
+      - name: Check code duplication (jscpd)
+        run: pnpm duplication
+
       - name: Build all packages
         run: pnpm build
 

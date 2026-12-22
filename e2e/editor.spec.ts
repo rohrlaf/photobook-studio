@@ -18,7 +18,7 @@ test.describe('Editor — Toolbar & Controls', () => {
     }
   });
 
-  test('photo panel filter defaults to "all"', async ({ page }) => {
+  test('photo panel filter defaults to "all"', async () => {
     // In browser mode without a project, we can't test the editor
     // This test will be expanded when we have test fixtures
     test.skip();

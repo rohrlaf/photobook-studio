@@ -2,12 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { fileURLToPath } from 'url';
-import type {
-  Skill,
-  SkillFrontmatter,
-  UserPreferences,
-  Inspiration,
-} from '@photobook/types';
+import type { Skill, SkillFrontmatter, UserPreferences, Inspiration } from '@photobook/types';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -104,11 +99,7 @@ export async function savePreferences(prefs: UserPreferences): Promise<void> {
 }
 
 export async function ensurePhotobookHome(): Promise<void> {
-  const dirs = [
-    getPhotobookHome(),
-    getSkillsDir(),
-    getInspirationDir(),
-  ];
+  const dirs = [getPhotobookHome(), getSkillsDir(), getInspirationDir()];
   for (const dir of dirs) {
     await fs.promises.mkdir(dir, { recursive: true });
   }
@@ -140,7 +131,11 @@ export async function ensurePhotobookHome(): Promise<void> {
  *
  * Instructions for the agent...
  */
-export function parseSkillMd(content: string, filePath: string, source: 'builtin' | 'user' | 'project'): Skill {
+export function parseSkillMd(
+  content: string,
+  filePath: string,
+  source: 'builtin' | 'user' | 'project',
+): Skill {
   const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   let frontmatter: SkillFrontmatter = {
     name: path.basename(filePath, '.md'),
@@ -181,7 +176,10 @@ function parseYamlFrontmatter(content: string): SkillFrontmatter {
 
     // Array item
     if (trimmed.startsWith('- ')) {
-      const value = trimmed.slice(2).trim().replace(/^["']|["']$/g, '');
+      const value = trimmed
+        .slice(2)
+        .trim()
+        .replace(/^["']|["']$/g, '');
       currentArray.push(value);
       continue;
     }
@@ -196,7 +194,10 @@ function parseYamlFrontmatter(content: string): SkillFrontmatter {
     const colonIndex = trimmed.indexOf(':');
     if (colonIndex > 0) {
       currentKey = trimmed.slice(0, colonIndex).trim();
-      const value = trimmed.slice(colonIndex + 1).trim().replace(/^["']|["']$/g, '');
+      const value = trimmed
+        .slice(colonIndex + 1)
+        .trim()
+        .replace(/^["']|["']$/g, '');
       if (value) {
         (result as Record<string, unknown>)[currentKey] = value;
         currentKey = null;
@@ -222,7 +223,7 @@ function parseYamlFrontmatter(content: string): SkillFrontmatter {
  */
 export async function loadSkillsFromDir(
   dir: string,
-  source: 'builtin' | 'user' | 'project'
+  source: 'builtin' | 'user' | 'project',
 ): Promise<Skill[]> {
   const skills: Skill[] = [];
   try {
@@ -258,14 +259,14 @@ export async function loadAllSkills(projectPath?: string): Promise<Skill[]> {
   // Built-in skills (from the package)
   // __dirname is dist/skills/ after build, so go up to package root then into skills/
   const builtinDir = path.join(__dirname, '..', '..', 'skills');
-  allSkills.push(...await loadSkillsFromDir(builtinDir, 'builtin'));
+  allSkills.push(...(await loadSkillsFromDir(builtinDir, 'builtin')));
 
   // User skills (~/.photobook/skills/)
-  allSkills.push(...await loadSkillsFromDir(getSkillsDir(), 'user'));
+  allSkills.push(...(await loadSkillsFromDir(getSkillsDir(), 'user')));
 
   // Project skills (.photobook/skills/ in project)
   if (projectPath) {
-    allSkills.push(...await loadSkillsFromDir(getProjectSkillsDir(projectPath), 'project'));
+    allSkills.push(...(await loadSkillsFromDir(getProjectSkillsDir(projectPath), 'project')));
   }
 
   return allSkills;
@@ -276,12 +277,11 @@ export async function loadAllSkills(projectPath?: string): Promise<Skill[]> {
  */
 export function findMatchingSkills(skills: Skill[], input: string): Skill[] {
   const lowerInput = input.toLowerCase();
-  return skills.filter((skill) =>
-    skill.triggers.some((trigger) =>
-      lowerInput.includes(trigger.toLowerCase())
-    ) ||
-    lowerInput.includes(skill.name.toLowerCase()) ||
-    lowerInput.includes(skill.id.toLowerCase())
+  return skills.filter(
+    (skill) =>
+      skill.triggers.some((trigger) => lowerInput.includes(trigger.toLowerCase())) ||
+      lowerInput.includes(skill.name.toLowerCase()) ||
+      lowerInput.includes(skill.id.toLowerCase()),
   );
 }
 
@@ -307,7 +307,13 @@ export async function loadInspirations(): Promise<Inspiration[]> {
             description: meta.description || '',
             type: meta.type || 'personal',
             source: meta.source,
-            style: meta.style || { layouts: [], colors: [], typography: '', spacing: '', notes: '' },
+            style: meta.style || {
+              layouts: [],
+              colors: [],
+              typography: '',
+              spacing: '',
+              notes: '',
+            },
             path: path.join(dir, entry.name),
             tags: meta.tags || [],
           });
@@ -336,11 +342,7 @@ export async function saveInspiration(inspiration: Inspiration): Promise<void> {
     tags: inspiration.tags,
   };
 
-  await fs.promises.writeFile(
-    path.join(dir, 'meta.json'),
-    JSON.stringify(meta, null, 2),
-    'utf-8'
-  );
+  await fs.promises.writeFile(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf-8');
 }
 
 // ============================================================================
@@ -351,10 +353,7 @@ export async function saveInspiration(inspiration: Inspiration): Promise<void> {
  * Build the context string that an AI agent should receive,
  * including relevant skills, preferences, and inspirations.
  */
-export async function buildAgentContext(
-  projectPath?: string,
-  userInput?: string
-): Promise<string> {
+export async function buildAgentContext(projectPath?: string, userInput?: string): Promise<string> {
   const parts: string[] = [];
 
   // Load preferences
@@ -366,7 +365,9 @@ export async function buildAgentContext(
   parts.push(`- Preferred binding: ${prefs.style.preferredBinding}`);
   parts.push(`- Default print service: ${prefs.printService.defaultService}`);
   parts.push(`- Max photos per page: ${prefs.layoutRules.maxPhotosPerPage}`);
-  parts.push(`- Chapter intro per collection: ${prefs.layoutRules.chapterIntroPerCollection ? 'yes' : 'no'}`);
+  parts.push(
+    `- Chapter intro per collection: ${prefs.layoutRules.chapterIntroPerCollection ? 'yes' : 'no'}`,
+  );
   parts.push('');
 
   // Load skills
