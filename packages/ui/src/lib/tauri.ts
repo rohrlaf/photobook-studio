@@ -29,7 +29,22 @@ export function isWeb(): boolean {
  * - In browser: uses file:// (works for exported HTML preview)
  *
  * Handles both absolute paths and paths relative to the project root.
+ *
+ * Cache busting: the Tauri webview caches images by URL, so a photo file that
+ * changes on disk (e.g. a regenerated map PNG at the same path) keeps showing
+ * the stale bitmap until the app restarts. `bustImageCache()` increments a
+ * version that is appended as a query string — the asset protocol resolves
+ * files by URI path only (tauri 2.13 asset.rs uses request.uri().path()), so
+ * the query is ignored for file lookup but gives the webview a fresh cache
+ * key. Called on every project (re)load, which covers the top-bar Reload and
+ * the external-change reload banner.
  */
+let imageCacheVersion = 0;
+
+export function bustImageCache(): void {
+  imageCacheVersion += 1;
+}
+
 export function resolveImageUrl(photoPath: string, projectPath: string): string {
   // Resolve relative paths against the project root
   let absolutePath = photoPath.startsWith('/') ? photoPath : `${projectPath}/${photoPath}`;
@@ -52,7 +67,10 @@ export function resolveImageUrl(photoPath: string, projectPath: string): string 
   if (isTauri()) {
     // Tauri's asset protocol handles fully-encoded paths correctly.
     // encodeURIComponent encodes / as %2F which Tauri decodes back.
-    return `asset://localhost/${encodeURIComponent(absolutePath)}`;
+    // The ?v= query busts the webview image cache (see bustImageCache above);
+    // the asset protocol resolves by URI path only, so the file lookup is
+    // unaffected.
+    return `asset://localhost/${encodeURIComponent(absolutePath)}?v=${imageCacheVersion}`;
   }
 
   return `file://${absolutePath}`;
