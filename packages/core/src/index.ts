@@ -4,6 +4,7 @@ export * from './document/spreads.js';
 export * from './idml/index.js';
 export * from './layout/index.js';
 export * from './layout/printDpi.js';
+export * from './audit/index.js';
 export * from './photos/index.js';
 export * from './export/index.js';
 export * from './skills/index.js';

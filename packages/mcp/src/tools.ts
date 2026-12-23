@@ -33,6 +33,9 @@ import {
   exportPdf,
   effectivePrintDpi,
   generatePreviews,
+  auditDocument,
+  formatAuditReport,
+  parseLocationMapping,
 } from '@photobook/core';
 
 import { listPrintServices, estimateCost } from '@photobook/print';
@@ -604,6 +607,42 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         low.slice(0, 30).forEach((l) => lines.push(`   ⚠️ ${l}`));
         if (low.length > 30) lines.push(`   … and ${low.length - 30} more`);
         return textResult(lines.join('\n'));
+      } catch (e) {
+        return errorResult(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
+
+  server.registerTool(
+    'photobook_audit',
+    {
+      title: 'Audit Book Quality',
+      description:
+        'Deterministic quality audit of the whole document — the mechanical review guard. Checks print dpi (300, pano 240), fill-crop over 8%, orientation mismatches, unequal margins, uneven gaps, one-sided voids, small-pictures-in-white-space pages, tiny frames, mid-book blank pages, facing pages that share no axis, collection mixing (with a location mapping), and identical geometry on consecutive spreads. Run after ANY generation or layout operation and fix violations before presenting the book. CLI equivalent: scripts/audit-book.mjs.',
+      inputSchema: {
+        mapping: z
+          .string()
+          .optional()
+          .describe(
+            'Optional path to a JSON location mapping (filename -> location bin) for the collection-purity check',
+          ),
+      },
+    },
+    async ({ mapping }) => {
+      try {
+        const { doc } = await ensureProject();
+        let locations: Record<string, string> | undefined;
+        if (mapping) {
+          const raw = JSON.parse(fs.readFileSync(path.resolve(mapping), 'utf-8'));
+          locations = parseLocationMapping(raw);
+        }
+        const violations = auditDocument(doc as any, { locations });
+        const report = formatAuditReport(doc as any, violations);
+        return textResult(
+          violations.length === 0
+            ? `✅ ${report}`
+            : `⚠️ ${report}\n\nFix mechanical violations before presenting the book for review.`,
+        );
       } catch (e) {
         return errorResult(e instanceof Error ? e.message : String(e));
       }
