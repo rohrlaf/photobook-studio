@@ -639,7 +639,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     {
       title: 'Export Print-Ready PDF',
       description:
-        'Export print-ready PDFs for Saal Digital upload: TWO files — <title>-inner.pdf (single content pages in reading order, trim + bleed) and <title>-cover.pdf (one wrap-around page: back | spine | front). Images are cropped with the exact editor geometry at 300 dpi; text is rasterized. Returns low-resolution warnings (Saal targets 300 dpi).',
+        'Export print-ready PDFs for Saal Digital upload: TWO files — <title>-inner.pdf (single content pages in reading order, trim + bleed) and <title>-cover.pdf (one wrap-around page: back | spine | front). Images are cropped with the exact editor geometry at 300 dpi; text is embedded as true vector text (Lora/Inter subsets — searchable and resolution-independent; other font families fall back to raster). Returns low-resolution warnings (Saal targets 300 dpi).',
       inputSchema: {
         includeBleed: z.boolean().optional().describe('Include bleed around trim (default: true)'),
         dpi: z.number().optional().describe('Target print resolution (default: 300)'),

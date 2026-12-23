@@ -3,8 +3,14 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import sharp from 'sharp';
-import { PDFDocument } from 'pdf-lib';
-import { exportPdf, computeFrameExtension, sanitizeFilename } from './pdf.js';
+import { PDFDocument, PDFDict, PDFName } from 'pdf-lib';
+import {
+  exportPdf,
+  computeFrameExtension,
+  sanitizeFilename,
+  resolveBundledFont,
+  hexToRgb,
+} from './pdf.js';
 import { COVER_OVERHANG_PT } from '../document/cover.js';
 import type { PhotobookDocument } from '@photobook/types';
 
@@ -247,4 +253,335 @@ describe('sanitizeFilename', () => {
     expect(sanitizeFilename(dashHeavy)).toBe('a' + '-'.repeat(100000) + 'b');
     expect(performance.now() - start).toBeLessThan(500);
   });
+});
+
+describe('resolveBundledFont', () => {
+  it('maps the editor font stacks to bundled OFL files', () => {
+    expect(resolveBundledFont('Lora, Georgia, serif', 'bold')).toEqual({
+      file: 'Lora-Bold.ttf',
+      family: 'Lora',
+      weight: 700,
+    });
+    expect(resolveBundledFont('Lora, Georgia, serif', 'normal')?.file).toBe('Lora-Regular.ttf');
+    // Lora ships no 300 weight — nearest available is 400
+    expect(resolveBundledFont('Lora, Georgia, serif', '300')?.file).toBe('Lora-Regular.ttf');
+    expect(resolveBundledFont('Inter, Helvetica Neue, sans-serif', '300')).toEqual({
+      file: 'Inter-Light.ttf',
+      family: 'Inter',
+      weight: 300,
+    });
+    expect(resolveBundledFont('Inter, sans-serif', 'bold')?.file).toBe('Inter-Bold.ttf');
+    expect(resolveBundledFont('Inter, sans-serif', 500)?.file).toBe('Inter-Regular.ttf');
+  });
+
+  it('returns null for unbundled families (caller falls back to raster)', () => {
+    expect(resolveBundledFont('Comic Sans MS', 'bold')).toBeNull();
+    expect(resolveBundledFont(undefined, 'bold')).toBeNull();
+    expect(resolveBundledFont('', undefined)).toBeNull();
+  });
+});
+
+describe('hexToRgb', () => {
+  it('parses full and short hex, defaulting to the book ink color', () => {
+    expect(hexToRgb('#1a1a1a')).toEqual({
+      red: 26 / 255,
+      green: 26 / 255,
+      blue: 26 / 255,
+      type: 'RGB',
+    });
+    expect(hexToRgb('#fff')).toEqual({ red: 1, green: 1, blue: 1, type: 'RGB' });
+    expect(hexToRgb(undefined)).toEqual(hexToRgb('#1a1a1a'));
+  });
+});
+
+describe('exportPdf vector text', () => {
+  // Minimal doc: one content page with a Lora title, an Inter date line, a
+  // rotated (270) spine-style text, and an unbundled-family frame that must
+  // fall back to raster without failing the export.
+  const makeDoc = () =>
+    ({
+      version: '1.0',
+      meta: { title: 'Vector Text Test', created: '', modified: '' },
+      page: { width: 300, height: 400, bleed: BLEED, facingPages: true },
+      hasCover: true,
+      spineWidth: 41,
+      collections: [],
+      spreads: [
+        {
+          id: 'spread-cover',
+          type: 'cover',
+          pages: [
+            { id: 'page-back', number: 0, frames: [] },
+            {
+              id: 'page-spine',
+              number: -1,
+              frames: [
+                {
+                  id: 'f-spine',
+                  type: 'text',
+                  x: 10,
+                  y: 300,
+                  width: 90,
+                  height: 26,
+                  rotation: 270,
+                  zIndex: 1,
+                  content: {
+                    type: 'text',
+                    text: 'Japan',
+                    fontSize: 16,
+                    fontFamily: 'Lora, Georgia, serif',
+                    fontWeight: 'bold',
+                    color: '#1a1a1a',
+                    textAlign: 'center',
+                  },
+                },
+              ],
+            },
+            { id: 'page-front', number: -2, frames: [] },
+          ],
+        },
+        {
+          id: 'spread-1',
+          type: 'content',
+          pages: [
+            {
+              id: 'page-1',
+              number: 1,
+              frames: [
+                {
+                  id: 'f-title',
+                  type: 'text',
+                  x: 42,
+                  y: 42,
+                  width: 200,
+                  height: 56,
+                  rotation: 0,
+                  zIndex: 1,
+                  content: {
+                    type: 'text',
+                    text: 'Japan',
+                    fontSize: 42,
+                    fontFamily: 'Lora, Georgia, serif',
+                    fontWeight: 'bold',
+                    color: '#1a1a1a',
+                    textAlign: 'left',
+                  },
+                },
+                {
+                  id: 'f-date',
+                  type: 'text',
+                  x: 42,
+                  y: 106,
+                  width: 200,
+                  height: 26,
+                  rotation: 0,
+                  zIndex: 1,
+                  content: {
+                    type: 'text',
+                    text: 'February – March 2025',
+                    fontSize: 16,
+                    fontFamily: 'Inter, Helvetica Neue, sans-serif',
+                    fontWeight: '300',
+                    color: '#1a1a1a',
+                    textAlign: 'left',
+                  },
+                },
+                {
+                  id: 'f-unknown',
+                  type: 'text',
+                  x: 42,
+                  y: 140,
+                  width: 200,
+                  height: 26,
+                  rotation: 0,
+                  zIndex: 1,
+                  content: {
+                    type: 'text',
+                    text: 'Unknown family fallback',
+                    fontSize: 12,
+                    fontFamily: 'Comic Sans MS',
+                    fontWeight: 'normal',
+                    color: '#1a1a1a',
+                    textAlign: 'left',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      resources: { fonts: [], colors: [], paragraphStyles: [], characterStyles: [] },
+      components: [],
+    }) as unknown as PhotobookDocument;
+
+  const countEmbeddedFonts = async (file: string): Promise<number> => {
+    const pdf = await PDFDocument.load(fs.readFileSync(file));
+    let n = 0;
+    for (const [, obj] of pdf.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFDict)) continue;
+      if (obj.get(PDFName.of('Type')) !== PDFName.of('Font')) continue;
+      const desc = pdf.context.lookup(obj.get(PDFName.of('FontDescriptor')));
+      if (desc instanceof PDFDict && desc.get(PDFName.of('FontFile2'))) n++;
+    }
+    return n;
+  };
+
+  it('embeds font subsets for bundled families (vector text)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobook-vector-test-'));
+    try {
+      const result = await exportPdf(dir, makeDoc(), { outputDir: dir });
+      expect(result.warnings.filter((w) => w.includes('failed to render'))).toEqual([]);
+      // Lora-Bold (title + spine) and Inter-Light (date) embedded as subsets;
+      // the Comic Sans frame fell back to raster without failing.
+      expect(await countEmbeddedFonts(result.innerPath)).toBe(2);
+      expect(await countEmbeddedFonts(result.coverPath)).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("textMode 'raster' embeds no fonts (legacy path still works)", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobook-raster-test-'));
+    try {
+      const result = await exportPdf(dir, makeDoc(), { outputDir: dir, textMode: 'raster' });
+      expect(result.warnings.filter((w) => w.includes('failed to render'))).toEqual([]);
+      expect(await countEmbeddedFonts(result.innerPath)).toBe(0);
+      expect(await countEmbeddedFonts(result.coverPath)).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
+});
+
+describe('exportPdf transparent PNG flatten', () => {
+  it('flattens alpha onto page white instead of black (JPEG has no alpha)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobook-alpha-test-'));
+    try {
+      // Transparent PNG: fully transparent except a beige center square
+      const pngPath = path.join(dir, 'map.png');
+      await sharp({
+        create: {
+          width: 200,
+          height: 200,
+          channels: 4,
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        },
+      })
+        .composite([
+          {
+            input: await sharp({
+              create: {
+                width: 100,
+                height: 100,
+                channels: 3,
+                background: { r: 233, g: 228, b: 216 },
+              },
+            })
+              .png()
+              .toBuffer(),
+            left: 50,
+            top: 50,
+          },
+        ])
+        .png()
+        .toFile(pngPath);
+
+      const doc = {
+        version: '1.0',
+        meta: { title: 'Alpha Test', created: '', modified: '' },
+        page: { width: 300, height: 400, bleed: BLEED, facingPages: true },
+        hasCover: true,
+        spineWidth: 41,
+        collections: [
+          {
+            id: 'c1',
+            name: 'Test',
+            path: '.',
+            photos: [
+              {
+                id: 'p1',
+                path: 'map.png',
+                filename: 'map.png',
+                width: 200,
+                height: 200,
+                aspectRatio: 1,
+                collectionId: 'c1',
+                placements: [],
+              },
+            ],
+          },
+        ],
+        spreads: [
+          {
+            id: 'spread-cover',
+            type: 'cover',
+            pages: [
+              { id: 'page-back', number: 0, frames: [] },
+              { id: 'page-spine', number: -1, frames: [] },
+              { id: 'page-front', number: -2, frames: [] },
+            ],
+          },
+          {
+            id: 'spread-1',
+            type: 'content',
+            pages: [
+              {
+                id: 'page-1',
+                number: 1,
+                frames: [
+                  {
+                    id: 'f1',
+                    type: 'image',
+                    x: 42,
+                    y: 42,
+                    width: 200,
+                    height: 200,
+                    rotation: 0,
+                    zIndex: 1,
+                    content: { type: 'image', photoId: 'p1', fit: 'fill' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+        resources: { fonts: [], colors: [], paragraphStyles: [], characterStyles: [] },
+        components: [],
+      } as unknown as PhotobookDocument;
+
+      const result = await exportPdf(dir, doc, { outputDir: dir });
+      expect(result.warnings.filter((w) => w.includes('failed'))).toEqual([]);
+
+      // Find the embedded JPEG (DCTDecode image stream) and check that a
+      // previously-transparent corner pixel decoded as WHITE, not black.
+      const pdf = await PDFDocument.load(fs.readFileSync(result.innerPath));
+      let jpg: Uint8Array | null = null;
+      for (const [, obj] of pdf.context.enumerateIndirectObjects()) {
+        const dict = (obj as any).dict;
+        if (dict instanceof PDFDict && dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
+          jpg = (obj as any).getContents?.() ?? (obj as any).contents;
+          break;
+        }
+      }
+      expect(jpg).toBeTruthy();
+      const meta = await sharp(Buffer.from(jpg!)).metadata();
+      expect(meta.format).toBe('jpeg');
+      const { data, info } = await sharp(Buffer.from(jpg!))
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      // Corner pixel (previously fully transparent) must be near-white
+      const corner = [data[0], data[1], data[2]];
+      expect(corner[0]).toBeGreaterThan(240);
+      expect(corner[1]).toBeGreaterThan(240);
+      expect(corner[2]).toBeGreaterThan(240);
+      // Center pixel (the beige square) must stay beige
+      const cx = Math.floor(info.width / 2);
+      const cy = Math.floor(info.height / 2);
+      const idx = (cy * info.width + cx) * info.channels;
+      expect(data[idx]).toBeGreaterThan(200); // beige ~233
+      expect(data[idx + 2]).toBeLessThan(230); // blue channel lower than red
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
 });
