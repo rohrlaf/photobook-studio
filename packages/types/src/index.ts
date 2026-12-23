@@ -458,6 +458,13 @@ export interface ExportOptions {
   quality?: 'draft' | 'standard' | 'high' | 'press';
   /** Color profile */
   colorProfile?: 'sRGB' | 'CMYK' | 'AdobeRGB';
+  /**
+   * PDF only: export inner pages as double-page spreads (one PDF page per
+   * layflat spread, continuous across the gutter) instead of single pages.
+   * Saal Digital's PDF import maps one PDF page to one spread, so their
+   * upload needs this. Default false (single pages).
+   */
+  spreads?: boolean;
 }
 
 // ============================================================================

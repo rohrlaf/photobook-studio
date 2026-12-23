@@ -340,6 +340,10 @@ program
   .option('-o, --output <path>', 'Output file path')
   .option('--bleed', 'Include bleed area')
   .option('--crop-marks', 'Include crop marks')
+  .option(
+    '--spreads',
+    'PDF only: export inner pages as double-page spreads (one PDF page per spread) — required for Saal Digital import, which maps one PDF page to one spread',
+  )
   .action(async (options) => {
     try {
       const projectDir = process.cwd();
@@ -369,6 +373,7 @@ program
         outputPath: options.output ? path.resolve(options.output) : undefined,
         includeBleed: options.bleed,
         cropMarks: options.cropMarks,
+        spreads: options.spreads,
       });
 
       console.log(chalk.green(`✓ Exported to: ${outputPath}`));
