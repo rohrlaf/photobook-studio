@@ -9,6 +9,7 @@ import {
   onProjectChanged,
   isRecentOwnSave,
   setWindowTitle,
+  bustImageCache,
   type ProjectInfo,
   type SyncStatus,
 } from './lib/tauri';
@@ -217,6 +218,11 @@ function App() {
   const openProject = async (path: string) => {
     setLoading(true);
     setError(null);
+    // Bust the webview image cache so photos whose files changed on disk
+    // (e.g. a regenerated map PNG at the same path) are re-fetched instead of
+    // serving the stale cached bitmap. Covers top-bar Reload, the
+    // external-change reload banner, and opening a project.
+    bustImageCache();
     try {
       const loadedDoc = (await project.load(path)) as unknown as PhotobookDoc;
       setDoc(loadedDoc);
