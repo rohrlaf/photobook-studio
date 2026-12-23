@@ -12,15 +12,37 @@
  * Images are cropped with sharp using the exact same geometry math as the
  * editor (imageGeometry.ts), auto-oriented like browsers do, and embedded as
  * JPEG (DCT passthrough — no recompression beyond the crop/resize).
- * Text frames are rasterized to PNG via SVG so no font embedding is needed.
+ * Text frames are drawn as TRUE VECTOR TEXT with embedded font subsets
+ * (Lora / Inter, both OFL — bundled in assets/fonts): resolution-independent
+ * at print, and searchable/selectable in the PDF for archiving. Any other
+ * font family falls back to the legacy SVG→PNG raster path so WYSIWYG is
+ * preserved for arbitrary user fonts (see drawTextFrameVector).
  */
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 import sharp from 'sharp';
-import { PDFDocument, rgb } from 'pdf-lib';
+import { PDFDocument, rgb, degrees } from 'pdf-lib';
+import * as fontkitNs from '@pdf-lib/fontkit';
 import type { PhotobookDocument } from '@photobook/types';
 import { COVER_OVERHANG_PT } from '../document/cover.js';
+
+// Dual-package hazard: @pdf-lib/fontkit ships both UMD (main) and ES
+// (module) builds with different export shapes — under plain node ESM the
+// namespace import exposes the API under .default, while vitest/bundlers
+// expose it at the top level. Pick whichever object actually has create()
+// so registerFontkit works in every runtime (a namespace-only import
+// passed vitest but broke the CLI with "fontkit.create is not a function").
+const fontkit: any =
+  typeof (fontkitNs as any).create === 'function' ? fontkitNs : (fontkitNs as any).default;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Bundled OFL fonts for vector text. __dirname is dist/export/ after build
+// (or src/export/ under vitest) — both two levels below the package root.
+const FONTS_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 
 export interface PdfExportOptions {
   includeBleed?: boolean; // default true
@@ -30,6 +52,12 @@ export interface PdfExportOptions {
   outputDir?: string; // default <project>/exports
   /** Export inner pages as double-page spreads instead of single pages */
   spreads?: boolean; // default false
+  /**
+   * Text rendering mode. 'vector' (default) draws real vector text with
+   * embedded Lora/Inter subsets (unknown families still fall back to raster
+   * per frame); 'raster' forces the legacy SVG→PNG path for all text.
+   */
+  textMode?: 'vector' | 'raster';
 }
 
 export interface PdfExportResult {
@@ -216,6 +244,146 @@ async function renderTextFrame(frame: any, dpi: number, rotation = 0): Promise<B
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
+// ── Vector text (embedded font subsets) ──
+
+export interface ResolvedFont {
+  file: string; // file name inside assets/fonts
+  family: 'Lora' | 'Inter';
+  weight: number; // nearest available weight (Lora: 400/700, Inter: 300/400/700)
+}
+
+/**
+ * Map an editor font stack + weight to a bundled OFL font file.
+ * Returns null when the family is not bundled — the caller then falls back
+ * to the raster path so arbitrary user fonts still render WYSIWYG.
+ * Exported for testing.
+ */
+export function resolveBundledFont(
+  fontFamily: string | undefined,
+  fontWeight: string | number | undefined,
+): ResolvedFont | null {
+  const family = String(fontFamily ?? '').toLowerCase();
+  const isLora = family.includes('lora');
+  const isInter = family.includes('inter');
+  if (!isLora && !isInter) return null;
+  const parsed =
+    typeof fontWeight === 'number' ? fontWeight : parseInt(String(fontWeight ?? ''), 10);
+  const weight = Number.isFinite(parsed)
+    ? parsed
+    : String(fontWeight ?? '').toLowerCase() === 'bold'
+      ? 700
+      : 400;
+  const available = isLora ? [400, 700] : [300, 400, 700];
+  const nearest = available.reduce((a, b) => (Math.abs(b - weight) < Math.abs(a - weight) ? b : a));
+  const name = isLora ? 'Lora' : 'Inter';
+  const suffix = nearest === 300 ? 'Light' : nearest === 700 ? 'Bold' : 'Regular';
+  return { file: `${name}-${suffix}.ttf`, family: name, weight: nearest };
+}
+
+/** Parse '#rgb' / '#rrggbb' to a pdf-lib color. Exported for testing. */
+export function hexToRgb(hex: string | undefined) {
+  const h = String(hex ?? '#1a1a1a').replace('#', '');
+  const full =
+    h.length === 3
+      ? h
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : h;
+  const n = parseInt(full.slice(0, 6), 16);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+// Embedded-font cache per PDFDocument (inner and cover are separate docs)
+const embeddedFontCache = new WeakMap<object, Map<string, any>>();
+
+async function getEmbeddedFont(pdf: any, spec: ResolvedFont) {
+  let cache = embeddedFontCache.get(pdf);
+  if (!cache) {
+    cache = new Map();
+    embeddedFontCache.set(pdf, cache);
+  }
+  let font = cache.get(spec.file);
+  if (!font) {
+    const bytes = fs.readFileSync(path.join(FONTS_DIR, spec.file));
+    font = await pdf.embedFont(bytes, { subset: true });
+    cache.set(spec.file, font);
+  }
+  return font;
+}
+
+/**
+ * Draw a text frame as real vector text with an embedded font subset.
+ * Layout mirrors renderTextFrame (the raster path) exactly: 3pt padding,
+ * first baseline at 0.9×fontSize from the frame top, line height 1.3×fontSize,
+ * same left/center/right anchors, rotation about the frame center.
+ *
+ * Returns false when the family is not bundled or textMode is 'raster'
+ * (caller then uses the raster path). All fallible work — font load/embed
+ * and width measurement — happens BEFORE the first draw call, so a failure
+ * can still fall back to raster without double-drawing.
+ */
+async function drawTextFrameVector(
+  ctx: RenderCtx,
+  page: any,
+  frame: any,
+  fx: number,
+  fyTop: number,
+  fw: number,
+  fh: number,
+  mediaH: number,
+  rot: number,
+): Promise<boolean> {
+  if (ctx.textMode === 'raster') return false;
+  const c = frame.content;
+  const spec = resolveBundledFont(c.fontFamily, c.fontWeight);
+  if (!spec) return false;
+
+  const font = await getEmbeddedFont(ctx.pdf, spec);
+  const fontSize = c.fontSize ?? 14;
+  const pad = 3;
+  const lineHeight = fontSize * 1.3;
+  const lines = String(c.text ?? '').split('\n');
+  const align = c.textAlign ?? 'left';
+  const color = hexToRgb(c.color);
+
+  // Preflight: measure every line before drawing anything
+  const widths = lines.map((l) => font.widthOfTextAtSize(l, fontSize));
+
+  // Rotation pivot = frame center in PDF coords (matches the raster path,
+  // which rotates the layout about the canvas center). SVG rotate() is
+  // clockwise-positive on screen; PDF rotate is counterclockwise-positive
+  // (y-up), hence the mirrored angle.
+  const cx = fx + fw / 2;
+  const cy = mediaH - (fyTop + fh / 2);
+  const angleDeg = (360 - rot) % 360;
+  const theta = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    // Baseline start in unrotated frame space (PDF coords, y-up)
+    let x = fx + pad;
+    if (align === 'center') x = fx + fw / 2 - widths[i] / 2;
+    else if (align === 'right') x = fx + fw - pad - widths[i];
+    const y = mediaH - (fyTop + pad + fontSize * 0.9 + i * lineHeight);
+    // Rotate the baseline start about the frame center; pdf-lib rotates the
+    // glyphs about the draw origin, so this reproduces center-pivot rotation.
+    const dx = x - cx;
+    const dy = y - cy;
+    page.drawText(lines[i], {
+      x: cx + dx * cos - dy * sin,
+      y: cy + dx * sin + dy * cos,
+      size: fontSize,
+      font,
+      color,
+      rotate: degrees(angleDeg),
+    });
+  }
+  return true;
+}
+
 // ── Page rendering ──
 
 interface RenderCtx {
@@ -226,6 +394,7 @@ interface RenderCtx {
   bleed: number;
   dpi: number;
   quality: number;
+  textMode: 'vector' | 'raster';
   warnings: string[];
 }
 
@@ -290,20 +459,25 @@ async function renderFrame(
   if (frame.content?.type === 'text') {
     try {
       const rot = (((frame.rotation ?? 0) % 360) + 360) % 360;
-      const png = await renderTextFrame(frame, dpi, rot);
-      const img = await pdf.embedPng(png);
-      // Rotation is about the frame center; 90/270 swap the visual dims
-      const swap = rot === 90 || rot === 270;
-      const visW = swap ? fh : fw;
-      const visH = swap ? fw : fh;
-      const cx = fx + fw / 2;
-      const cyTop = fyTop + fh / 2;
-      page.drawImage(img, {
-        x: cx - visW / 2,
-        y: mediaH - cyTop - visH / 2,
-        width: visW,
-        height: visH,
-      });
+      // Vector text with embedded font subsets (default). Falls back to the
+      // legacy raster path for unbundled font families or textMode 'raster'.
+      const vector = await drawTextFrameVector(ctx, page, frame, fx, fyTop, fw, fh, mediaH, rot);
+      if (!vector) {
+        const png = await renderTextFrame(frame, dpi, rot);
+        const img = await pdf.embedPng(png);
+        // Rotation is about the frame center; 90/270 swap the visual dims
+        const swap = rot === 90 || rot === 270;
+        const visW = swap ? fh : fw;
+        const visH = swap ? fw : fh;
+        const cx = fx + fw / 2;
+        const cyTop = fyTop + fh / 2;
+        page.drawImage(img, {
+          x: cx - visW / 2,
+          y: mediaH - cyTop - visH / 2,
+          width: visW,
+          height: visH,
+        });
+      }
     } catch (e) {
       warnings.push(`Text frame on ${pageLabel} failed to render: ${(e as Error).message}`);
     }
@@ -370,6 +544,12 @@ async function renderFrame(
     // post-rotate CSS scale transform on the img element.
     if (c.mirrorX) p = p.flop();
     if (c.mirrorY) p = p.flip();
+    // Flatten alpha onto the page white before JPEG encoding: JPEG has no
+    // alpha channel, and sharp's default flatten background is BLACK — a
+    // transparent PNG (the route map) would otherwise print as a black box.
+    // The editor shows the page white through transparent pixels, so white
+    // is the WYSIWYG match. No-op for images without an alpha channel.
+    p = p.flatten({ background: '#ffffff' });
     return p;
   };
 
@@ -540,6 +720,7 @@ export async function exportPdf(
   const includeBleed = options.includeBleed ?? true;
   const dpi = options.dpi ?? 300;
   const quality = options.quality ?? 90;
+  const textMode = options.textMode ?? 'vector';
   const d = doc as any;
   const trimW = d.page.width;
   const trimH = d.page.height;
@@ -558,11 +739,13 @@ export async function exportPdf(
     bleed,
     dpi,
     quality,
+    textMode,
     warnings,
   };
 
   // ── Inner pages ──
   const innerPdf = await PDFDocument.create();
+  innerPdf.registerFontkit(fontkit); // required for embedFont (vector text)
   ctx.pdf = innerPdf;
   const mediaW = trimW + 2 * bleed;
   const mediaH = trimH + 2 * bleed;
@@ -654,6 +837,7 @@ export async function exportPdf(
   // interior pages (board overhang); edge-touching photos extend through
   // it so the wrapped board edges never print white.
   const coverPdf = await PDFDocument.create();
+  coverPdf.registerFontkit(fontkit); // required for embedFont (vector text)
   ctx.pdf = coverPdf;
   const coverSpread = (d.spreads ?? []).find((s: any) => s.type === 'cover');
   const spineW = d.spineWidth ?? 0;

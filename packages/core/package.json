@@ -19,6 +19,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "@photobook/print": "workspace:*",
     "@photobook/types": "workspace:*",
     "fast-xml-parser": "^5.12.1",
