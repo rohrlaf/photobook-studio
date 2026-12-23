@@ -34,6 +34,30 @@ Anything visualized in the editor must match the export math **exactly**:
   between `packages/core/src/document/cover.ts` and
   `packages/ui/src/editor/imageGeometry.ts`.
 
+## Proofs, review & export facts
+
+- **Proof renderer**: `scripts/render-proofs.py <project-dir> [out-dir]` renders
+  every spread + the cover (back | spine | front, with overhang) to JPEG,
+  mimicking the editor's image geometry. A proof that disagrees with the
+  editor erodes trust — fix the proof, not the book. Review pages should use
+  cache-busted image URLs (`?v=timestamp`); hard-refresh = Cmd+Shift+R.
+- **Blank pages export as blank pages** — a deliberately empty page (e.g.
+  page 1) still occupies its PDF page, so page numbering never shifts.
+- **Saal Digital import maps one PDF page to one spread** — export inner pages
+  with `photobook export -f pdf --spreads` (one continuous layflat spread per
+  PDF page, bleed only on outer edges). The cover is always one wrap-around
+  page. Other providers may expect single pages instead — ask first.
+- **PDF text is true vector text** with embedded Lora/Inter subsets
+  (searchable; unknown font families fall back to raster per frame).
+  Transparent PNGs flatten onto page white on export (JPEG has no alpha;
+  the default flatten background is black — a transparent map would print
+  as a black box).
+- **PDF QA helpers**: `scripts/verify-pdf.cjs <file.pdf>...` (embedded fonts,
+  ToUnicode maps, text operators) and `scripts/extract-pages.cjs <in.pdf>
+  <out.pdf> <pageIndex0>...` (single-page extraction for visual checks via
+  `qlmanage`). Both resolve `pdf-lib` from `packages/core` automatically —
+  run them from anywhere inside the repo.
+
 ## Security constraints (hard rules)
 
 - **Never spawn processes from MCP server or CLI tools.** Print `file://`
