@@ -35,6 +35,7 @@ import { LayoutPicker } from '../components/LayoutPicker';
 import { PromptDialog, ConfirmDialog } from '../components/Modal';
 import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layouts';
 import { resolveImageUrl } from '../lib/tauri';
+import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
 
 // ============================================================================
 // Props — data comes from the parent App (which loads from Tauri/CLI)
@@ -87,6 +88,8 @@ interface EditorViewProps {
   onImportPhotos: () => void;
   /** Lets the parent register the editor's save handler (top-bar Save button) */
   onRegisterSave?: (fn: (() => void | Promise<void>) | null) => void;
+  /** Restored spread/page position (Reload persistence) — clamped by useEditorState */
+  initialPosition?: { spreadIndex: number; pageIndex: number };
 }
 
 // ============================================================================
@@ -271,6 +274,7 @@ export function EditorView({
   onSave,
   onImportPhotos,
   onRegisterSave,
+  initialPosition,
 }: EditorViewProps) {
   const editorDoc = useMemo(() => toEditorDoc(doc), [doc]);
   const editorPhotos = useMemo(() => toEditorPhotos(doc, projectPath), [doc, projectPath]);
@@ -278,6 +282,7 @@ export function EditorView({
   const { state, actions, currentSpread, getSelectedFrame } = useEditorState(
     editorDoc,
     editorPhotos,
+    initialPosition,
   );
 
   const selectedFrame = getSelectedFrame();
@@ -317,10 +322,26 @@ export function EditorView({
   const [isCropMode, setIsCropMode] = useState(false);
   const [isSwapMode, setIsSwapMode] = useState(false);
 
-  // Sidebar panel toggle: photos or pages
-  const [sidebarView, setSidebarView] = useState<'photos' | 'pages'>('photos');
-  // Resizable left sidebar width (drag the right edge)
-  const [sidebarWidth, setSidebarWidth] = useState(240);
+  // Sidebar panel toggle: photos or pages — restored from localStorage so
+  // Reload keeps the user's layout (persisted below)
+  const [sidebarView, setSidebarView] = useState<'photos' | 'pages'>(
+    () => loadSidebarPrefs()?.tab ?? 'photos',
+  );
+  // Resizable left sidebar width (drag the right edge) — restored on mount
+  const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarPrefs()?.width ?? 240);
+
+  // Persist sidebar prefs + current spread/page so Reload (and app restart)
+  // returns to exactly where the user was
+  useEffect(() => {
+    saveSidebarPrefs({ width: sidebarWidth, tab: sidebarView });
+  }, [sidebarWidth, sidebarView]);
+  useEffect(() => {
+    saveUiPosition({
+      projectPath,
+      spreadIndex: state.currentSpreadIndex,
+      pageIndex: state.selectedPageIndex,
+    });
+  }, [projectPath, state.currentSpreadIndex, state.selectedPageIndex]);
 
   // Layout picker modal
   const [layoutPickerOpen, setLayoutPickerOpen] = useState(false);

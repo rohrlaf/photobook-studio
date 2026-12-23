@@ -192,7 +192,11 @@ export function renumberContentPages(doc: EditorDoc): void {
   }
 }
 
-export function useEditorState(initialDoc: EditorDoc, initialPhotos: EditorPhoto[]) {
+export function useEditorState(
+  initialDoc: EditorDoc,
+  initialPhotos: EditorPhoto[],
+  initialPosition?: { spreadIndex?: number; pageIndex?: number },
+) {
   const [doc, setDoc] = useState<EditorDoc>(initialDoc);
   // Photos with placements derived from the LIVE editor doc — frames are the
   // single source of truth, so the sidebar list updates immediately when
@@ -217,9 +221,23 @@ export function useEditorState(initialDoc: EditorDoc, initialPhotos: EditorPhoto
     }
     return initialPhotos.map((p) => ({ ...p, placements: placements.get(p.id) ?? [] }));
   }, [initialPhotos, doc]);
-  const [currentSpreadIndex, setCurrentSpreadIndex] = useState(0);
+  // Restored position (Reload persistence) — clamped to the loaded doc, since
+  // a regenerated book may have fewer spreads/pages than when it was saved.
+  const initialSpread = Math.max(
+    0,
+    Math.min(initialPosition?.spreadIndex ?? 0, initialDoc.spreads.length - 1),
+  );
+  const [currentSpreadIndex, setCurrentSpreadIndex] = useState(initialSpread);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
-  const [selectedPageIndex, setSelectedPageIndex] = useState(0);
+  const [selectedPageIndex, setSelectedPageIndex] = useState(() =>
+    Math.max(
+      0,
+      Math.min(
+        initialPosition?.pageIndex ?? 0,
+        (initialDoc.spreads[initialSpread]?.pages.length ?? 1) - 1,
+      ),
+    ),
+  );
   const [zoom, setZoom] = useState(1);
   const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
