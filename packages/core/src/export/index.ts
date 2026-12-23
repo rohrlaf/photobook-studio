@@ -1362,6 +1362,12 @@ export async function exportProject(
     case 'pdf': {
       const result = await exportPdf(projectPath, doc, {
         outputDir: options.outputPath ? path.dirname(options.outputPath) : undefined,
+        // Pass the CLI flags through — previously only outputDir was
+        // forwarded, so --bleed was silently ignored (exportPdf defaults
+        // includeBleed to true anyway) and there was no way to request
+        // spread-mode export from the CLI at all.
+        includeBleed: options.includeBleed,
+        spreads: options.spreads,
       });
       console.log(`Inner pages PDF: ${result.innerPath} (${result.pages} pages)`);
       console.log(`Cover PDF: ${result.coverPath}`);
