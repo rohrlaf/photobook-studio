@@ -13,6 +13,7 @@ import {
   type ProjectInfo,
   type SyncStatus,
 } from './lib/tauri';
+import { loadUiView, saveUiView, loadUiPosition } from './lib/uiState';
 import {
   listPrintServices,
   getPrintService,
@@ -134,6 +135,15 @@ function App() {
 
   // Editor state (used by PhotosView for jump-to-page)
   const [, setCurrentPageIndex] = useState(0);
+  // Restored spread/page passed to the editor on (re)open — set in openProject
+  const [editorInitialPosition, setEditorInitialPosition] = useState<
+    { spreadIndex: number; pageIndex: number } | undefined
+  >(undefined);
+  // Incremented on every project load; used as the editor's React key so the
+  // editor REMOUNTS on Reload. Without this the editor keeps its internal
+  // (stale) doc state — useEditorState has no prop-sync effect — which is why
+  // a full app restart was previously needed to see updated file content.
+  const [editorLoadNonce, setEditorLoadNonce] = useState(0);
   const [_zoom, _setZoom] = useState(1);
   const [_zoomMode, _setZoomMode] = useState<'manual' | 'fit-width' | 'fit-page'>('fit-page');
 
@@ -160,6 +170,14 @@ function App() {
     const title = currentProject && doc ? (doc.meta?.title ?? '') : '';
     setWindowTitle(title);
   }, [currentProject, doc]);
+
+  // Persist the current view per project so Reload / app restart returns to
+  // the same view (restored in openProject when the project path matches)
+  useEffect(() => {
+    if (currentProject && view !== 'projects') {
+      saveUiView({ projectPath: currentProject, view });
+    }
+  }, [view, currentProject]);
 
   // Restore the last opened project on launch (also starts the file watcher
   // immediately, so external changes are detected without a manual re-open)
@@ -228,7 +246,26 @@ function App() {
       setDoc(loadedDoc);
       setCurrentProject(path);
       setCurrentPageIndex(0);
-      setView('editor');
+      // Restore persisted UI state when (re)opening the SAME project — covers
+      // top-bar Reload, the external-change banner, and app-launch reopen of
+      // the last project. Opening a different project starts fresh.
+      const storedView = loadUiView();
+      const storedPos = loadUiPosition();
+      const sameProject = storedView?.projectPath === path || storedPos?.projectPath === path;
+      const restorableViews: View[] = ['editor', 'photos', 'print', 'sync'];
+      if (sameProject && storedView && restorableViews.includes(storedView.view as View)) {
+        setView(storedView.view as View);
+      } else {
+        setView('editor');
+      }
+      setEditorInitialPosition(
+        sameProject && storedPos
+          ? { spreadIndex: storedPos.spreadIndex, pageIndex: storedPos.pageIndex }
+          : undefined,
+      );
+      // Remount the editor so it picks up the freshly loaded doc and the
+      // restored position (see editorLoadNonce above)
+      setEditorLoadNonce((n) => n + 1);
       setExternalChange(null);
 
       // Watch for external changes (MCP/CLI/git) → reload banner
@@ -510,8 +547,10 @@ function App() {
 
         {view === 'editor' && doc && currentProject && (
           <InteractiveEditorView
+            key={`${currentProject}:${editorLoadNonce}`}
             doc={doc as any}
             projectPath={currentProject}
+            initialPosition={editorInitialPosition}
             onSave={async (updatedDoc) => {
               const appDoc = updatedDoc as unknown as PhotobookDoc;
               setDoc(appDoc);
