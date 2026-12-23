@@ -286,6 +286,64 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     margin: 28.35,
     spacing: 14.17,
   },
+
+  // Spread-level templates — both facing pages designed as one unit.
+  // fillSpread uses `pages` (per-page geometry); per-page tools fall back to
+  // `frames` (the first page). All are mirrorable via the mirror option.
+  {
+    id: 'spread-hero-stack',
+    name: 'Hero + Stack (Spread)',
+    description: 'One large photo on one page, two stacked on the facing page',
+    category: 'spread',
+    photoCount: 3,
+    frames: [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.86 }],
+    pages: [
+      [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.86 }],
+      [
+        { type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.425 },
+        { type: 'image', x: 0.07, y: 0.525, width: 0.86, height: 0.425 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-duo-duo',
+    name: 'Two + Two (Spread)',
+    description: 'Two stacked photos on each facing page',
+    category: 'spread',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.425 },
+      { type: 'image', x: 0.07, y: 0.525, width: 0.86, height: 0.425 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.425 },
+        { type: 'image', x: 0.07, y: 0.525, width: 0.86, height: 0.425 },
+      ],
+      [
+        { type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.425 },
+        { type: 'image', x: 0.07, y: 0.525, width: 0.86, height: 0.425 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-full-single',
+    name: 'Full Bleed + Single (Spread)',
+    description: 'Edge-to-edge photo on one page, single matted photo on the facing page',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+      [{ type: 'image', x: 0.15, y: 0.15, width: 0.7, height: 0.7 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
 ];
 
 export function getTemplate(id: string): LayoutTemplate | undefined {
@@ -300,6 +358,92 @@ export function listTemplates(category?: string): LayoutTemplate[] {
 }
 
 // ============================================================================
+// Shared placement helpers — single source of truth for MCP tools AND the
+// editor UI (packages/ui imports these), so app layouts and MCP layouts can
+// never drift apart.
+// ============================================================================
+
+/** Minimal slot shape: normalized 0-1 geometry. TemplateFrame and the UI's
+ *  LayoutSlot both satisfy this. */
+export interface SlotLike {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Mirror slots horizontally within the page: x' = 1 - x - width. Combined
+ *  with margin scaling in createFrameFromTemplate this equals a true
+ *  absolute mirror (verified: margin + (1-x-w)*effW == pageW - absX - absW). */
+export function mirrorSlots<T extends SlotLike>(slots: T[]): T[] {
+  return slots.map((s) => ({ ...s, x: 1 - s.x - s.width }));
+}
+
+/**
+ * Orientation-aware photo→slot assignment: portrait photos get portrait
+ * slots, landscape photos get landscape slots (a landscape photo crammed
+ * into a portrait frame looks broken in print). Square photos fill whatever
+ * remains; leftovers get the most square-ish remaining slots first. Returns
+ * assignments in slot order for stable z-order. Photos beyond the slot count
+ * are left unassigned (caller counts them as skipped).
+ */
+export function assignPhotosToSlots<T extends SlotLike, P extends { aspectRatio: number }>(
+  photos: P[],
+  slots: T[],
+  pageWidth: number,
+  pageHeight: number,
+): { photo: P; slot: T }[] {
+  const orientOf = (ar: number): 'portrait' | 'landscape' | 'square' =>
+    ar > 1.15 ? 'landscape' : ar < 0.87 ? 'portrait' : 'square';
+  const slotOrient = (s: SlotLike) => orientOf((s.width * pageWidth) / (s.height * pageHeight));
+  const assignment: { photo: P; slot: T }[] = [];
+  const used = new Set<T>();
+  for (const o of ['portrait', 'landscape', 'square'] as const) {
+    const photosOfO = photos.filter((p) => orientOf(p.aspectRatio) === o);
+    const slotsOfO = slots.filter((s) => !used.has(s) && slotOrient(s) === o);
+    photosOfO.forEach((p, i) => {
+      const s = slotsOfO[i];
+      if (s) {
+        assignment.push({ photo: p, slot: s });
+        used.add(s);
+      }
+    });
+  }
+  const assignedPhotos = new Set(assignment.map((a) => a.photo));
+  const leftoverPhotos = photos.filter((p) => !assignedPhotos.has(p));
+  const leftoverSlots = slots
+    .filter((s) => !used.has(s))
+    .sort(
+      (a, b) =>
+        Math.abs((a.width * pageWidth) / (a.height * pageHeight) - 1) -
+        Math.abs((b.width * pageWidth) / (b.height * pageHeight) - 1),
+    );
+  leftoverPhotos.forEach((p, i) => {
+    const s = leftoverSlots[i];
+    if (s) assignment.push({ photo: p, slot: s });
+  });
+  assignment.sort((a, b) => slots.indexOf(a.slot) - slots.indexOf(b.slot));
+  return assignment;
+}
+
+/** Effective print dpi of a photo fill-placed into a normalized slot. */
+export function dpiForSlot<P extends { width: number; height: number }>(
+  photo: P,
+  slot: SlotLike,
+  pageWidth: number,
+  pageHeight: number,
+): number | null {
+  return effectivePrintDpi(
+    {
+      width: slot.width * pageWidth,
+      height: slot.height * pageHeight,
+      content: { type: 'image', fit: 'fill' },
+    },
+    photo,
+  );
+}
+
+// ============================================================================
 // Layout Engine
 // ============================================================================
 
@@ -311,6 +455,14 @@ export interface LayoutOptions {
   maxPhotos?: number;
   /** Whether to skip photos already placed */
   skipUsed?: boolean;
+  /** Mirror the template horizontally within the page (default: false) */
+  mirror?: boolean;
+  /**
+   * Minimum effective print dpi per placement (default: 300, the Saal Digital
+   * target). Photos that would print below this are SKIPPED (not placed) and
+   * reported in warnings — never placed large and blurry. Set 0 to disable.
+   */
+  minDpi?: number;
 }
 
 export interface LayoutResult {
@@ -396,47 +548,25 @@ export function applyLayout(
       spreadId = newSpread.id;
     }
 
-    // Apply template frames and track placements — with orientation-aware
-    // slot assignment: portrait photos get portrait slots, landscape photos
-    // get landscape slots (a landscape photo crammed into a portrait frame
-    // looks broken in print). Square photos fill whatever remains.
-    const orientOf = (ar: number): 'portrait' | 'landscape' | 'square' =>
-      ar > 1.15 ? 'landscape' : ar < 0.87 ? 'portrait' : 'square';
-    const slots = template.frames;
-    const slotOrient = (f: TemplateFrame) =>
-      orientOf((f.width * pageWidth) / (f.height * pageHeight));
-    const assignment: { photo: Photo; frame: TemplateFrame }[] = [];
-    const usedFrames = new Set<TemplateFrame>();
-    for (const o of ['portrait', 'landscape', 'square'] as const) {
-      const photosOfO = pagePhotos.filter((p) => orientOf(p.aspectRatio) === o);
-      const slotsOfO = slots.filter((f) => !usedFrames.has(f) && slotOrient(f) === o);
-      photosOfO.forEach((p, slotIdx) => {
-        const f = slotsOfO[slotIdx];
-        if (f) {
-          assignment.push({ photo: p, frame: f });
-          usedFrames.add(f);
-        }
-      });
-    }
-    // Leftovers (more photos of one orientation than matching slots): give
-    // them the most square-ish remaining slots first, then any.
-    const assignedPhotos = new Set(assignment.map((a) => a.photo));
-    const leftoverPhotos = pagePhotos.filter((p) => !assignedPhotos.has(p));
-    const leftoverFrames = slots
-      .filter((f) => !usedFrames.has(f))
-      .sort(
-        (a, b) =>
-          Math.abs((a.width * pageWidth) / (a.height * pageHeight) - 1) -
-          Math.abs((b.width * pageWidth) / (b.height * pageHeight) - 1),
-      );
-    leftoverPhotos.forEach((p, frameIdx) => {
-      const f = leftoverFrames[frameIdx];
-      if (f) assignment.push({ photo: p, frame: f });
-    });
-    // Restore template frame order for stable z-order/placement
-    assignment.sort((a, b) => slots.indexOf(a.frame) - slots.indexOf(b.frame));
+    // Apply template frames and track placements. Slot assignment is
+    // orientation-aware (shared helper — same logic the editor UI uses) and
+    // DPI-guarded: photos that would print below minDpi are skipped, never
+    // placed large and blurry.
+    const slots = options.mirror ? mirrorSlots(template.frames) : template.frames;
+    const assignment = assignPhotosToSlots(pagePhotos, slots, pageWidth, pageHeight);
+    const minDpi = options.minDpi ?? 300;
 
-    for (const { photo, frame: templateFrame } of assignment) {
+    for (const { photo, slot: templateFrame } of assignment) {
+      if (minDpi > 0) {
+        const dpi = dpiForSlot(photo, templateFrame, pageWidth, pageHeight);
+        if (dpi !== null && dpi < minDpi) {
+          result.warnings = result.warnings ?? [];
+          result.warnings.push(
+            `Low resolution: "${photo.filename}" would print at ~${Math.round(dpi)} dpi in this slot (target ${minDpi}) — skipped`,
+          );
+          continue;
+        }
+      }
       const frame = createFrameFromTemplate(
         templateFrame,
         pageWidth,
@@ -536,6 +666,10 @@ export interface AutoLayoutOptions {
   maxPerPage?: number;
   /** Collection to layout (default: all) */
   collectionId?: string;
+  /** Mirror every applied template horizontally (default: false) */
+  mirror?: boolean;
+  /** Minimum effective print dpi per placement (default: 300; 0 disables) */
+  minDpi?: number;
 }
 
 /**
@@ -602,11 +736,17 @@ export function autoLayout(doc: PhotobookDocument, options: AutoLayoutOptions = 
     const result = applyLayout(doc, batch, {
       templateId,
       skipUsed: false,
+      mirror: options.mirror,
+      minDpi: options.minDpi,
     });
 
     totalResult.pagesCreated += result.pagesCreated;
     totalResult.photosPlaced += result.photosPlaced;
     totalResult.errors.push(...result.errors);
+    if (result.warnings?.length) {
+      totalResult.warnings = totalResult.warnings ?? [];
+      totalResult.warnings.push(...result.warnings);
+    }
 
     remaining = remaining.slice(batchSize);
   }
@@ -676,6 +816,14 @@ export interface FillSpreadOptions {
   templateId: string;
   /** Maximum photos to place (default: all available) */
   maxPhotos?: number;
+  /** Mirror the template horizontally within each page (default: false) */
+  mirror?: boolean;
+  /**
+   * Minimum effective print dpi per placement (default: 300, the Saal Digital
+   * target). Photos that would print below this are SKIPPED (not placed) and
+   * reported in warnings. Set 0 to disable.
+   */
+  minDpi?: number;
 }
 
 /**
@@ -711,7 +859,7 @@ export function fillSpread(
   const margin = template.margin ?? 0;
   const effectiveWidth = pageWidth - 2 * margin;
   const effectiveHeight = pageHeight - 2 * margin;
-  const perPage = template.photoCount;
+  const minDpi = options.minDpi ?? 300;
 
   const result: LayoutResult = {
     pagesCreated: 0,
@@ -721,13 +869,37 @@ export function fillSpread(
     warnings: [],
   };
 
+  // Spread-level templates define per-page geometry (`pages`); per-page
+  // templates fall back to `frames` with photoCount photos per page.
+  const framesForPage = (pageIndex: number): TemplateFrame[] =>
+    template.pages?.[pageIndex] ?? template.frames;
+
+  let offset = 0;
   spread.pages.forEach((page, pageIndex) => {
-    const batch = available.slice(pageIndex * perPage, (pageIndex + 1) * perPage);
-    batch.forEach((photo, frameIndex) => {
-      const templateFrame = template.frames[frameIndex];
-      if (!templateFrame) return;
+    const pageFrames = framesForPage(pageIndex);
+    const slots = options.mirror ? mirrorSlots(pageFrames) : pageFrames;
+    // Only image slots receive photos (the old positional loop could land a
+    // photo on a text-frame slot of editorial templates).
+    const imageSlots = slots.filter((f) => f.type === 'image');
+    const count = template.pages ? imageSlots.length : template.photoCount;
+    const batch = available.slice(offset, offset + count);
+    offset += count;
+
+    // Orientation-aware assignment (shared with applyLayout and the editor
+    // UI) + DPI guard: low-res photos are skipped, not placed.
+    const assignment = assignPhotosToSlots(batch, imageSlots, pageWidth, pageHeight);
+    for (const { photo, slot } of assignment) {
+      if (minDpi > 0) {
+        const dpi = dpiForSlot(photo, slot, pageWidth, pageHeight);
+        if (dpi !== null && dpi < minDpi) {
+          result.warnings!.push(
+            `Low resolution: "${photo.filename}" on page ${page.number} would print at ~${Math.round(dpi)} dpi (target ${minDpi}) — skipped`,
+          );
+          continue;
+        }
+      }
       const frame = createFrameFromTemplate(
-        templateFrame,
+        slot,
         pageWidth,
         pageHeight,
         margin,
@@ -738,15 +910,7 @@ export function fillSpread(
       const addedFrame = addFrameToPage(page, frame);
       trackPlacement(doc, photo.id, spread.id, page.id, addedFrame.id);
       result.photosPlaced++;
-
-      // Warn when the photo prints below target resolution in this frame
-      const dpi = effectivePrintDpi(addedFrame as any, photo);
-      if (dpi !== null && dpi < 300) {
-        result.warnings!.push(
-          `Low resolution: "${photo.filename}" on page ${page.number} prints at ~${Math.round(dpi)} dpi (target 300)`,
-        );
-      }
-    });
+    }
     if (batch.length > 0) result.pagesCreated++;
   });
 

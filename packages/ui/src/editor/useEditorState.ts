@@ -1,5 +1,17 @@
 import { useState, useCallback, useRef, useMemo } from 'react';
+import { assignPhotosToSlots, dpiForSlot } from '@photobook/core';
 import { getNextTemplate, type LayoutTemplate } from './layouts';
+
+// Minimum effective print dpi for auto-placed photos (Saal Digital target).
+// Photos that would print below this in a slot are skipped, never placed
+// blurry — same guard as the MCP layout tools (shared core helpers).
+const MIN_PLACEMENT_DPI = 300;
+
+/** Result of an auto-placement pass, for user feedback. */
+export interface PlacementResult {
+  placed: number;
+  skippedLowDpi: number;
+}
 
 // ============================================================================
 // Types
@@ -149,8 +161,11 @@ export interface EditorActions {
   ) => void;
   addSpread: (afterIndex?: number) => void;
   removeSpread: (index: number) => void;
-  autoFillPage: (pageIndex: number, templateId?: string) => void;
-  applyLayoutTemplate: (pageIndex: number, template: import('./layouts').LayoutTemplate) => void;
+  autoFillPage: (pageIndex: number, templateId?: string) => PlacementResult;
+  applyLayoutTemplate: (
+    pageIndex: number,
+    template: import('./layouts').LayoutTemplate,
+  ) => PlacementResult;
   clearFramePhoto: (pageIndex: number, frameId: string) => void;
   addTextFrame: (pageIndex: number, x: number, y: number, width: number, height: number) => string;
   swapFramePhotos: (
@@ -970,7 +985,8 @@ export function useEditorState(
   // autoFillPage: place unused photos using varied layout templates.
   // Cycles through different templates for visual variety across pages.
   const autoFillPage = useCallback(
-    (pageIndex: number, templateId?: string) => {
+    (pageIndex: number, templateId?: string): PlacementResult => {
+      let lastPlacementResult: PlacementResult = { placed: 0, skippedLowDpi: 0 };
       mutateDocWithHistory((next) => {
         const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
         if (!page) return;
@@ -1000,19 +1016,30 @@ export function useEditorState(
 
         const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
 
-        for (let i = 0; i < Math.min(count, template.slots.length); i++) {
-          const photo = unusedPhotos[i];
-          const slot = template.slots[i];
-
+        // Orientation-aware slot assignment + DPI guard (shared core helpers —
+        // identical logic to the MCP layout tools).
+        const batch = unusedPhotos.slice(0, Math.min(count, template.slots.length));
+        const assignment = assignPhotosToSlots(batch, template.slots, pageW, pageH);
+        let placed = 0;
+        let skippedLowDpi = 0;
+        for (const { photo, slot } of assignment) {
+          const dpi = dpiForSlot(photo, slot, pageW, pageH);
+          if (dpi !== null && dpi < MIN_PLACEMENT_DPI) {
+            skippedLowDpi++;
+            console.warn(
+              `Skipped "${photo.filename}": would print at ~${Math.round(dpi)} dpi in this slot (target ${MIN_PLACEMENT_DPI})`,
+            );
+            continue;
+          }
           page.frames.push({
-            id: `frame-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+            id: `frame-${Date.now()}-${placed}-${Math.random().toString(36).slice(2, 8)}`,
             type: 'image',
             x: slot.x * pageW,
             y: slot.y * pageH,
             width: slot.width * pageW,
             height: slot.height * pageH,
             rotation: 0,
-            zIndex: maxZ + i + 1,
+            zIndex: maxZ + placed + 1,
             content: {
               type: 'image',
               photoId: photo.id,
@@ -1023,8 +1050,11 @@ export function useEditorState(
               aspectRatioPreset: 'native',
             },
           });
+          placed++;
         }
+        lastPlacementResult = { placed, skippedLowDpi };
       });
+      return lastPlacementResult;
     },
     [currentSpreadIndex, photos, mutateDocWithHistory],
   );
@@ -1032,7 +1062,8 @@ export function useEditorState(
   // applyLayoutTemplate: apply a specific layout template to the current page,
   // placing unused photos into the template slots.
   const applyLayoutTemplate = useCallback(
-    (pageIndex: number, template: LayoutTemplate) => {
+    (pageIndex: number, template: LayoutTemplate): PlacementResult => {
+      let lastPlacementResult: PlacementResult = { placed: 0, skippedLowDpi: 0 };
       mutateDocWithHistory((next) => {
         const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
         if (!page) return;
@@ -1053,19 +1084,30 @@ export function useEditorState(
         const pageH = next.pageHeight;
         const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
 
-        for (let i = 0; i < Math.min(unusedPhotos.length, template.slots.length); i++) {
-          const photo = unusedPhotos[i];
-          const slot = template.slots[i];
-
+        // Orientation-aware slot assignment + DPI guard (shared core helpers —
+        // identical logic to the MCP layout tools).
+        const batch = unusedPhotos.slice(0, template.slots.length);
+        const assignment = assignPhotosToSlots(batch, template.slots, pageW, pageH);
+        let placed = 0;
+        let skippedLowDpi = 0;
+        for (const { photo, slot } of assignment) {
+          const dpi = dpiForSlot(photo, slot, pageW, pageH);
+          if (dpi !== null && dpi < MIN_PLACEMENT_DPI) {
+            skippedLowDpi++;
+            console.warn(
+              `Skipped "${photo.filename}": would print at ~${Math.round(dpi)} dpi in this slot (target ${MIN_PLACEMENT_DPI})`,
+            );
+            continue;
+          }
           page.frames.push({
-            id: `frame-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,
+            id: `frame-${Date.now()}-${placed}-${Math.random().toString(36).slice(2, 8)}`,
             type: 'image',
             x: slot.x * pageW,
             y: slot.y * pageH,
             width: slot.width * pageW,
             height: slot.height * pageH,
             rotation: 0,
-            zIndex: maxZ + i + 1,
+            zIndex: maxZ + placed + 1,
             content: {
               type: 'image',
               photoId: photo.id,
@@ -1076,8 +1118,11 @@ export function useEditorState(
               aspectRatioPreset: 'native',
             },
           });
+          placed++;
         }
+        lastPlacementResult = { placed, skippedLowDpi };
       });
+      return lastPlacementResult;
     },
     [currentSpreadIndex, photos, mutateDocWithHistory],
   );

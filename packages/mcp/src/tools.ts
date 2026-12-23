@@ -311,18 +311,30 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     {
       title: 'Fill Spread',
       description:
-        "Fill the pages of an existing content spread with unused photos from a collection using a layout template. Each page receives up to the template's photo count (page 0 first batch, page 1 next). Use photobook_list_templates for template IDs. Only unused photos are placed; placements are tracked.",
+        "Fill the pages of an existing content spread with unused photos from a collection using a layout template. Spread-level templates (category 'spread') define per-page geometry so facing pages are designed as one unit. Placement is orientation-aware (portrait photos get portrait slots) and DPI-guarded: photos that would print below minDpi are skipped, never placed blurry. Use photobook_list_templates for template IDs. Only unused photos are placed; placements are tracked.",
       inputSchema: {
         spread: z.number().describe('Absolute spread index to fill'),
         collection: z
           .string()
           .optional()
           .describe('Collection name filter (case-insensitive substring)'),
-        template: z.string().describe('Layout template ID, e.g. grid-2x2-spaced'),
+        template: z
+          .string()
+          .describe('Layout template ID, e.g. grid-2x2-spaced or spread-hero-stack'),
         maxPhotos: z.number().optional().describe('Maximum photos to place'),
+        mirror: z
+          .boolean()
+          .optional()
+          .describe('Mirror the template horizontally within each page (default: false)'),
+        minDpi: z
+          .number()
+          .optional()
+          .describe(
+            'Minimum effective print dpi per placement (default: 300; 0 disables the guard)',
+          ),
       },
     },
-    async ({ spread, collection, template, maxPhotos }) => {
+    async ({ spread, collection, template, maxPhotos, mirror, minDpi }) => {
       try {
         const { doc } = await ensureProject();
         let photos = doc.collections.flatMap((c) => c.photos);
@@ -332,7 +344,12 @@ export function registerTools(server: McpServer, ctx: McpContext) {
             .flatMap((c) => c.photos);
           if (photos.length === 0) return errorResult(`No collection matching "${collection}"`);
         }
-        const result = fillSpread(doc, spread, photos, { templateId: template, maxPhotos });
+        const result = fillSpread(doc, spread, photos, {
+          templateId: template,
+          maxPhotos,
+          mirror,
+          minDpi,
+        });
         await persist();
         const lines = [
           `✅ Placed ${result.photosPlaced} photo(s) on spread ${spread} (template: ${template})`,
@@ -477,19 +494,23 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     'photobook_list_templates',
     {
       title: 'List Layout Templates',
-      description: 'List available layout templates.',
+      description:
+        'List available layout templates. Spread-level templates (category "spread") define per-page geometry for both facing pages and are mirrorable.',
       inputSchema: {
         category: z
-          .enum(['grid', 'editorial', 'component'])
+          .enum(['grid', 'editorial', 'component', 'spread'])
           .optional()
           .describe('Filter by category'),
       },
     },
     async ({ category }) => {
       const templates = category ? listTemplates(category) : listTemplates();
-      const lines = templates.map(
-        (t) => `  ${t.id.padEnd(28)} ${t.name} (${t.photoCount} photos) — ${t.description}`,
-      );
+      const lines = templates.map((t) => {
+        const kind = t.pages
+          ? `spread: ${t.pages.map((p) => p.filter((f) => f.type === 'image').length).join('+')} photos`
+          : `${t.photoCount} photos/page`;
+        return `  ${t.id.padEnd(28)} [${t.category}] ${t.name} (${kind}) — ${t.description}`;
+      });
       return textResult(`Templates:\n${lines.join('\n')}`);
     },
   );
@@ -503,9 +524,19 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         template: z.string().describe('Template ID'),
         collection: z.string().optional().describe('Only this collection'),
         includeUsed: z.boolean().optional().describe('Include placed photos (default: false)'),
+        mirror: z
+          .boolean()
+          .optional()
+          .describe('Mirror the template horizontally within the page (default: false)'),
+        minDpi: z
+          .number()
+          .optional()
+          .describe(
+            'Minimum effective print dpi per placement (default: 300; 0 disables the guard)',
+          ),
       },
     },
-    async ({ template, collection, includeUsed }) => {
+    async ({ template, collection, includeUsed, mirror, minDpi }) => {
       try {
         const { doc } = await ensureProject();
         const tmpl = getTemplate(template);
@@ -522,11 +553,21 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         if (!includeUsed) photos = photos.filter((p) => p.placements.length === 0 && !p.hidden);
         if (photos.length === 0) return textResult('No photos available.');
 
-        const result = applyLayout(doc, photos, { templateId: template, skipUsed: !includeUsed });
+        const result = applyLayout(doc, photos, {
+          templateId: template,
+          skipUsed: !includeUsed,
+          mirror,
+          minDpi,
+        });
         await persist();
-        return textResult(
+        const lines = [
           `Layout "${tmpl.name}": ${result.pagesCreated} pages, ${result.photosPlaced} photos placed`,
-        );
+        ];
+        if (result.warnings && result.warnings.length > 0) {
+          lines.push(`⚠️ ${result.warnings.length} resolution warning(s):`);
+          result.warnings.slice(0, 10).forEach((w) => lines.push(`   ${w}`));
+        }
+        return textResult(lines.join('\n'));
       } catch (e) {
         return errorResult(e instanceof Error ? e.message : String(e));
       }
@@ -538,12 +579,22 @@ export function registerTools(server: McpServer, ctx: McpContext) {
     {
       title: 'Auto Layout',
       description:
-        'Automatically layout unused photos with smart template selection. Uses spaced templates with margins and gutters.',
+        'Automatically layout unused photos with smart template selection. Uses spaced templates with margins and gutters. Placement is orientation-aware and DPI-guarded (default 300 dpi — low-res photos are skipped, not placed blurry).',
       inputSchema: {
         collection: z.string().optional().describe('Only this collection'),
+        mirror: z
+          .boolean()
+          .optional()
+          .describe('Mirror every applied template horizontally (default: false)'),
+        minDpi: z
+          .number()
+          .optional()
+          .describe(
+            'Minimum effective print dpi per placement (default: 300; 0 disables the guard)',
+          ),
       },
     },
-    async ({ collection }) => {
+    async ({ collection, mirror, minDpi }) => {
       try {
         const { doc } = await ensureProject();
         const result = autoLayout(doc, {
@@ -551,12 +602,19 @@ export function registerTools(server: McpServer, ctx: McpContext) {
             ? doc.collections.find((c) => c.name.toLowerCase().includes(collection.toLowerCase()))
                 ?.id
             : undefined,
+          mirror,
+          minDpi,
         });
         await persist();
         if (result.photosPlaced === 0) return textResult('No unused photos.');
-        return textResult(
+        const lines = [
           `Auto-layout: ${result.pagesCreated} pages, ${result.photosPlaced} photos placed`,
-        );
+        ];
+        if (result.warnings && result.warnings.length > 0) {
+          lines.push(`⚠️ ${result.warnings.length} resolution warning(s):`);
+          result.warnings.slice(0, 10).forEach((w) => lines.push(`   ${w}`));
+        }
+        return textResult(lines.join('\n'));
       } catch (e) {
         return errorResult(e instanceof Error ? e.message : String(e));
       }

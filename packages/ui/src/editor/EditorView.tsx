@@ -956,7 +956,10 @@ export function EditorView({
         isOpen={layoutPickerOpen}
         onClose={() => setLayoutPickerOpen(false)}
         onSelect={(template) => {
-          actions.applyLayoutTemplate(0, template);
+          const result = actions.applyLayoutTemplate(0, template);
+          if (result.skippedLowDpi > 0) {
+            showToast(`${result.skippedLowDpi} photo(s) skipped — below 300 dpi at this size`);
+          }
         }}
       />
 
