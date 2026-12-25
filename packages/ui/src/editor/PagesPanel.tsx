@@ -18,6 +18,11 @@ import {
   type EditorDoc,
 } from './useEditorState';
 import {
+  overlayBarChrome,
+  overlayButtonChrome,
+  overlayButtonDangerChrome,
+} from '../components/overlayChrome';
+import {
   COVER_OVERHANG_PT,
   getContentRotation,
   getImageGeometry,
@@ -465,14 +470,14 @@ function SpreadCard({
           High z-index: controls must always be the topmost element (thumbnail
           frames carry their own zIndex from the document). */}
       {showActions && !isCover && (
-        <div className="absolute top-1 right-1 z-[100] flex gap-0.5 bg-bg-elevated/95 rounded-md p-0.5 shadow-lg border border-border">
+        <div className={`absolute top-1 right-1 z-[100] ${overlayBarChrome}`}>
           <button
             onClick={(e) => {
               e.stopPropagation();
               onMoveUp();
             }}
             disabled={!canMoveUp}
-            className="p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
+            className={overlayButtonChrome}
             title="Move up"
           >
             <ChevronUp size={14} />
@@ -483,7 +488,7 @@ function SpreadCard({
               onMoveDown();
             }}
             disabled={index === totalSpreads - 1}
-            className="p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
+            className={overlayButtonChrome}
             title="Move down"
           >
             <ChevronDown size={14} />
@@ -493,7 +498,7 @@ function SpreadCard({
               e.stopPropagation();
               onDuplicate();
             }}
-            className="p-1 text-text-secondary hover:text-text-primary cursor-pointer"
+            className={overlayButtonChrome}
             title="Duplicate spread"
           >
             <Copy size={14} />
@@ -503,7 +508,7 @@ function SpreadCard({
               e.stopPropagation();
               onDelete();
             }}
-            className="p-1 text-text-secondary hover:text-error cursor-pointer"
+            className={overlayButtonDangerChrome}
             title="Delete spread"
           >
             <FileMinus2 size={14} />

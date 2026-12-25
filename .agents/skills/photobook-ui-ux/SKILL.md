@@ -61,9 +61,13 @@ corrects a UI behavior, it usually violates one of these — check here first.
   Low print dpi folds into the badge as an orange warning instead of a
   separate warning badge.
 - Icon buttons share one chrome (colors, hover backdrop, cursor, transition) —
-  define it once (see `iconButtonChrome` in `packages/ui/src/components/PhotoTooltip.tsx`)
-  and reuse; inconsistent hover states between similar buttons were explicitly
-  called out as a defect.
+  define it once and reuse; inconsistent hover states between similar buttons
+  were explicitly called out as a defect. Shared definitions live in
+  `packages/ui/src/components/overlayChrome.ts` (`overlayBarChrome`,
+  `overlayButtonChrome`, `overlayButtonDangerChrome`, `overlayButtonActiveChrome`,
+  `overlayInfoPillChrome`) — used by the frame toolbar, info badge, font picker
+  and the PagesPanel action bar. Tooltip icon buttons use `iconButtonChrome`
+  in `packages/ui/src/components/PhotoTooltip.tsx`.
 
 ## WKWebView constraints (Tauri macOS)
 

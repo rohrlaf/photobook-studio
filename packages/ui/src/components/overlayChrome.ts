@@ -1,0 +1,35 @@
+/**
+ * Shared chrome for OVERLAY action bars and info pills — frame hover
+ * toolbars, the canvas info badge, and the pages-panel action bar all use
+ * these exact classes. Defined ONCE here and reused everywhere: inconsistent
+ * backgrounds/hover states between similar buttons were explicitly called
+ * out as a defect (see the ui-ux skill). Pattern source: the pages sidebar
+ * action bar, which Robert likes.
+ *
+ * Usage: container gets overlayBarChrome, icon buttons get
+ * overlayButtonChrome (+ overlayButtonActiveChrome when active,
+ * overlayButtonDangerChrome for destructive actions), interactive info pills
+ * get overlayInfoPillChrome. Icons: lucide-react, size 14.
+ */
+
+/** Pill container for a row of overlay action buttons. */
+export const overlayBarChrome =
+  'flex gap-0.5 bg-bg-elevated/95 rounded-md p-0.5 shadow-lg border border-border';
+
+/** Base chrome for one icon button inside an overlay bar. */
+export const overlayButtonChrome =
+  'p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer transition-colors flex items-center justify-center rounded';
+
+/** Destructive action variant (delete): same chrome, error-colored hover. */
+export const overlayButtonDangerChrome = `${overlayButtonChrome} hover:text-error`;
+
+/** Active/toggled-on state (menu open, aspect locked, edit mode active). */
+export const overlayButtonActiveChrome = 'bg-accent text-white hover:text-white';
+
+/**
+ * Interactive overlay info pill (dpi/ratio badge on frames). Same bar chrome
+ * and the same hover family as the action buttons — interactive overlay
+ * elements share one pattern, so the badge brightens on hover like a button.
+ */
+export const overlayInfoPillChrome =
+  'flex items-center gap-1.5 bg-bg-elevated/95 rounded-md px-1.5 py-1 shadow-lg border border-border text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors';
