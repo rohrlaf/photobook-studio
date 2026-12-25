@@ -82,7 +82,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = CORE_TEMPLATES.map((t) => ({
 }));
 
 /**
- * Mirror a template for application (Taiwan reference-book doctrine):
+ * Mirror a template for application:
  * - page templates mirror WITHIN the page (mirrorX) and/or flip vertically
  *   (mirrorY) — grids and clouds with 4+ photos can be mirrored along both
  *   axes, composing to a 180° rotation;

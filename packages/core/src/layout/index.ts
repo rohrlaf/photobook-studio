@@ -345,7 +345,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     spacing: 0,
   },
 
-  // ── Taiwan reference-book vocabulary (Pixum project, maintainer input) ──
+  // ── Extended vocabulary ──────────────────────────────────────────────
   // Page-level templates. All mirrorable along both axes (mirror + mirrorY).
   {
     id: 'single-landscape-top',
@@ -387,7 +387,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     margin: 0,
     spacing: 0,
   },
-  // Spread-level Taiwan templates. mirror SWAPS the page sides.
+  // Spread-level templates. mirror SWAPS the page sides.
   {
     id: 'spread-fullpage-pair',
     name: 'Two Full Pages (Spread)',
@@ -465,8 +465,8 @@ export function mirrorSlots<T extends SlotLike>(slots: T[]): T[] {
 }
 
 /** Flip slots vertically within the page: y' = 1 - y - height. Grids and
- *  clouds with 4+ photos can be mirrored along BOTH axes (Taiwan reference
- *  book doctrine) — mirrorSlots + flipSlotsY compose to a 180° rotation. */
+ *  clouds with 4+ photos can be mirrored along BOTH axes — mirrorSlots +
+ *  flipSlotsY compose to a 180° rotation. */
 export function flipSlotsY<T extends SlotLike>(slots: T[]): T[] {
   return slots.map((s) => ({ ...s, y: 1 - s.y - s.height }));
 }
@@ -507,8 +507,8 @@ export function assignPhotosToSlots<T extends SlotLike, P extends { aspectRatio:
     const photosOfO = photos.filter((p) => orientOf(p.aspectRatio) === o);
     const slotsOfO = slots.filter((s) => !used.has(s) && slotOrient(s) === o);
     // Within an orientation class, match each photo to the slot whose aspect
-    // is CLOSEST to the photo's (minimizes crop) — Taiwan doctrine: layouts
-    // bring their own frame aspects, pick the fitting one for each photo.
+    // is CLOSEST to the photo's (minimizes crop) — layouts bring their own
+    // frame aspects, so pick the fitting slot for each photo.
     // Greedy best-match: most-constrained photo (fewest close slots) first.
     const remaining = [...photosOfO];
     const free = [...slotsOfO];
@@ -583,7 +583,7 @@ export interface LayoutOptions {
   mirror?: boolean;
   /** Flip the template vertically within the page (default: false). Composes
    *  with mirror for a 180° rotation — grids/clouds with 4+ photos can be
-   *  mirrored along both axes (Taiwan reference doctrine). */
+   *  mirrored along both axes. */
   mirrorY?: boolean;
   /**
    * Minimum effective print dpi per placement (default: 300, the Saal Digital
@@ -595,8 +595,8 @@ export interface LayoutOptions {
    * Maximum fill-crop per placement as a fraction of a photo dimension
    * (default: 0 = disabled). Orientation-aware assignment already avoids
    * opposite-type frames and minimizes crop; set e.g. 0.08 for strict
-   * no-crop flows. Taiwan-style layouts bring their own frame aspects and
-   * tolerate moderate crop — raise it deliberately, not by accident.
+   * no-crop flows. Layouts with their own frame aspects tolerate moderate
+   * crop — raise it deliberately, not by accident.
    */
   maxCrop?: number;
 }
@@ -1034,8 +1034,8 @@ export function fillSpread(
 
   // Spread-level templates define per-page geometry (`pages`); per-page
   // templates fall back to `frames` with photoCount photos per page.
-  // Mirroring a spread template SWAPS the page sides (Taiwan doctrine: a
-  // full-page design can sit left OR right, chosen per photos and pace).
+  // Mirroring a spread template SWAPS the page sides: a full-page design
+  // can sit left OR right, chosen per photos and pace.
   const pageCount = spread.pages.length;
   const framesForPage = (pageIndex: number): TemplateFrame[] => {
     if (template.pages) {

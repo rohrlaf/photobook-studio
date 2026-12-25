@@ -3,8 +3,8 @@ import { effectivePrintDpi } from '../layout/printDpi.js';
 
 /**
  * Deterministic photobook quality audit — the mechanical half of the review
- * guard. Encodes the universal quality bar (Robert, 2026-12-24): violations
- * here are NOT taste, they are generic print-photobook defects that must be
+ * guard. Encodes the universal quality bar: violations here are NOT taste,
+ * they are generic print-photobook defects that must be
  * fixed before a book is shown for review.
  *
  * Runs on ANY document (generated or hand-edited in the app). The CLI wrapper
