@@ -384,14 +384,20 @@ export interface LayoutTemplate {
   id: string;
   name: string;
   description?: string;
-  category: 'grid' | 'editorial' | 'component';
+  category: 'grid' | 'editorial' | 'component' | 'spread';
   thumbnail?: string;
-  /** Number of photos this template expects */
+  /** Number of photos this template expects (per page, or per spread for
+   *  spread-level templates) */
   photoCount: number;
   /** Page orientation */
   orientation?: 'portrait' | 'landscape' | 'any';
-  /** Frame definitions (relative positions 0-1) */
+  /** Frame definitions (relative positions 0-1). For spread-level templates
+   *  this is the first page's frames (fallback for per-page tools). */
   frames: TemplateFrame[];
+  /** Spread-level templates: frame definitions per page (relative 0-1).
+   *  fillSpread uses these when present — each page gets its own geometry,
+   *  so facing pages are designed as one unit. */
+  pages?: TemplateFrame[][];
   /** Spacing between frames in points */
   spacing?: number;
   /** Page margin in points */

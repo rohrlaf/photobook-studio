@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { X, LayoutGrid, Trash2 } from 'lucide-react';
+import { X, LayoutGrid, Trash2, FlipHorizontal2 } from 'lucide-react';
+import { mirrorSlots } from '@photobook/core';
 import { getAllLayouts, deleteCustomLayout, type LayoutTemplate } from '../editor/layouts';
 
 interface LayoutPickerProps {
@@ -21,6 +22,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
   const [category, setCategory] = useState<string>('all');
   const [countFilter, setCountFilter] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [mirror, setMirror] = useState(false);
 
   if (!isOpen) return null;
 
@@ -104,6 +106,18 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                 {count}
               </button>
             ))}
+            <button
+              onClick={() => setMirror((m) => !m)}
+              className={`ml-auto px-2.5 py-1 rounded text-xs cursor-pointer transition-colors flex items-center gap-1 ${
+                mirror
+                  ? 'bg-accent text-white'
+                  : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+              }`}
+              title="Mirror the layout horizontally when applying"
+            >
+              <FlipHorizontal2 size={12} />
+              Mirror
+            </button>
           </div>
         </div>
 
@@ -119,7 +133,9 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                 >
                   <button
                     onClick={() => {
-                      onSelect(template);
+                      onSelect(
+                        mirror ? { ...template, slots: mirrorSlots(template.slots) } : template,
+                      );
                       onClose();
                     }}
                     className="flex flex-col items-center gap-2 w-full cursor-pointer text-left"

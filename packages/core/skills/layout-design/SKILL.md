@@ -120,3 +120,25 @@ continuous across the fold:
 - A grid page that ends with one lone photo looks accidental — merge it into
   the previous row (rows get shorter when photos are added, so the page still
   fits) or rebalance the page split.
+
+## Tool support (MCP + editor UI share one engine)
+
+Placement logic lives in `packages/core/src/layout` and is shared by the MCP
+tools and the editor UI — they cannot drift apart:
+
+- **Orientation-aware assignment** (`assignPhotosToSlots`): portrait photos get
+  portrait slots, landscape get landscape slots. Applies to `photobook_fill_spread`,
+  `photobook_apply_layout`, `photobook_auto_layout` and the UI Layout Picker.
+- **DPI guard** (`minDpi`, default 300): photos that would print below the
+  target in a slot are SKIPPED with a warning — never placed blurry.
+  `photobook_fill_spread` / `photobook_apply_layout` / `photobook_auto_layout`
+  accept `minDpi` (0 disables). The UI Layout Picker skips and shows a toast.
+- **Mirroring** (`mirror: true` / the UI's Mirror toggle): flips template
+  geometry horizontally (`x' = 1 − x − width`) so asymmetric layouts can face
+  either way.
+- **Spread-level templates** (category `spread`, e.g. `spread-hero-stack`,
+  `spread-duo-duo`, `spread-full-single`): define per-page geometry for BOTH
+  facing pages — design spreads, not isolated pages. List them with
+  `photobook_list_templates` (category `spread`).
+- **After any layout operation, run `photobook_audit`** (see the
+  `quality-guard` skill) and fix mechanical violations before presenting.
