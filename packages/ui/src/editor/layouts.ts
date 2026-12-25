@@ -8,7 +8,16 @@
 // Custom user layouts (localStorage) are appended in getAllLayouts().
 // ============================================================================
 
-import { LAYOUT_TEMPLATES as CORE_TEMPLATES, mirrorSlots, flipSlotsY } from '@photobook/core';
+// Browser-safe subpath import: the core barrel ('@photobook/core') re-exports
+// Node-only modules (photos/index.ts -> sharp, export/pdf.ts -> pdf-lib), and
+// bundling those for the browser crashes the whole app on load ("process is
+// not defined" from sharp -> white window). The layout subpath only pulls
+// browser-safe modules (uuid + type-only imports).
+import {
+  LAYOUT_TEMPLATES as CORE_TEMPLATES,
+  mirrorSlots,
+  flipSlotsY,
+} from '@photobook/core/layout';
 
 export interface LayoutSlot {
   x: number; // 0-1 fraction of page width
