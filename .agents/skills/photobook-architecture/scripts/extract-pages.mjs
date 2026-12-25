@@ -1,8 +1,15 @@
 // Extract single pages from a PDF into a new file — for visual checks
 // (e.g. render one page via `qlmanage -t -s 1600 -o <dir> <file.pdf>`).
-// Usage: node extract-pages.cjs <in.pdf> <out.pdf> <pageIndex0> [<pageIndex0> ...]
-const fs = require('fs');
-const path = require('path');
+// Usage: node extract-pages.mjs <in.pdf> <out.pdf> <pageIndex0> [<pageIndex0> ...]
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
+
+// MJS script (repo convention: no CJS). createRequire keeps loading CJS
+// dependencies (pdf-lib) exactly like the old require() calls.
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // pdf-lib is a dependency of packages/core, not of the repo root — and node
 // resolves modules relative to THIS script's path, not the cwd. Walk up from
