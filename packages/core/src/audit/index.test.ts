@@ -221,3 +221,110 @@ describe('auditDocument', () => {
     expect(summary.DPI).toBeGreaterThan(0);
   });
 });
+
+describe('COLS (near-miss column geometry)', () => {
+  /** Two stacked columns on one page; widths/tops/bottoms configurable. */
+  function addColumnPage(
+    doc: PhotobookDocument,
+    w1: number,
+    w2: number,
+    topDelta = 0,
+    bottomDelta = 0,
+  ): void {
+    const pages = addSpread(doc);
+    const page = pages[0];
+    const mk = (tag: string, x: number, y: number, w: number, h: number) => {
+      const photo = makePhoto(`ph-${tag}`, Math.round(w * 4), Math.round(h * 4));
+      addPhoto(doc, photo);
+      page.frames.push(makeFrame(`fr-${tag}`, photo.id, x, y, w, h));
+    };
+    // left column: two stacked frames
+    mk('c1a', 43, 50, w1, 300);
+    mk('c1b', 43, 50 + 300 + 17, w1, 300 + bottomDelta);
+    // right column: two stacked frames
+    mk('c2a', 43 + w1 + 17, 50 + topDelta, w2, 300);
+    mk('c2b', 43 + w1 + 17, 50 + topDelta + 300 + 17, w2, 300);
+    // facing page: one clean frame so the spread is not blank
+    const photo = makePhoto('ph-face', 3000, 4000);
+    addPhoto(doc, photo);
+    pages[1].frames.push(makeFrame('fr-face', photo.id, 43, 50, 300, 400));
+  }
+
+  it('flags near-miss column widths (unequal but not clearly asymmetric)', () => {
+    const doc = makeDoc();
+    addColumnPage(doc, 311, 191); // 39% relative — clearly asymmetric, no flag
+    addColumnPage(doc, 251, 212); // 16% relative — near-miss
+    const v = auditDocument(doc).filter((x) => x.code === 'COLS');
+    expect(v.length).toBe(1);
+    expect(v[0].message).toContain('widths');
+  });
+
+  it('flags near-miss column bottoms (2-40 pt apart)', () => {
+    const doc = makeDoc();
+    addColumnPage(doc, 251, 251, 0, 8); // 8 pt bottom near-miss
+    const v = auditDocument(doc).filter((x) => x.code === 'COLS');
+    expect(v.some((x) => x.message.includes('bottoms'))).toBe(true);
+  });
+
+  it('accepts equal columns with flush tops and bottoms', () => {
+    const doc = makeDoc();
+    addColumnPage(doc, 251, 251);
+    const v = auditDocument(doc).filter((x) => x.code === 'COLS');
+    expect(v.length).toBe(0);
+  });
+
+  it('accepts a deliberate stagger (bottoms >= 40 pt apart)', () => {
+    const doc = makeDoc();
+    addColumnPage(doc, 251, 251, 0, 60);
+    const v = auditDocument(doc).filter((x) => x.code === 'COLS');
+    expect(v.length).toBe(0);
+  });
+});
+
+describe('TITLE_SIDE (opt-in reading order)', () => {
+  function addTitleSpread(doc: PhotobookDocument, titleOnRight: boolean): void {
+    const pages = addSpread(doc);
+    const photo = makePhoto('ph-t', 3000, 4000);
+    addPhoto(doc, photo);
+    const imgPage = titleOnRight ? pages[0] : pages[1];
+    const textPage = titleOnRight ? pages[1] : pages[0];
+    imgPage.frames.push(makeFrame('fr-t', photo.id, 43, 50, 300, 400));
+    textPage.frames.push({
+      id: 'fr-title',
+      type: 'text',
+      x: 43,
+      y: 43,
+      width: 500,
+      height: 40,
+      rotation: 0,
+      zIndex: 0,
+      content: {
+        type: 'text',
+        text: 'Kyoto',
+        fontSize: 30,
+        fontFamily: 'Lora',
+        fontWeight: 'bold',
+        color: '#1a1a1a',
+        textAlign: 'left',
+        verticalAlign: 'top',
+      },
+    } as unknown as Frame);
+  }
+
+  it('flags a title on the right page only when requireTitleLeft is set', () => {
+    const doc = makeDoc();
+    addTitleSpread(doc, true);
+    expect(auditDocument(doc).filter((x) => x.code === 'TITLE_SIDE').length).toBe(0);
+    expect(
+      auditDocument(doc, { requireTitleLeft: true }).filter((x) => x.code === 'TITLE_SIDE').length,
+    ).toBe(1);
+  });
+
+  it('accepts a title on the left page', () => {
+    const doc = makeDoc();
+    addTitleSpread(doc, false);
+    expect(
+      auditDocument(doc, { requireTitleLeft: true }).filter((x) => x.code === 'TITLE_SIDE').length,
+    ).toBe(0);
+  });
+});

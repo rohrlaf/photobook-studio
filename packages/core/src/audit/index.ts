@@ -29,6 +29,15 @@ import { effectivePrintDpi } from '../layout/printDpi.js';
  *   PURITY   a page mixes photos from different location bins (only when a
  *            location mapping is provided)
  *   REPEAT   consecutive spreads with identical layout geometry
+ *   COLS     near-miss column geometry within a page: two side-by-side column
+ *            groups whose widths differ but not clearly (< 25% relative), or
+ *            whose tops/bottoms differ by more than the tolerance but less
+ *            than 40 pt — near-misses read as mistakes, not as design
+ *   TITLE_SIDE (opt-in via requireTitleLeft) a chapter-title-like text frame
+ *            (fontSize >= 20) sits on the right page while the left page
+ *            carries images — reading order expects the title first (left)
+ *   MISSING  placed photo whose file does not resolve (CLI wrapper only —
+ *            needs filesystem access; catches blank-rendering books)
  */
 
 export interface AuditOptions {
@@ -45,6 +54,12 @@ export interface AuditOptions {
    * location bin label. Enables the PURITY check.
    */
   locations?: Record<string, string>;
+  /**
+   * Opt-in reading-order check (TITLE_SIDE): chapter-title-like text frames
+   * (fontSize >= 20) must sit on the LEFT page of a spread. Default false —
+   * this is a house style, not a universal print defect.
+   */
+  requireTitleLeft?: boolean;
 }
 
 export interface AuditViolation {
@@ -62,7 +77,10 @@ export interface AuditViolation {
     | 'BLANK'
     | 'AXIS'
     | 'PURITY'
-    | 'REPEAT';
+    | 'REPEAT'
+    | 'COLS'
+    | 'TITLE_SIDE'
+    | 'MISSING';
   message: string;
 }
 
@@ -109,6 +127,7 @@ export function auditDocument(
   const cropCap = options.cropCap ?? 0.08;
   const TOL = options.tolerance ?? 1.5;
   const locations = options.locations;
+  const requireTitleLeft = options.requireTitleLeft ?? false;
 
   const PW = doc.page.width;
   const PH = doc.page.height;
@@ -273,6 +292,49 @@ export function auditDocument(
         }
       }
 
+      // COLS: near-miss column geometry within the page. Cluster frames into
+      // columns (same x and width within 2 pt); with exactly two side-by-side
+      // column groups, widths must be equal or clearly asymmetric (>= 25%
+      // relative difference), and tops/bottoms must align within the tolerance
+      // or differ deliberately (>= 40 pt). Near-misses read as mistakes.
+      if (!fullBleedPage && imgs.length >= 4) {
+        const cols: { x: number; w: number; top: number; bottom: number; n: number }[] = [];
+        for (const f of imgs) {
+          const col = cols.find((c) => Math.abs(c.x - f.x) <= 2 && Math.abs(c.w - f.width) <= 2);
+          if (col) {
+            col.top = Math.min(col.top, f.y);
+            col.bottom = Math.max(col.bottom, f.y + f.height);
+            col.n++;
+          } else {
+            cols.push({ x: f.x, w: f.width, top: f.y, bottom: f.y + f.height, n: 1 });
+          }
+        }
+        const stacked = cols.filter((c) => c.n >= 2).sort((a, b) => a.x - b.x);
+        if (stacked.length === 2) {
+          const [c1, c2] = stacked;
+          const dw = Math.abs(c1.w - c2.w);
+          if (dw > 2 && dw / Math.max(c1.w, c2.w) < 0.25) {
+            flag(pn, 'COLS', `near-miss column widths ${c1.w.toFixed(0)} vs ${c2.w.toFixed(0)} pt`);
+          }
+          const dt = Math.abs(c1.top - c2.top);
+          if (dt > TOL && dt < 40) {
+            flag(
+              pn,
+              'COLS',
+              `near-miss column tops ${c1.top.toFixed(0)} vs ${c2.top.toFixed(0)} pt`,
+            );
+          }
+          const db = Math.abs(c1.bottom - c2.bottom);
+          if (db > TOL && db < 40) {
+            flag(
+              pn,
+              'COLS',
+              `near-miss column bottoms ${c1.bottom.toFixed(0)} vs ${c2.bottom.toFixed(0)} pt`,
+            );
+          }
+        }
+      }
+
       // PURITY (only with a location mapping)
       if (locations) {
         const locs = new Set<string>();
@@ -287,6 +349,22 @@ export function auditDocument(
       }
 
       pageBlocks.push({ y0, y1 });
+    }
+
+    // TITLE_SIDE (opt-in): a chapter-title-like text frame on the right page
+    // while the left page carries images breaks reading order (title first).
+    if (requireTitleLeft && pages.length === 2) {
+      const titleOnRight = pages[1].frames.some(
+        (f) => f.type === 'text' && (f.content as { fontSize?: number }).fontSize! >= 20,
+      );
+      const imagesOnLeft = pages[0].frames.some((f) => f.type === 'image');
+      if (titleOnRight && imagesOnLeft) {
+        flag(
+          pnums[1],
+          'TITLE_SIDE',
+          `title-like text on right page ${pnums[1]} while left page ${pnums[0]} carries images`,
+        );
+      }
     }
 
     // AXIS: facing pages must share >= 1 horizontal axis (skip text/full-bleed)
