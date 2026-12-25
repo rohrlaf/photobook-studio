@@ -1,6 +1,14 @@
 // ============================================================================
 // Layout Templates — varied page arrangements for auto-fill and manual apply
+//
+// SINGLE SOURCE OF TRUTH: the template list is derived from core's
+// LAYOUT_TEMPLATES (packages/core/src/layout). The editor previously carried
+// its own hardcoded list (17 templates) that diverged from the MCP/core list
+// — app layouts and MCP layouts could drift apart. Now both consume core.
+// Custom user layouts (localStorage) are appended in getAllLayouts().
 // ============================================================================
+
+import { LAYOUT_TEMPLATES as CORE_TEMPLATES, mirrorSlots, flipSlotsY } from '@photobook/core';
 
 export interface LayoutSlot {
   x: number; // 0-1 fraction of page width
@@ -12,9 +20,13 @@ export interface LayoutSlot {
 export interface LayoutTemplate {
   id: string;
   name: string;
-  category: 'grid' | 'hero' | 'asymmetric' | 'strip' | 'collage';
+  category: 'grid' | 'hero' | 'asymmetric' | 'strip' | 'collage' | 'spread';
   slots: LayoutSlot[];
   description: string;
+  /** Total photos across the whole template (spread templates span pages) */
+  photoCount?: number;
+  /** Spread-level templates: per-page slots. Applying fills both facing pages. */
+  pages?: LayoutSlot[][];
 }
 
 // Margin and gap as fractions of page dimensions
@@ -38,254 +50,73 @@ function grid(cols: number, rows: number): LayoutSlot[] {
   return slots;
 }
 
-export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
-  // ── Single photo ──
-  {
-    id: 'full-bleed',
-    name: 'Full Page',
-    category: 'hero',
-    description: 'One photo filling the entire page',
-    slots: [{ x: 0, y: 0, width: 1, height: 1 }],
-  },
-  {
-    id: 'single-margined',
-    name: 'Single + Margin',
-    category: 'hero',
-    description: 'One centered photo with white margin',
-    slots: [{ x: M * 2, y: M * 2, width: 1 - 4 * M, height: 1 - 4 * M }],
-  },
+const CATEGORY_MAP: Record<string, LayoutTemplate['category']> = {
+  grid: 'grid',
+  editorial: 'hero',
+  component: 'collage',
+  spread: 'spread',
+};
 
-  // ── Two photos ──
-  {
-    id: 'duo-horizontal',
-    name: 'Side by Side',
-    category: 'grid',
-    description: 'Two photos side by side',
-    slots: [
-      { x: M, y: M, width: (1 - 2 * M - G) / 2, height: 1 - 2 * M },
-      { x: M + (1 - 2 * M - G) / 2 + G, y: M, width: (1 - 2 * M - G) / 2, height: 1 - 2 * M },
-    ],
-  },
-  {
-    id: 'duo-vertical',
-    name: 'Stacked',
-    category: 'grid',
-    description: 'Two photos stacked vertically',
-    slots: [
-      { x: M, y: M, width: 1 - 2 * M, height: (1 - 2 * M - G) / 2 },
-      { x: M, y: M + (1 - 2 * M - G) / 2 + G, width: 1 - 2 * M, height: (1 - 2 * M - G) / 2 },
-    ],
-  },
-  {
-    id: 'duo-hero-top',
-    name: 'Hero Top + Wide',
-    category: 'hero',
-    description: 'Large photo on top, wide photo below',
-    slots: [
-      { x: M, y: M, width: 1 - 2 * M, height: 0.58 },
-      { x: M, y: M + 0.58 + G, width: 1 - 2 * M, height: 1 - 2 * M - 0.58 - G },
-    ],
-  },
+interface CoreFrameLike {
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
-  // ── Three photos ──
-  {
-    id: 'trio-hero-left',
-    name: 'Hero Left + 2 Stacked',
-    category: 'hero',
-    description: 'Large photo left, two stacked right',
-    slots: [
-      { x: M, y: M, width: 0.58, height: 1 - 2 * M },
-      { x: M + 0.58 + G, y: M, width: 1 - 2 * M - 0.58 - G, height: (1 - 2 * M - G) / 2 },
-      {
-        x: M + 0.58 + G,
-        y: M + (1 - 2 * M - G) / 2 + G,
-        width: 1 - 2 * M - 0.58 - G,
-        height: (1 - 2 * M - G) / 2,
-      },
-    ],
-  },
-  {
-    id: 'trio-hero-top',
-    name: 'Hero Top + 2 Below',
-    category: 'hero',
-    description: 'Large photo on top, two side by side below',
-    slots: [
-      { x: M, y: M, width: 1 - 2 * M, height: 0.55 },
-      { x: M, y: M + 0.55 + G, width: (1 - 2 * M - G) / 2, height: 1 - 2 * M - 0.55 - G },
-      {
-        x: M + (1 - 2 * M - G) / 2 + G,
-        y: M + 0.55 + G,
-        width: (1 - 2 * M - G) / 2,
-        height: 1 - 2 * M - 0.55 - G,
-      },
-    ],
-  },
-  {
-    id: 'trio-row',
-    name: 'Three Across',
-    category: 'strip',
-    description: 'Three photos in a horizontal row',
-    slots: grid(3, 1),
-  },
+function toSlots(frames: CoreFrameLike[]): LayoutSlot[] {
+  return frames
+    .filter((f) => f.type === 'image')
+    .map(({ x, y, width, height }) => ({ x, y, width, height }));
+}
 
-  // ── Four photos ──
-  {
-    id: 'quad-grid',
-    name: '2×2 Grid',
-    category: 'grid',
-    description: 'Four photos in a square grid',
-    slots: grid(2, 2),
-  },
-  {
-    id: 'quad-hero-left',
-    name: 'Hero + 3 Grid',
-    category: 'hero',
-    description: 'Large photo left, 3 smaller on right',
-    slots: [
-      { x: M, y: M, width: 0.55, height: 1 - 2 * M },
-      { x: M + 0.55 + G, y: M, width: 1 - 2 * M - 0.55 - G, height: (1 - 2 * M - 2 * G) / 3 },
-      {
-        x: M + 0.55 + G,
-        y: M + (1 - 2 * M - 2 * G) / 3 + G,
-        width: 1 - 2 * M - 0.55 - G,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-      {
-        x: M + 0.55 + G,
-        y: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G),
-        width: 1 - 2 * M - 0.55 - G,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-    ],
-  },
-  {
-    id: 'quad-hero-top',
-    name: 'Hero Top + 3 Row',
-    category: 'hero',
-    description: 'Large photo top, 3 in a row below',
-    slots: [
-      { x: M, y: M, width: 1 - 2 * M, height: 0.6 },
-      { x: M, y: M + 0.6 + G, width: (1 - 2 * M - 2 * G) / 3, height: 1 - 2 * M - 0.6 - G },
-      {
-        x: M + (1 - 2 * M - 2 * G) / 3 + G,
-        y: M + 0.6 + G,
-        width: (1 - 2 * M - 2 * G) / 3,
-        height: 1 - 2 * M - 0.6 - G,
-      },
-      {
-        x: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G),
-        y: M + 0.6 + G,
-        width: (1 - 2 * M - 2 * G) / 3,
-        height: 1 - 2 * M - 0.6 - G,
-      },
-    ],
-  },
+export const LAYOUT_TEMPLATES: LayoutTemplate[] = CORE_TEMPLATES.map((t) => ({
+  id: t.id,
+  name: t.name,
+  category: CATEGORY_MAP[t.category] ?? 'grid',
+  slots: toSlots(t.frames),
+  description: t.description ?? '',
+  photoCount: t.pages ? t.pages.reduce((n, p) => n + toSlots(p).length, 0) : t.photoCount,
+  pages: t.pages?.map(toSlots),
+}));
 
-  // ── Five photos ──
-  {
-    id: 'penta-hero-center',
-    name: 'Center Hero + 4 Corners',
-    category: 'collage',
-    description: 'Large center photo surrounded by 4 smaller',
-    slots: [
-      { x: M, y: M, width: 0.28, height: 0.28 },
-      { x: 1 - M - 0.28, y: M, width: 0.28, height: 0.28 },
-      { x: 0.5 - 0.22, y: 0.5 - 0.22, width: 0.44, height: 0.44 },
-      { x: M, y: 1 - M - 0.28, width: 0.28, height: 0.28 },
-      { x: 1 - M - 0.28, y: 1 - M - 0.28, width: 0.28, height: 0.28 },
-    ],
-  },
-  {
-    id: 'penta-hero-top',
-    name: 'Hero + 4 Grid',
-    category: 'hero',
-    description: 'Large photo top, 2×2 grid below',
-    slots: [
-      { x: M, y: M, width: 1 - 2 * M, height: 0.48 },
-      ...grid(2, 2).map((s) => ({ ...s, y: s.y * 0.48 + 0.48 + G, height: s.height * 0.48 })),
-    ],
-  },
-
-  // ── Six photos ──
-  {
-    id: 'hexa-grid',
-    name: '3×2 Grid',
-    category: 'grid',
-    description: 'Six photos in a 3×2 grid',
-    slots: grid(3, 2),
-  },
-  {
-    id: 'hexa-hero-left',
-    name: 'Hero Left + 5',
-    category: 'hero',
-    description: 'Large photo left, 5 smaller on right',
-    slots: [
-      { x: M, y: M, width: 0.5, height: 1 - 2 * M },
-      {
-        x: M + 0.5 + G,
-        y: M,
-        width: (1 - 2 * M - 0.5 - G - G) / 2,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-      {
-        x: M + 0.5 + G + (1 - 2 * M - 0.5 - G - G) / 2 + G,
-        y: M,
-        width: (1 - 2 * M - 0.5 - G - G) / 2,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-      {
-        x: M + 0.5 + G,
-        y: M + (1 - 2 * M - 2 * G) / 3 + G,
-        width: (1 - 2 * M - 0.5 - G - G) / 2,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-      {
-        x: M + 0.5 + G + (1 - 2 * M - 0.5 - G - G) / 2 + G,
-        y: M + (1 - 2 * M - 2 * G) / 3 + G,
-        width: (1 - 2 * M - 0.5 - G - G) / 2,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-      {
-        x: M + 0.5 + G,
-        y: M + 2 * ((1 - 2 * M - 2 * G) / 3 + G),
-        width: 1 - 2 * M - 0.5 - G,
-        height: (1 - 2 * M - 2 * G) / 3,
-      },
-    ],
-  },
-
-  // ── Nine photos ──
-  {
-    id: 'nona-grid',
-    name: '3×3 Grid',
-    category: 'grid',
-    description: 'Nine photos in a 3×3 grid',
-    slots: grid(3, 3),
-  },
-
-  // ── Strip layouts (film strip style) ──
-  {
-    id: 'strip-4-horizontal',
-    name: 'Film Strip (4)',
-    category: 'strip',
-    description: 'Four photos in a horizontal film strip',
-    slots: (() => {
-      const slots: LayoutSlot[] = [];
-      const w = (1 - 2 * M - 3 * G) / 4;
-      for (let i = 0; i < 4; i++) {
-        slots.push({ x: M + i * (w + G), y: 0.35, width: w, height: 0.3 });
-      }
-      return slots;
-    })(),
-  },
-];
+/**
+ * Mirror a template for application (Taiwan reference-book doctrine):
+ * - page templates mirror WITHIN the page (mirrorX) and/or flip vertically
+ *   (mirrorY) — grids and clouds with 4+ photos can be mirrored along both
+ *   axes, composing to a 180° rotation;
+ * - spread templates SWAP the page sides (a hero that was left moves right)
+ *   and mirror within each page.
+ */
+export function mirroredTemplate(
+  t: LayoutTemplate,
+  mirrorX: boolean,
+  mirrorY: boolean,
+): LayoutTemplate {
+  const xform = (slots: LayoutSlot[]): LayoutSlot[] => {
+    let out = mirrorX ? mirrorSlots(slots) : slots;
+    if (mirrorY) out = flipSlotsY(out);
+    return out;
+  };
+  if (t.pages) {
+    // ES2022 lib has no Array#toReversed; build the reversed copy manually
+    // (oxlint flags .reverse() even on copies).
+    const pages = mirrorX ? t.pages.map((_, i) => t.pages![t.pages!.length - 1 - i]) : t.pages;
+    return { ...t, slots: xform(t.slots), pages: pages.map(xform) };
+  }
+  return { ...t, slots: xform(t.slots) };
+}
 
 // ============================================================================
 // Layout matching — pick the best template for a given photo count
 // ============================================================================
 
 export function getTemplatesForCount(count: number): LayoutTemplate[] {
-  return LAYOUT_TEMPLATES.filter((t) => t.slots.length === count);
+  // Spread templates are excluded here: auto-fill (getBestTemplate /
+  // getNextTemplate) is a per-page operation, spread templates need both
+  // facing pages and are applied via the Layout Picker / MCP fill_spread.
+  return LAYOUT_TEMPLATES.filter((t) => !t.pages && (t.photoCount ?? t.slots.length) === count);
 }
 
 export function getBestTemplate(count: number, preferredCategory?: string): LayoutTemplate | null {

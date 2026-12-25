@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { X, LayoutGrid, Trash2, FlipHorizontal2 } from 'lucide-react';
-import { mirrorSlots } from '@photobook/core';
-import { getAllLayouts, deleteCustomLayout, type LayoutTemplate } from '../editor/layouts';
+import { X, LayoutGrid, Trash2, FlipHorizontal2, FlipVertical2 } from 'lucide-react';
+import {
+  getAllLayouts,
+  deleteCustomLayout,
+  mirroredTemplate,
+  type LayoutTemplate,
+} from '../editor/layouts';
 
 interface LayoutPickerProps {
   isOpen: boolean;
@@ -15,6 +19,7 @@ const CATEGORIES = [
   { id: 'grid', label: 'Grid' },
   { id: 'strip', label: 'Strip' },
   { id: 'collage', label: 'Collage' },
+  { id: 'spread', label: 'Spread' },
   { id: 'custom', label: 'Custom' },
 ] as const;
 
@@ -23,6 +28,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
   const [countFilter, setCountFilter] = useState<number | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [mirror, setMirror] = useState(false);
+  const [flip, setFlip] = useState(false);
 
   if (!isOpen) return null;
 
@@ -31,12 +37,15 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
     const isCustom = t.id.startsWith('custom-');
     if (category === 'custom' && !isCustom) return false;
     if (category !== 'all' && category !== 'custom' && t.category !== category) return false;
-    if (countFilter !== null && t.slots.length !== countFilter) return false;
+    const count = t.photoCount ?? t.slots.length;
+    if (countFilter !== null && count !== countFilter) return false;
     return true;
   });
 
   // Group by photo count for the count filter
-  const counts = [...new Set(allLayouts.map((t) => t.slots.length))].sort((a, b) => a - b);
+  const counts = [...new Set(allLayouts.map((t) => t.photoCount ?? t.slots.length))].sort(
+    (a, b) => a - b,
+  );
 
   return (
     <div
@@ -113,10 +122,22 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                   ? 'bg-accent text-white'
                   : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
               }`}
-              title="Mirror the layout horizontally when applying"
+              title="Mirror horizontally when applying (spread templates swap page sides)"
             >
               <FlipHorizontal2 size={12} />
               Mirror
+            </button>
+            <button
+              onClick={() => setFlip((f) => !f)}
+              className={`px-2.5 py-1 rounded text-xs cursor-pointer transition-colors flex items-center gap-1 ${
+                flip
+                  ? 'bg-accent text-white'
+                  : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+              }`}
+              title="Flip vertically when applying (composes with Mirror for 180° rotation)"
+            >
+              <FlipVertical2 size={12} />
+              Flip
             </button>
           </div>
         </div>
@@ -133,9 +154,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                 >
                   <button
                     onClick={() => {
-                      onSelect(
-                        mirror ? { ...template, slots: mirrorSlots(template.slots) } : template,
-                      );
+                      onSelect(mirroredTemplate(template, mirror, flip));
                       onClose();
                     }}
                     className="flex flex-col items-center gap-2 w-full cursor-pointer text-left"
@@ -205,7 +224,8 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
 
         {/* Footer hint */}
         <div className="px-5 py-3 border-t border-border text-xs text-text-muted text-center">
-          Click a template to apply it to the current page · {filtered.length} templates
+          Click a template to apply it · page templates fill the current page, spread templates fill
+          both facing pages · {filtered.length} templates
         </div>
       </div>
     </div>

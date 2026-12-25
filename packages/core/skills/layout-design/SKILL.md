@@ -133,12 +133,30 @@ tools and the editor UI — they cannot drift apart:
   target in a slot are SKIPPED with a warning — never placed blurry.
   `photobook_fill_spread` / `photobook_apply_layout` / `photobook_auto_layout`
   accept `minDpi` (0 disables). The UI Layout Picker skips and shows a toast.
-- **Mirroring** (`mirror: true` / the UI's Mirror toggle): flips template
-  geometry horizontally (`x' = 1 − x − width`) so asymmetric layouts can face
-  either way.
-- **Spread-level templates** (category `spread`, e.g. `spread-hero-stack`,
-  `spread-duo-duo`, `spread-full-single`): define per-page geometry for BOTH
-  facing pages — design spreads, not isolated pages. List them with
-  `photobook_list_templates` (category `spread`).
+- **Mirroring** (`mirror` / the UI's Mirror toggle): page templates mirror
+  WITHIN the page (`x' = 1 − x − width`); spread templates SWAP THE PAGE SIDES
+  (a hero that was left moves right) plus mirror within each page — Taiwan
+  doctrine: a full-page design can sit left OR right, chosen per photos and
+  pace. `mirrorY` (UI: Flip toggle) flips vertically; the two compose to a
+  180° rotation — grids/clouds with 4+ photos can be mirrored along both axes.
+- **Aspect-closeness assignment**: within an orientation class, each photo is
+  matched to the slot whose aspect is closest (minimizes crop) — layouts bring
+  their own frame aspects; pick the fitting one per photo. Opposite-type
+  frames (landscape photo in portrait slot) are still avoided.
+- **Crop guard** (`maxCrop`, default 0 = off): opt-in cap on fill-crop per
+  placement (e.g. 0.08 for strict flows). Taiwan-style layouts tolerate
+  moderate crop — raise deliberately. Square frames for circular subjects are
+  fine; people/buildings don't survive square crops.
+- **Spread-level templates** (category `spread`): define per-page geometry for
+  BOTH facing pages — design spreads, not isolated pages. Vocabulary includes
+  `spread-hero-stack`, `spread-duo-duo`, `spread-full-single`,
+  `spread-fullpage-pair`, `spread-single-hero` (hero + empty breathing page),
+  `spread-landscape-pair`. Page-level Taiwan vocabulary: `single-landscape-top`,
+  `trio-hero-stack`, `cloud-4`. List them with `photobook_list_templates`
+  (category `spread`).
+- **One template list**: the editor UI derives its picker list from core's
+  LAYOUT_TEMPLATES (no more divergent hardcoded list); custom user layouts
+  (localStorage) are appended. Spread templates in the UI fill both facing
+  pages; the picker's Mirror toggle swaps their sides.
 - **After any layout operation, run `photobook_audit`** (see the
   `quality-guard` skill) and fix mechanical violations before presenting.
