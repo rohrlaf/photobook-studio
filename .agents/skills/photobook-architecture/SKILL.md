@@ -52,8 +52,8 @@ Anything visualized in the editor must match the export math **exactly**:
   Transparent PNGs flatten onto page white on export (JPEG has no alpha;
   the default flatten background is black — a transparent map would print
   as a black box).
-- **PDF QA helpers**: `scripts/verify-pdf.cjs <file.pdf>...` (embedded fonts,
-  ToUnicode maps, text operators) and `scripts/extract-pages.cjs <in.pdf>
+- **PDF QA helpers**: `scripts/verify-pdf.mjs <file.pdf>...` (embedded fonts,
+  ToUnicode maps, text operators) and `scripts/extract-pages.mjs <in.pdf>
   <out.pdf> <pageIndex0>...` (single-page extraction for visual checks via
   `qlmanage`). Both resolve `pdf-lib` from `packages/core` automatically —
   run them from anywhere inside the repo.

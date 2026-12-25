@@ -1,10 +1,17 @@
 // Structural verification of exported PDFs: counts embedded TrueType font
 // subsets (FontFile2), ToUnicode maps (=> searchable text) and text-showing
 // operators (Tj/TJ) by decompressing content streams.
-// Usage: node verify-pdf.cjs <file.pdf> [<file2.pdf> ...]
-const fs = require('fs');
-const zlib = require('zlib');
-const path = require('path');
+// Usage: node verify-pdf.mjs <file.pdf> [<file2.pdf> ...]
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
+
+// MJS script (repo convention: no CJS). createRequire keeps loading CJS
+// dependencies (pdf-lib) exactly like the old require() calls.
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import zlib from 'zlib';
 
 // pdf-lib is a dependency of packages/core, not of the repo root — and node
 // resolves modules relative to THIS script's path, not the cwd. Walk up from
