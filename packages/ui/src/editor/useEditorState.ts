@@ -151,6 +151,8 @@ export interface EditorActions {
   dragSelection: (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => void;
   /** Fine-position the selection with keyboard arrows (no snapping). */
   nudgeSelection: (dx: number, dy: number) => void;
+  /** Clamp selected frames into their current pages after a move drag. */
+  finalizeDrag: () => void;
   resizeFrameAbsolute: (
     pageIndex: number,
     frameId: string,
@@ -233,6 +235,12 @@ export function useEditorState(
   initialPosition?: { spreadIndex?: number; pageIndex?: number },
 ) {
   const [doc, setDoc] = useState<EditorDoc>(initialDoc);
+  // Latest-doc ref: endTransaction must see mutations applied earlier in the
+  // SAME event handler (e.g. finalizeDrag's clamp before the history push) —
+  // the closure `doc` would be one render stale. The canvas flushSyncs those
+  // mutations so this ref is current by the time endTransaction runs.
+  const docRef = useRef(doc);
+  docRef.current = doc;
   // Photos with placements derived from the LIVE editor doc — frames are the
   // single source of truth, so the sidebar list updates immediately when
   // frames are added/removed/edited (previously placements were frozen at
@@ -309,14 +317,17 @@ export function useEditorState(
 
   const endTransaction = useCallback(() => {
     if (transactionStartRef.current) {
+      // Read the latest doc via ref (see docRef) — the closure doc can be one
+      // render stale when a mutation and endTransaction share a handler.
+      const latest = docRef.current;
       // Only push if the doc actually changed
       const start = JSON.stringify(transactionStartRef.current);
-      const end = JSON.stringify(doc);
+      const end = JSON.stringify(latest);
       if (start !== end) {
         // Replace the last history entry (which is the pre-drag state) and push new
         setHistory((prev) => {
           const trimmed = prev.slice(0, historyIndex + 1);
-          const next = [...trimmed, JSON.parse(JSON.stringify(doc))];
+          const next = [...trimmed, JSON.parse(JSON.stringify(latest))];
           if (next.length > MAX_HISTORY) next.shift();
           setHistoryIndex(next.length - 1);
           return next;
@@ -325,7 +336,7 @@ export function useEditorState(
       transactionStartRef.current = null;
     }
     setSnapLines([]);
-  }, [doc, historyIndex]);
+  }, [historyIndex]);
 
   const currentSpread = doc.spreads[currentSpreadIndex];
 
@@ -595,6 +606,7 @@ export function useEditorState(
   const dragSelection = useCallback(
     (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => {
       const lines: SnapLine[] = [];
+      const movedPage = new Map<string, number>(); // frameId -> new pageIndex
       mutateDoc((next) => {
         const spread = next.spreads[currentSpreadIndex];
         if (!spread || !origin.length) return;
@@ -611,16 +623,24 @@ export function useEditorState(
           acc += panelWidth(p);
         }
 
-        // Resolve moving frames against the live doc
+        // Resolve moving frames against the live doc. Search ALL pages: a
+        // frame that crossed the gutter mid-drag now lives on the other page
+        // (its origin ref still points at the old page). Position math below
+        // always uses the ORIGIN page offset + origin x (absolute spread
+        // coords), so re-homing mid-drag does not disturb the drag.
         const moving: {
           o: FrameRef & { x: number; y: number };
           f: EditorFrame;
-          pageIndex: number;
+          curPage: number;
         }[] = [];
         origin.forEach((o) => {
-          const page = spread.pages[o.pageIndex];
-          const f = page?.frames.find((fr) => fr.id === o.frameId);
-          if (f) moving.push({ o, f, pageIndex: o.pageIndex });
+          for (let i = 0; i < spread.pages.length; i++) {
+            const f = spread.pages[i].frames.find((fr) => fr.id === o.frameId);
+            if (f) {
+              moving.push({ o, f, curPage: i });
+              break;
+            }
+          }
         });
         if (!moving.length) return;
         const movingIds = new Set(moving.map((m) => m.o.frameId));
@@ -631,7 +651,7 @@ export function useEditorState(
           maxX = -Infinity,
           maxY = -Infinity;
         for (const m of moving) {
-          const sx = offsets[m.pageIndex] + m.o.x + dx;
+          const sx = offsets[m.o.pageIndex] + m.o.x + dx;
           const sy = m.o.y + dy;
           minX = Math.min(minX, sx);
           maxX = Math.max(maxX, sx + m.f.width);
@@ -740,21 +760,129 @@ export function useEditorState(
           });
         }
 
-        // Apply the adjusted delta to every moving frame, clamped per page
+        // Final delta after snapping
+        let fdx = dx + adjDX;
+        let fdy = dy + adjDY;
+
+        // Union bounds at ORIGIN (no delta), in spread coordinates
+        let oMinX = Infinity,
+          oMinY = Infinity,
+          oMaxX = -Infinity,
+          oMaxY = -Infinity;
         for (const m of moving) {
-          const w = panelWidth(spread.pages[m.pageIndex]);
-          m.f.x = Math.max(0, Math.min(w - m.f.width, m.o.x + dx + adjDX));
-          m.f.y = Math.max(0, Math.min(pageH - m.f.height, m.o.y + dy + adjDY));
+          const sx = offsets[m.o.pageIndex] + m.o.x;
+          oMinX = Math.min(oMinX, sx);
+          oMaxX = Math.max(oMaxX, sx + m.f.width);
+          oMinY = Math.min(oMinY, m.o.y);
+          oMaxY = Math.max(oMaxY, m.o.y + m.f.height);
+        }
+        const spreadW =
+          offsets[offsets.length - 1] + panelWidth(spread.pages[spread.pages.length - 1]);
+
+        // Union clamp: clamp the DELTA once so the whole selection keeps its
+        // shape at the spread borders. Per-frame clamping used to collapse
+        // the selection against the page edge (frames piled up, relative
+        // positions destroyed) — Robert's "selection collapses" feedback.
+        fdx = Math.max(-oMinX, Math.min(spreadW - oMaxX, fdx));
+        fdy = Math.max(-oMinY, Math.min(pageH - oMaxY, fdy));
+
+        // Cross-page moving (content spreads only): a frame whose center
+        // crosses the gutter is re-homed to the other page. Pano halves
+        // (offset/contentScale frames = two halves of one spread-spanning
+        // photo) are page-locked and keep their per-page clamp.
+        const isContentSpread =
+          spread.pages.length === 2 && spread.pages.every((p) => p.number !== -1);
+        for (const m of moving) {
+          const c = m.f.content as any;
+          const panoLocked =
+            m.f.content.type === 'image' &&
+            (c.offsetX !== undefined || c.contentScale !== undefined);
+          const spreadX = offsets[m.o.pageIndex] + m.o.x + fdx;
+          const spreadY = m.o.y + fdy;
+          if (panoLocked || !isContentSpread) {
+            const w = panelWidth(spread.pages[m.curPage]);
+            m.f.x = Math.max(0, Math.min(w - m.f.width, m.o.x + fdx));
+            m.f.y = Math.max(0, Math.min(pageH - m.f.height, spreadY));
+            continue;
+          }
+          // Target page by frame center in spread coords. No per-page clamp
+          // during the drag (the frame may transiently overhang the gutter,
+          // clipped by the page) — finalizeDrag() clamps on mouse-up.
+          const centerX2 = spreadX + m.f.width / 2;
+          let target = m.curPage;
+          for (let i = 0; i < spread.pages.length; i++) {
+            const w = panelWidth(spread.pages[i]);
+            if (centerX2 >= offsets[i] && centerX2 < offsets[i] + w) {
+              target = i;
+              break;
+            }
+          }
+          if (target !== m.curPage) {
+            const from = spread.pages[m.curPage];
+            const to = spread.pages[target];
+            from.frames = from.frames.filter((fr) => fr.id !== m.f.id);
+            to.frames.push(m.f);
+            movedPage.set(m.f.id, target);
+            // Keep photo placement metadata in sync (photo panel state)
+            if (m.f.content.type === 'image') {
+              const pid = (m.f.content as any).photoId;
+              for (const col of (next as any).collections ?? []) {
+                const ph = (col.photos ?? []).find((p: any) => p.id === pid);
+                const pl = ph?.placements?.find((x: any) => x.frameId === m.f.id);
+                if (pl) {
+                  pl.pageId = to.id;
+                  pl.pageNumber = to.number;
+                }
+              }
+            }
+          }
+          m.f.x = spreadX - offsets[target];
+          m.f.y = spreadY;
         }
       });
+      // Selection refs must follow frames that crossed the gutter, otherwise
+      // the next drag/nudge would look them up on the wrong page.
+      if (movedPage.size) {
+        setSelectedFrames((prev) =>
+          prev.map((r) =>
+            movedPage.has(r.frameId) ? { ...r, pageIndex: movedPage.get(r.frameId)! } : r,
+          ),
+        );
+        if (selectedFrameId && movedPage.has(selectedFrameId)) {
+          setSelectedPageIndex(movedPage.get(selectedFrameId)!);
+        }
+      }
       setSnapLines(lines);
     },
-    [currentSpreadIndex, snapToGrid, gridSize, mutateDoc],
+    [currentSpreadIndex, snapToGrid, gridSize, mutateDoc, selectedFrameId],
   );
+
+  // finalizeDrag: on mouse-up, clamp every selected frame into its current
+  // page (during the drag a frame may transiently overhang the gutter while
+  // crossing). Called by the canvas after a move drag ends.
+  const finalizeDrag = useCallback(() => {
+    if (!selectedFrames.length) return;
+    mutateDoc((next) => {
+      const spread = next.spreads[currentSpreadIndex];
+      if (!spread) return;
+      const pageW = next.pageWidth;
+      const pageH = next.pageHeight;
+      for (const r of selectedFrames) {
+        const page = spread.pages[r.pageIndex];
+        const f = page?.frames.find((fr) => fr.id === r.frameId);
+        if (!f) continue;
+        const w = page.number === -1 ? next.spineWidth || 20 : pageW;
+        f.x = Math.max(0, Math.min(w - f.width, f.x));
+        f.y = Math.max(0, Math.min(pageH - f.height, f.y));
+      }
+    });
+  }, [selectedFrames, currentSpreadIndex, mutateDoc]);
 
   // nudgeSelection: keyboard fine-positioning (arrow keys). No snapping —
   // free 1pt (or 10pt with Shift) steps; history coalescing is handled by
-  // the caller via beginTransaction/endTransaction.
+  // the caller via beginTransaction/endTransaction. The delta is clamped to
+  // the INTERSECTION of all frames' allowed ranges, so the selection keeps
+  // its shape at page borders instead of collapsing frame-by-frame.
   const nudgeSelection = useCallback(
     (dx: number, dy: number) => {
       if (!selectedFrames.length) return;
@@ -763,13 +891,28 @@ export function useEditorState(
         if (!spread) return;
         const pageW = next.pageWidth;
         const pageH = next.pageHeight;
+        const items: { f: EditorFrame; w: number }[] = [];
+        let loX = -Infinity,
+          hiX = Infinity,
+          loY = -Infinity,
+          hiY = Infinity;
         for (const r of selectedFrames) {
           const page = spread.pages[r.pageIndex];
           const f = page?.frames.find((fr) => fr.id === r.frameId);
-          if (!f) continue;
+          if (!f || !page) continue;
           const w = page.number === -1 ? next.spineWidth || 20 : pageW;
-          f.x = Math.max(0, Math.min(w - f.width, f.x + dx));
-          f.y = Math.max(0, Math.min(pageH - f.height, f.y + dy));
+          items.push({ f, w });
+          loX = Math.max(loX, -f.x);
+          hiX = Math.min(hiX, w - f.width - f.x);
+          loY = Math.max(loY, -f.y);
+          hiY = Math.min(hiY, pageH - f.height - f.y);
+        }
+        if (!items.length) return;
+        const ddx = Math.max(loX, Math.min(hiX, dx));
+        const ddy = Math.max(loY, Math.min(hiY, dy));
+        for (const { f } of items) {
+          f.x += ddx;
+          f.y += ddy;
         }
       });
     },
@@ -1601,6 +1744,7 @@ export function useEditorState(
     setFramePosition,
     dragSelection,
     nudgeSelection,
+    finalizeDrag,
     resizeFrameAbsolute,
     resizeFrame,
     panContent,
