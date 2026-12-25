@@ -105,6 +105,9 @@ export interface EditorState {
   currentSpreadIndex: number;
   selectedFrameId: string | null;
   selectedPageIndex: number; // which page in the spread (0 or 1)
+  /** Full multi-selection (includes the primary frame). Cmd/Ctrl+click or
+   *  Shift+click toggles membership; dragging any selected frame moves all. */
+  selectedFrames: FrameRef[];
   zoom: number;
   panX: number;
   panY: number;
@@ -116,6 +119,12 @@ export interface EditorState {
   snapLines: SnapLine[];
 }
 
+/** A frame reference within the current spread (page index + frame id). */
+export interface FrameRef {
+  frameId: string;
+  pageIndex: number;
+}
+
 export interface SnapLine {
   orientation: 'horizontal' | 'vertical';
   position: number; // in points from page top-left
@@ -125,12 +134,21 @@ export interface SnapLine {
 export interface EditorActions {
   setDoc: (doc: EditorDoc) => void;
   setCurrentSpread: (index: number) => void;
-  selectFrame: (frameId: string | null, pageIndex?: number) => void;
+  selectFrame: (frameId: string | null, pageIndex?: number, additive?: boolean) => void;
   addFrame: (pageIndex: number, frame: Omit<EditorFrame, 'id'>) => string;
   updateFrame: (pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => void;
   updateFrameLive: (pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => void;
   removeFrame: (pageIndex: number, frameId: string) => void;
+  /** Remove several frames at once (multi-selection delete), one history entry. */
+  removeFrames: (refs: FrameRef[]) => void;
   setFramePosition: (pageIndex: number, frameId: string, x: number, y: number) => void;
+  /** Drag the whole selection: origin snapshots + total mouse delta (pt).
+   *  Snaps the selection's union bbox against both pages of the spread
+   *  (edges, centers, gutter, equal-gap midpoints) and moves every selected
+   *  frame by the same adjusted delta. */
+  dragSelection: (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => void;
+  /** Fine-position the selection with keyboard arrows (no snapping). */
+  nudgeSelection: (dx: number, dy: number) => void;
   resizeFrameAbsolute: (
     pageIndex: number,
     frameId: string,
@@ -244,6 +262,7 @@ export function useEditorState(
   );
   const [currentSpreadIndex, setCurrentSpreadIndex] = useState(initialSpread);
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
+  const [selectedFrames, setSelectedFrames] = useState<FrameRef[]>([]);
   const [selectedPageIndex, setSelectedPageIndex] = useState(() =>
     Math.max(
       0,
@@ -327,14 +346,49 @@ export function useEditorState(
     (index: number) => {
       setCurrentSpreadIndex(Math.max(0, Math.min(doc.spreads.length - 1, index)));
       setSelectedFrameId(null);
+      setSelectedFrames([]);
     },
     [doc.spreads.length],
   );
 
-  const selectFrame = useCallback((frameId: string | null, pageIndex = 0) => {
-    setSelectedFrameId(frameId);
-    if (frameId) setSelectedPageIndex(pageIndex);
-  }, []);
+  // selectFrame: plain click replaces the selection with a single frame;
+  // additive (Cmd/Ctrl/Shift+click) toggles the frame in the multi-selection.
+  // The primary selection (selectedFrameId/selectedPageIndex) always tracks
+  // the most recently clicked frame so existing single-frame UI keeps working.
+  const selectFrame = useCallback(
+    (frameId: string | null, pageIndex = 0, additive = false) => {
+      if (!frameId) {
+        setSelectedFrameId(null);
+        setSelectedFrames([]);
+        return;
+      }
+      if (!additive) {
+        setSelectedFrameId(frameId);
+        setSelectedPageIndex(pageIndex);
+        setSelectedFrames([{ frameId, pageIndex }]);
+        return;
+      }
+      const exists = selectedFrames.some((f) => f.frameId === frameId && f.pageIndex === pageIndex);
+      const next = exists
+        ? selectedFrames.filter((f) => !(f.frameId === frameId && f.pageIndex === pageIndex))
+        : [...selectedFrames, { frameId, pageIndex }];
+      setSelectedFrames(next);
+      if (!exists) {
+        setSelectedFrameId(frameId);
+        setSelectedPageIndex(pageIndex);
+      } else if (selectedFrameId === frameId && selectedPageIndex === pageIndex) {
+        // Primary was toggled off — hand primary to the last remaining frame
+        const last = next[next.length - 1];
+        if (last) {
+          setSelectedFrameId(last.frameId);
+          setSelectedPageIndex(last.pageIndex);
+        } else {
+          setSelectedFrameId(null);
+        }
+      }
+    },
+    [selectedFrames, selectedFrameId, selectedPageIndex],
+  );
 
   // Helper: mutate doc immutably without pushing history (for drag operations)
   const mutateDoc = useCallback((fn: (draft: EditorDoc) => void) => {
@@ -411,8 +465,30 @@ export function useEditorState(
         page.frames = page.frames.filter((f) => f.id !== frameId);
       });
       if (selectedFrameId === frameId) setSelectedFrameId(null);
+      setSelectedFrames((prev) =>
+        prev.filter((f) => !(f.frameId === frameId && f.pageIndex === pageIndex)),
+      );
     },
     [currentSpreadIndex, selectedFrameId, mutateDocWithHistory],
+  );
+
+  // removeFrames: multi-selection delete as ONE history entry. After removal
+  // the selection is cleared (primary included) so no dangling refs remain.
+  const removeFrames = useCallback(
+    (refs: FrameRef[]) => {
+      if (!refs.length) return;
+      mutateDocWithHistory((next) => {
+        const spread = next.spreads[currentSpreadIndex];
+        if (!spread) return;
+        for (const r of refs) {
+          const page = spread.pages[r.pageIndex];
+          if (page) page.frames = page.frames.filter((f) => f.id !== r.frameId);
+        }
+      });
+      setSelectedFrameId(null);
+      setSelectedFrames([]);
+    },
+    [currentSpreadIndex, mutateDocWithHistory],
   );
 
   // setFramePosition: absolute positioning — used during drag.
@@ -501,6 +577,201 @@ export function useEditorState(
       setSnapLines(lines);
     },
     [currentSpreadIndex, snapToGrid, gridSize, mutateDoc],
+  );
+
+  // dragSelection: move the whole multi-selection by a total mouse delta.
+  // Snapping works on the selection's UNION bounding box (in spread
+  // coordinates) against targets from BOTH pages of the spread:
+  //  - page outer edges, page centers, and the gutter (spread center),
+  //  - every other frame's left/center/right + top/center/bottom edges,
+  //  - equal-gap midpoints: the union center snaps to the midpoint between
+  //    any two adjacent vertical (or horizontal) edges, which makes the gaps
+  //    on both sides equal (rows, columns, and gaps to page edges).
+  // The winning snap delta is applied to every selected frame equally, so
+  // relative positions inside the selection never change. Each frame is
+  // clamped into its own page afterwards.
+  const dragSelection = useCallback(
+    (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => {
+      const lines: SnapLine[] = [];
+      mutateDoc((next) => {
+        const spread = next.spreads[currentSpreadIndex];
+        if (!spread || !origin.length) return;
+        const pageW = next.pageWidth;
+        const pageH = next.pageHeight;
+
+        // Panel geometry in spread coordinates (cover spreads include the
+        // spine panel, which is narrower than a page).
+        const panelWidth = (p: EditorPage) => (p.number === -1 ? next.spineWidth || 20 : pageW);
+        const offsets: number[] = [];
+        let acc = 0;
+        for (const p of spread.pages) {
+          offsets.push(acc);
+          acc += panelWidth(p);
+        }
+
+        // Resolve moving frames against the live doc
+        const moving: {
+          o: FrameRef & { x: number; y: number };
+          f: EditorFrame;
+          pageIndex: number;
+        }[] = [];
+        origin.forEach((o) => {
+          const page = spread.pages[o.pageIndex];
+          const f = page?.frames.find((fr) => fr.id === o.frameId);
+          if (f) moving.push({ o, f, pageIndex: o.pageIndex });
+        });
+        if (!moving.length) return;
+        const movingIds = new Set(moving.map((m) => m.o.frameId));
+
+        // Union bbox at the target position, in spread coordinates
+        let minX = Infinity,
+          minY = Infinity,
+          maxX = -Infinity,
+          maxY = -Infinity;
+        for (const m of moving) {
+          const sx = offsets[m.pageIndex] + m.o.x + dx;
+          const sy = m.o.y + dy;
+          minX = Math.min(minX, sx);
+          maxX = Math.max(maxX, sx + m.f.width);
+          minY = Math.min(minY, sy);
+          maxY = Math.max(maxY, sy + m.f.height);
+        }
+        const unionW = maxX - minX;
+        const unionH = maxY - minY;
+        const centerX = minX + unionW / 2;
+        const centerY = minY + unionH / 2;
+
+        // Snap targets in spread coordinates
+        const xTargets: number[] = [];
+        const yTargets: number[] = [0, pageH / 2, pageH];
+        const xEdges: number[] = []; // for equal-gap midpoints
+        const yEdges: number[] = [];
+        spread.pages.forEach((p, i) => {
+          const w = panelWidth(p);
+          xTargets.push(offsets[i], offsets[i] + w / 2, offsets[i] + w);
+          xEdges.push(offsets[i], offsets[i] + w);
+          yEdges.push(0, pageH);
+          for (const f of p.frames) {
+            if (movingIds.has(f.id)) continue;
+            const fx = offsets[i] + f.x;
+            xTargets.push(fx, fx + f.width / 2, fx + f.width);
+            xEdges.push(fx, fx + f.width);
+            yTargets.push(f.y, f.y + f.height / 2, f.y + f.height);
+            yEdges.push(f.y, f.y + f.height);
+          }
+        });
+
+        const SNAP = 8; // pt — same threshold as single-frame dragging
+        // Wrapper object (not `let`): TS control-flow analysis cannot track
+        // assignments made inside the consider closures below.
+        const best: {
+          x: { d: number; line: number } | null;
+          y: { d: number; line: number } | null;
+        } = {
+          x: null,
+          y: null,
+        };
+        const considerX = (target: number, edgePos: number) => {
+          const d = target - edgePos;
+          if (Math.abs(d) <= SNAP && (!best.x || Math.abs(d) < Math.abs(best.x.d))) {
+            best.x = { d, line: target };
+          }
+        };
+        const considerY = (target: number, edgePos: number) => {
+          const d = target - edgePos;
+          if (Math.abs(d) <= SNAP && (!best.y || Math.abs(d) < Math.abs(best.y.d))) {
+            best.y = { d, line: target };
+          }
+        };
+        for (const t of xTargets) {
+          considerX(t, minX);
+          considerX(t, centerX);
+          considerX(t, maxX);
+        }
+        for (const t of yTargets) {
+          considerY(t, minY);
+          considerY(t, centerY);
+          considerY(t, maxY);
+        }
+        // Equal-gap midpoints between adjacent edges (rows/columns/page edges)
+        const uniqSorted = (arr: number[]) =>
+          [...new Set(arr.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
+        const xs = uniqSorted(xEdges);
+        for (let i = 0; i + 1 < xs.length; i++) {
+          const mid = (xs[i] + xs[i + 1]) / 2;
+          // only meaningful when the union actually fits between the edges
+          if (unionW <= xs[i + 1] - xs[i] + SNAP) considerX(mid, centerX);
+        }
+        const ys = uniqSorted(yEdges);
+        for (let i = 0; i + 1 < ys.length; i++) {
+          const mid = (ys[i] + ys[i + 1]) / 2;
+          if (unionH <= ys[i + 1] - ys[i] + SNAP) considerY(mid, centerY);
+        }
+
+        const adjDX = best.x
+          ? best.x.d
+          : snapToGrid
+            ? Math.round(minX / gridSize) * gridSize - minX
+            : 0;
+        const adjDY = best.y
+          ? best.y.d
+          : snapToGrid
+            ? Math.round(minY / gridSize) * gridSize - minY
+            : 0;
+
+        // Guide lines: render on every page the line crosses (spread-wide
+        // alignment shows on both pages)
+        if (best.x) {
+          const line = best.x.line;
+          spread.pages.forEach((p, i) => {
+            const w = panelWidth(p);
+            const local = line - offsets[i];
+            if (local >= -0.01 && local <= w + 0.01) {
+              lines.push({ orientation: 'vertical', position: local, pageIndex: i });
+            }
+          });
+        }
+        if (best.y) {
+          const line = best.y.line;
+          spread.pages.forEach((_p, i) => {
+            lines.push({ orientation: 'horizontal', position: line, pageIndex: i });
+          });
+        }
+
+        // Apply the adjusted delta to every moving frame, clamped per page
+        for (const m of moving) {
+          const w = panelWidth(spread.pages[m.pageIndex]);
+          m.f.x = Math.max(0, Math.min(w - m.f.width, m.o.x + dx + adjDX));
+          m.f.y = Math.max(0, Math.min(pageH - m.f.height, m.o.y + dy + adjDY));
+        }
+      });
+      setSnapLines(lines);
+    },
+    [currentSpreadIndex, snapToGrid, gridSize, mutateDoc],
+  );
+
+  // nudgeSelection: keyboard fine-positioning (arrow keys). No snapping —
+  // free 1pt (or 10pt with Shift) steps; history coalescing is handled by
+  // the caller via beginTransaction/endTransaction.
+  const nudgeSelection = useCallback(
+    (dx: number, dy: number) => {
+      if (!selectedFrames.length) return;
+      mutateDoc((next) => {
+        const spread = next.spreads[currentSpreadIndex];
+        if (!spread) return;
+        const pageW = next.pageWidth;
+        const pageH = next.pageHeight;
+        for (const r of selectedFrames) {
+          const page = spread.pages[r.pageIndex];
+          const f = page?.frames.find((fr) => fr.id === r.frameId);
+          if (!f) continue;
+          const w = page.number === -1 ? next.spineWidth || 20 : pageW;
+          f.x = Math.max(0, Math.min(w - f.width, f.x + dx));
+          f.y = Math.max(0, Math.min(pageH - f.height, f.y + dy));
+        }
+      });
+    },
+    [selectedFrames, currentSpreadIndex, mutateDoc],
   );
 
   // panContent: move the image inside its frame (crop position)
@@ -978,6 +1249,7 @@ export function useEditorState(
         setCurrentSpreadIndex(Math.max(0, currentSpreadIndex - 1));
       }
       setSelectedFrameId(null);
+      setSelectedFrames([]);
     },
     [doc.spreads, currentSpreadIndex, mutateDocWithHistory],
   );
@@ -1303,6 +1575,7 @@ export function useEditorState(
     currentSpreadIndex,
     selectedFrameId,
     selectedPageIndex,
+    selectedFrames,
     zoom,
     panX,
     panY,
@@ -1322,7 +1595,10 @@ export function useEditorState(
     updateFrame,
     updateFrameLive,
     removeFrame,
+    removeFrames,
     setFramePosition,
+    dragSelection,
+    nudgeSelection,
     resizeFrameAbsolute,
     resizeFrame,
     panContent,

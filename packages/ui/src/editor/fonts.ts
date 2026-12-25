@@ -21,6 +21,12 @@ export const FONT_GROUPS: { label: string; fonts: { value: string; label: string
   {
     label: 'Serif',
     fonts: [
+      // Lora first: it is the book's title face and one of the two families
+      // PDF export embeds as vector subsets (with Inter) — picking it gives
+      // true vector text in the PDF, and documents generated with
+      // 'Lora, Georgia, serif' match this entry exactly (no more cryptic
+      // "(current)" fallback option in the picker).
+      { value: 'Lora, Georgia, serif', label: 'Lora' },
       { value: 'Georgia, serif', label: 'Georgia' },
       { value: "'Times New Roman', Times, serif", label: 'Times New Roman' },
       { value: "Palatino, 'Palatino Linotype', 'Book Antiqua', serif", label: 'Palatino' },
