@@ -1,4 +1,5 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ImageIcon,
   Crop,
@@ -341,8 +342,12 @@ export function EditorCanvas({
       // but grabbing the frame's edge zone (outer 10px) exits edit mode and
       // drags the frame — so the frame stays movable while editing.
       if (editingTextId === frame.id) {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const EDGE = 10;
+        // Use the FRAME's rect (not currentTarget — the move-ring bands and
+        // the textarea are currentTarget and have different rects)
+        const frameEl =
+          (e.currentTarget as HTMLElement).closest?.('[data-frame-id]') ?? e.currentTarget;
+        const rect = (frameEl as HTMLElement).getBoundingClientRect();
+        const EDGE = 12;
         const nearEdge =
           e.clientX - rect.left < EDGE ||
           rect.right - e.clientX < EDGE ||
@@ -374,8 +379,41 @@ export function EditorCanvas({
       const inSelection = selectedFrames.some(
         (f) => f.frameId === frame.id && f.pageIndex === pageIndex,
       );
-      const effectiveSelection = inSelection ? selectedFrames : [{ frameId: frame.id, pageIndex }];
-      if (!inSelection) actions.selectFrame(frame.id, pageIndex);
+      // Pano halves (a spread-spanning photo stored as two offset frames, one
+      // per page) select as ONE unit so they always move together — clicking
+      // either half selects both (Robert: full-spread designs "are split").
+      const c0 = frame.content as any;
+      const isPanoHalf =
+        frame.content.type === 'image' &&
+        (c0.offsetX !== undefined || c0.contentScale !== undefined);
+      let panoSibling: { frameId: string; pageIndex: number } | null = null;
+      if (isPanoHalf && currentSpread) {
+        const pid = c0.photoId;
+        // for-loop (not forEach): TS control-flow analysis tracks assignments
+        // in same-scope loops but not inside callbacks
+        for (let pi = 0; pi < currentSpread.pages.length; pi++) {
+          if (pi === pageIndex || panoSibling) continue;
+          const sib = currentSpread.pages[pi].frames.find(
+            (fr) =>
+              fr.id !== frame.id &&
+              fr.content.type === 'image' &&
+              (fr.content as any).photoId === pid &&
+              ((fr.content as any).offsetX !== undefined ||
+                (fr.content as any).contentScale !== undefined),
+          );
+          if (sib) {
+            panoSibling = { frameId: sib.id, pageIndex: pi };
+            break;
+          }
+        }
+      }
+      const effectiveSelection = inSelection
+        ? selectedFrames
+        : [{ frameId: frame.id, pageIndex }, ...(panoSibling ? [panoSibling] : [])];
+      if (!inSelection) {
+        actions.selectFrame(frame.id, pageIndex);
+        if (panoSibling) actions.selectFrame(panoSibling.frameId, panoSibling.pageIndex, true);
+      }
 
       const content = frame.content;
       // Option/Alt+drag on an image frame starts a photo swap drag instead of
@@ -459,6 +497,7 @@ export function EditorCanvas({
       state.photos,
       state.doc,
       state.currentSpreadIndex,
+      currentSpread,
       bakeAnchor,
       exitEditMode,
       selectedFrameId,
@@ -668,6 +707,11 @@ export function EditorCanvas({
         }
         setSwapDrag(null);
       }
+      // Clamp frames into their pages after a move drag (during the drag a
+      // frame may transiently overhang the gutter while crossing pages).
+      // flushSync so endTransaction (via docRef) sees the clamped doc in the
+      // same handler — otherwise the history entry would miss the clamp.
+      if (isDragging) flushSync(() => actions.finalizeDrag());
       if (isDragging || isResizing || isPanningContent) {
         actions.endTransaction();
       }
@@ -1065,6 +1109,38 @@ export function EditorCanvas({
     return 'Cover';
   };
 
+  // Union bbox of the multi-selection, in spread-container px. Drawn as an
+  // overlay around the OUTER edges of all selected frames (possibly spanning
+  // the gutter) so it is visually clear that the outer edges are what
+  // snapping/anchoring uses. Visual only (pointer-events none) — dragging
+  // still works by grabbing any selected frame.
+  const unionBox = (() => {
+    if (selectedFrames.length < 2 || !currentSpread) return null;
+    const offs: number[] = [];
+    let acc = 0;
+    currentSpread.pages.forEach((_p, i) => {
+      offs.push(acc);
+      acc += getPanelWidth(i);
+    });
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const r of selectedFrames) {
+      const f = currentSpread.pages[r.pageIndex]?.frames.find((fr) => fr.id === r.frameId);
+      if (!f) continue;
+      const sx = offs[r.pageIndex] + f.x * PT_TO_PX * scale;
+      const sy = ohPx + f.y * PT_TO_PX * scale;
+      minX = Math.min(minX, sx);
+      maxX = Math.max(maxX, sx + f.width * PT_TO_PX * scale);
+      minY = Math.min(minY, sy);
+      maxY = Math.max(maxY, sy + f.height * PT_TO_PX * scale);
+    }
+    if (!isFinite(minX)) return null;
+    const pad = 5;
+    return { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
+  })();
+
   // Frame border as { color, width } — drawn as an overlay CHILD (an inset
   // box-shadow paints below the <img> and is invisible on filled photo
   // frames), which also allows per-side control for the cover overhang
@@ -1270,6 +1346,12 @@ export function EditorCanvas({
                       selectedFrames.some(
                         (f) => f.frameId === frame.id && f.pageIndex === pageIndex,
                       );
+                    // Multi-selection: individual chrome (handles, toolbars,
+                    // badges) is hidden and a union bbox around the outer
+                    // edges is drawn instead — it makes clear that the OUTER
+                    // edges are what snapping/anchoring uses (Robert's
+                    // feedback). Membership stays visible via frame borders.
+                    const isMulti = selectedFrames.length > 1;
                     const isEditing = frame.id === editingFrameId;
                     // While this frame's menu is open, let the menu escape the
                     // frame's clip and lift the whole frame above siblings so
@@ -1330,23 +1412,6 @@ export function EditorCanvas({
                                 : frame.content.type === 'text'
                                   ? 'text'
                                   : 'move',
-                        }}
-                        onMouseMove={(e) => {
-                          // Text frames (PowerPoint/Google-Slides model): the
-                          // interior shows the text cursor (click edits text),
-                          // a generous border zone shows the move cursor and
-                          // grabs the frame. Direct style mutation avoids a
-                          // re-render per mousemove; React resets it on the
-                          // next render, which is fine (hover is transient).
-                          if (frame.content.type !== 'text' || isSwapTarget) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const EDGE = 10; // screen px — reliably hittable
-                          const nearEdge =
-                            e.clientX - rect.left < EDGE ||
-                            rect.right - e.clientX < EDGE ||
-                            e.clientY - rect.top < EDGE ||
-                            rect.bottom - e.clientY < EDGE;
-                          e.currentTarget.style.cursor = nearEdge ? 'move' : 'text';
                         }}
                         onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
                         onWheel={(e) => handlePhotoWheel(e, frame, pageIndex)}
@@ -1495,34 +1560,23 @@ export function EditorCanvas({
                                     }}
                                     onMouseDown={(e) => {
                                       // While editing, the textarea covers the
-                                      // whole frame and used to swallow every
-                                      // mousedown — the frame could not be
-                                      // moved at all. Edge zone (outer 10px)
-                                      // now bubbles to the frame handler,
-                                      // which exits edit mode and starts a
-                                      // move drag; the interior keeps native
-                                      // text cursor/selection behavior.
-                                      const rect = e.currentTarget.getBoundingClientRect();
-                                      const EDGE = 10;
+                                      // whole frame. The move-ring bands sit
+                                      // above it and handle edge grabs; this
+                                      // bubbling is a fallback for any edge
+                                      // point the bands miss. Interior clicks
+                                      // keep native text behavior.
+                                      const frameEl =
+                                        (e.currentTarget as HTMLElement).closest?.(
+                                          '[data-frame-id]',
+                                        ) ?? e.currentTarget;
+                                      const rect = (frameEl as HTMLElement).getBoundingClientRect();
+                                      const EDGE = 12;
                                       const nearEdge =
                                         e.clientX - rect.left < EDGE ||
                                         rect.right - e.clientX < EDGE ||
                                         e.clientY - rect.top < EDGE ||
                                         rect.bottom - e.clientY < EDGE;
                                       if (!nearEdge) e.stopPropagation();
-                                    }}
-                                    onMouseMove={(e) => {
-                                      // Cursor feedback while editing: text
-                                      // cursor inside, move cursor on the
-                                      // border zone (matches the frame div).
-                                      const rect = e.currentTarget.getBoundingClientRect();
-                                      const EDGE = 10;
-                                      const nearEdge =
-                                        e.clientX - rect.left < EDGE ||
-                                        rect.right - e.clientX < EDGE ||
-                                        e.clientY - rect.top < EDGE ||
-                                        rect.bottom - e.clientY < EDGE;
-                                      e.currentTarget.style.cursor = nearEdge ? 'move' : 'text';
                                     }}
                                     onDoubleClick={(e) => e.stopPropagation()}
                                     className="absolute inset-0 w-full h-full resize-none outline-none bg-white/85"
@@ -1584,7 +1638,7 @@ export function EditorCanvas({
                         tooltip (click again to close); hovering never opens
                         anything. Low print dpi folds into this badge (orange
                         warning) instead of a separate warning badge. */}
-                        {!isEditing && frame.content.type === 'image' && photo && (
+                        {!isEditing && !isMulti && frame.content.type === 'image' && photo && (
                           <div
                             data-photo-tooltip-trigger
                             className={`absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer transition-opacity ${
@@ -1663,6 +1717,7 @@ export function EditorCanvas({
                         Visible on hover or selected. No native title attributes:
                         they collide with the photo tooltip. */}
                         {!isEditing &&
+                          !isMulti &&
                           (frame.content.type === 'image' || frame.content.type === 'text') && (
                             <div
                               className={`absolute top-1 right-1 z-[200] flex gap-1 transition-opacity ${
@@ -2082,10 +2137,34 @@ export function EditorCanvas({
                           />
                         )}
 
+                        {/* Move ring for text frames — four edge bands (6px
+                            out / 10px in) with a stable move cursor and their
+                            own mousedown. Reliable edge grabbing independent
+                            of the textarea and of re-renders (Robert/Soun:
+                            edge moving was unreliable after typing or
+                            resizing). Sits below the resize handles (z-100)
+                            so corners still resize. */}
+                        {frame.content.type === 'text' &&
+                          [
+                            { left: -6, right: -6, top: -6, height: 16 },
+                            { left: -6, right: -6, bottom: -6, height: 16 },
+                            { top: -6, bottom: -6, left: -6, width: 16 },
+                            { top: -6, bottom: -6, right: -6, width: 16 },
+                          ].map((band, bi) => (
+                            <div
+                              key={`moveband-${bi}`}
+                              className="absolute z-[95]"
+                              style={{ ...band, cursor: 'move' }}
+                              onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
+                            />
+                          ))}
+
                         {/* Resize handles — 20px hit area around a 10px visual
                         dot so the handles are reliably hittable (Soun could
-                        not grab them reliably at 10px) */}
+                        not grab them reliably at 10px). Hidden during
+                        multi-select: the union bbox represents the selection. */}
                         {isSelected &&
+                          !isMulti &&
                           RESIZE_HANDLES.map((handle) => (
                             <div
                               key={handle}
@@ -2508,6 +2587,26 @@ export function EditorCanvas({
             </div>
           );
         })}
+
+        {/* Union bbox of a multi-selection — outline around the OUTER edges
+            of all selected frames (may span the gutter). Visual only: it
+            shows which edges snapping/anchoring uses; dragging still works
+            by grabbing any selected frame. */}
+        {unionBox && (
+          <div
+            className="absolute pointer-events-none z-[150]"
+            style={{
+              left: unionBox.x,
+              top: unionBox.y,
+              width: unionBox.w,
+              height: unionBox.h,
+              border: '1.5px solid var(--color-accent-strong)',
+              borderRadius: 3,
+              background: 'rgba(91, 141, 239, 0.05)',
+              boxShadow: '0 0 0 1px rgba(255,255,255,0.5)',
+            }}
+          />
+        )}
       </div>
 
       {/* Canvas photo tooltip — pinned by clicking the frame badge */}
