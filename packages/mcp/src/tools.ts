@@ -328,7 +328,21 @@ export function registerTools(server: McpServer, ctx: McpContext) {
         mirror: z
           .boolean()
           .optional()
-          .describe('Mirror the template horizontally within each page (default: false)'),
+          .describe(
+            'Mirror horizontally (default: false). For spread templates this SWAPS the page sides; for page templates it mirrors within the page',
+          ),
+        mirrorY: z
+          .boolean()
+          .optional()
+          .describe(
+            'Flip vertically within each page (default: false); composes with mirror for 180° rotation',
+          ),
+        maxCrop: z
+          .number()
+          .optional()
+          .describe(
+            'Maximum fill-crop per placement as a fraction (default: 0 = disabled; e.g. 0.08 for strict flows)',
+          ),
         minDpi: z
           .number()
           .optional()
@@ -337,7 +351,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           ),
       },
     },
-    async ({ spread, collection, template, maxPhotos, mirror, minDpi }) => {
+    async ({ spread, collection, template, maxPhotos, mirror, mirrorY, minDpi, maxCrop }) => {
       try {
         const { doc } = await ensureProject();
         let photos = doc.collections.flatMap((c) => c.photos);
@@ -351,7 +365,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           templateId: template,
           maxPhotos,
           mirror,
+          mirrorY,
           minDpi,
+          maxCrop,
         });
         await persist();
         const lines = [
@@ -531,6 +547,14 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           .boolean()
           .optional()
           .describe('Mirror the template horizontally within the page (default: false)'),
+        mirrorY: z
+          .boolean()
+          .optional()
+          .describe('Flip the template vertically within the page (default: false)'),
+        maxCrop: z
+          .number()
+          .optional()
+          .describe('Maximum fill-crop per placement as a fraction (default: 0 = disabled)'),
         minDpi: z
           .number()
           .optional()
@@ -539,7 +563,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           ),
       },
     },
-    async ({ template, collection, includeUsed, mirror, minDpi }) => {
+    async ({ template, collection, includeUsed, mirror, mirrorY, minDpi, maxCrop }) => {
       try {
         const { doc } = await ensureProject();
         const tmpl = getTemplate(template);
@@ -560,7 +584,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           templateId: template,
           skipUsed: !includeUsed,
           mirror,
+          mirrorY,
           minDpi,
+          maxCrop,
         });
         await persist();
         const lines = [
@@ -589,6 +615,14 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           .boolean()
           .optional()
           .describe('Mirror every applied template horizontally (default: false)'),
+        mirrorY: z
+          .boolean()
+          .optional()
+          .describe('Flip every applied template vertically (default: false)'),
+        maxCrop: z
+          .number()
+          .optional()
+          .describe('Maximum fill-crop per placement as a fraction (default: 0 = disabled)'),
         minDpi: z
           .number()
           .optional()
@@ -597,7 +631,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           ),
       },
     },
-    async ({ collection, mirror, minDpi }) => {
+    async ({ collection, mirror, mirrorY, minDpi, maxCrop }) => {
       try {
         const { doc } = await ensureProject();
         const result = autoLayout(doc, {
@@ -606,7 +640,9 @@ export function registerTools(server: McpServer, ctx: McpContext) {
                 ?.id
             : undefined,
           mirror,
+          mirrorY,
           minDpi,
+          maxCrop,
         });
         await persist();
         if (result.photosPlaced === 0) return textResult('No unused photos.');

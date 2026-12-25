@@ -344,6 +344,91 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     margin: 0,
     spacing: 0,
   },
+
+  // ── Taiwan reference-book vocabulary (Pixum project, maintainer input) ──
+  // Page-level templates. All mirrorable along both axes (mirror + mirrorY).
+  {
+    id: 'single-landscape-top',
+    name: 'Landscape Top',
+    description:
+      'One full-width landscape at the top, white space below (mirrorY flips it to the bottom)',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.5 }],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'trio-hero-stack',
+    name: 'Hero + Two Stacked',
+    description: 'One large photo beside two stacked smaller ones',
+    category: 'editorial',
+    photoCount: 3,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.07, width: 0.55, height: 0.86 },
+      { type: 'image', x: 0.65, y: 0.07, width: 0.28, height: 0.41 },
+      { type: 'image', x: 0.65, y: 0.52, width: 0.28, height: 0.41 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'cloud-4',
+    name: 'Cloud (4)',
+    description: 'Asymmetric four-photo cloud — mirrorable along both axes',
+    category: 'grid',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.07, width: 0.55, height: 0.55 },
+      { type: 'image', x: 0.65, y: 0.07, width: 0.28, height: 0.26 },
+      { type: 'image', x: 0.65, y: 0.36, width: 0.28, height: 0.26 },
+      { type: 'image', x: 0.07, y: 0.65, width: 0.86, height: 0.28 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  // Spread-level Taiwan templates. mirror SWAPS the page sides.
+  {
+    id: 'spread-fullpage-pair',
+    name: 'Two Full Pages (Spread)',
+    description: 'One edge-to-edge photo on each facing page',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-single-hero',
+    name: 'Single Hero + Breathing Page (Spread)',
+    description:
+      'One edge-to-edge photo, facing page left empty — mirror swaps which side the hero sits on',
+    category: 'spread',
+    photoCount: 1,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    pages: [[{ type: 'image', x: 0, y: 0, width: 1, height: 1 }], []],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-landscape-pair',
+    name: 'Two Landscapes Top-Aligned (Spread)',
+    description:
+      'One full-width landscape per page, top-aligned, white below — mirrorY flips to bottom-aligned',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.5 }],
+    pages: [
+      [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.5 }],
+      [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.5 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
 ];
 
 export function getTemplate(id: string): LayoutTemplate | undefined {
@@ -379,6 +464,26 @@ export function mirrorSlots<T extends SlotLike>(slots: T[]): T[] {
   return slots.map((s) => ({ ...s, x: 1 - s.x - s.width }));
 }
 
+/** Flip slots vertically within the page: y' = 1 - y - height. Grids and
+ *  clouds with 4+ photos can be mirrored along BOTH axes (Taiwan reference
+ *  book doctrine) — mirrorSlots + flipSlotsY compose to a 180° rotation. */
+export function flipSlotsY<T extends SlotLike>(slots: T[]): T[] {
+  return slots.map((s) => ({ ...s, y: 1 - s.y - s.height }));
+}
+
+/** Crop of a photo fill-placed into a normalized slot, as a fraction of a
+ *  photo dimension (0 = native aspect match). */
+export function cropForSlot<P extends { aspectRatio: number }>(
+  photo: P,
+  slot: SlotLike,
+  pageWidth: number,
+  pageHeight: number,
+): number {
+  const fa = (slot.width * pageWidth) / (slot.height * pageHeight);
+  const r = fa / photo.aspectRatio;
+  return r >= 1 ? 1 - 1 / r : 1 - r;
+}
+
 /**
  * Orientation-aware photo→slot assignment: portrait photos get portrait
  * slots, landscape photos get landscape slots (a landscape photo crammed
@@ -401,13 +506,32 @@ export function assignPhotosToSlots<T extends SlotLike, P extends { aspectRatio:
   for (const o of ['portrait', 'landscape', 'square'] as const) {
     const photosOfO = photos.filter((p) => orientOf(p.aspectRatio) === o);
     const slotsOfO = slots.filter((s) => !used.has(s) && slotOrient(s) === o);
-    photosOfO.forEach((p, i) => {
-      const s = slotsOfO[i];
-      if (s) {
-        assignment.push({ photo: p, slot: s });
-        used.add(s);
+    // Within an orientation class, match each photo to the slot whose aspect
+    // is CLOSEST to the photo's (minimizes crop) — Taiwan doctrine: layouts
+    // bring their own frame aspects, pick the fitting one for each photo.
+    // Greedy best-match: most-constrained photo (fewest close slots) first.
+    const remaining = [...photosOfO];
+    const free = [...slotsOfO];
+    while (remaining.length > 0 && free.length > 0) {
+      let bestPi = 0;
+      let bestSi = 0;
+      let bestDiff = Infinity;
+      for (let pi = 0; pi < remaining.length; pi++) {
+        for (let si = 0; si < free.length; si++) {
+          const slotAr = (free[si].width * pageWidth) / (free[si].height * pageHeight);
+          const diff = Math.abs(Math.log(slotAr / remaining[pi].aspectRatio));
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            bestPi = pi;
+            bestSi = si;
+          }
+        }
       }
-    });
+      assignment.push({ photo: remaining[bestPi], slot: free[bestSi] });
+      used.add(free[bestSi]);
+      remaining.splice(bestPi, 1);
+      free.splice(bestSi, 1);
+    }
   }
   const assignedPhotos = new Set(assignment.map((a) => a.photo));
   const leftoverPhotos = photos.filter((p) => !assignedPhotos.has(p));
@@ -457,12 +581,24 @@ export interface LayoutOptions {
   skipUsed?: boolean;
   /** Mirror the template horizontally within the page (default: false) */
   mirror?: boolean;
+  /** Flip the template vertically within the page (default: false). Composes
+   *  with mirror for a 180° rotation — grids/clouds with 4+ photos can be
+   *  mirrored along both axes (Taiwan reference doctrine). */
+  mirrorY?: boolean;
   /**
    * Minimum effective print dpi per placement (default: 300, the Saal Digital
    * target). Photos that would print below this are SKIPPED (not placed) and
    * reported in warnings — never placed large and blurry. Set 0 to disable.
    */
   minDpi?: number;
+  /**
+   * Maximum fill-crop per placement as a fraction of a photo dimension
+   * (default: 0 = disabled). Orientation-aware assignment already avoids
+   * opposite-type frames and minimizes crop; set e.g. 0.08 for strict
+   * no-crop flows. Taiwan-style layouts bring their own frame aspects and
+   * tolerate moderate crop — raise it deliberately, not by accident.
+   */
+  maxCrop?: number;
 }
 
 export interface LayoutResult {
@@ -552,9 +688,11 @@ export function applyLayout(
     // orientation-aware (shared helper — same logic the editor UI uses) and
     // DPI-guarded: photos that would print below minDpi are skipped, never
     // placed large and blurry.
-    const slots = options.mirror ? mirrorSlots(template.frames) : template.frames;
+    let slots = options.mirror ? mirrorSlots(template.frames) : template.frames;
+    if (options.mirrorY) slots = flipSlotsY(slots);
     const assignment = assignPhotosToSlots(pagePhotos, slots, pageWidth, pageHeight);
     const minDpi = options.minDpi ?? 300;
+    const maxCrop = options.maxCrop ?? 0;
 
     for (const { photo, slot: templateFrame } of assignment) {
       if (minDpi > 0) {
@@ -563,6 +701,16 @@ export function applyLayout(
           result.warnings = result.warnings ?? [];
           result.warnings.push(
             `Low resolution: "${photo.filename}" would print at ~${Math.round(dpi)} dpi in this slot (target ${minDpi}) — skipped`,
+          );
+          continue;
+        }
+      }
+      if (maxCrop > 0) {
+        const crop = cropForSlot(photo, templateFrame, pageWidth, pageHeight);
+        if (crop > maxCrop) {
+          result.warnings = result.warnings ?? [];
+          result.warnings.push(
+            `Crop: "${photo.filename}" would be cropped ${(crop * 100).toFixed(0)}% in this slot (cap ${maxCrop * 100}%) — skipped`,
           );
           continue;
         }
@@ -668,8 +816,12 @@ export interface AutoLayoutOptions {
   collectionId?: string;
   /** Mirror every applied template horizontally (default: false) */
   mirror?: boolean;
+  /** Flip every applied template vertically (default: false) */
+  mirrorY?: boolean;
   /** Minimum effective print dpi per placement (default: 300; 0 disables) */
   minDpi?: number;
+  /** Maximum fill-crop per placement (default: 0 = disabled) */
+  maxCrop?: number;
 }
 
 /**
@@ -737,7 +889,9 @@ export function autoLayout(doc: PhotobookDocument, options: AutoLayoutOptions = 
       templateId,
       skipUsed: false,
       mirror: options.mirror,
+      mirrorY: options.mirrorY,
       minDpi: options.minDpi,
+      maxCrop: options.maxCrop,
     });
 
     totalResult.pagesCreated += result.pagesCreated;
@@ -816,14 +970,23 @@ export interface FillSpreadOptions {
   templateId: string;
   /** Maximum photos to place (default: all available) */
   maxPhotos?: number;
-  /** Mirror the template horizontally within each page (default: false) */
+  /**
+   * Mirror the template horizontally (default: false). For spread-level
+   * templates (template.pages) this SWAPS the page sides — a hero that was
+   * on the left moves to the right — and mirrors geometry within each page.
+   * For per-page templates it mirrors within each page.
+   */
   mirror?: boolean;
+  /** Flip the template vertically within each page (default: false) */
+  mirrorY?: boolean;
   /**
    * Minimum effective print dpi per placement (default: 300, the Saal Digital
    * target). Photos that would print below this are SKIPPED (not placed) and
    * reported in warnings. Set 0 to disable.
    */
   minDpi?: number;
+  /** Maximum fill-crop per placement (default: 0 = disabled) */
+  maxCrop?: number;
 }
 
 /**
@@ -871,13 +1034,22 @@ export function fillSpread(
 
   // Spread-level templates define per-page geometry (`pages`); per-page
   // templates fall back to `frames` with photoCount photos per page.
-  const framesForPage = (pageIndex: number): TemplateFrame[] =>
-    template.pages?.[pageIndex] ?? template.frames;
+  // Mirroring a spread template SWAPS the page sides (Taiwan doctrine: a
+  // full-page design can sit left OR right, chosen per photos and pace).
+  const pageCount = spread.pages.length;
+  const framesForPage = (pageIndex: number): TemplateFrame[] => {
+    if (template.pages) {
+      const srcIndex = options.mirror ? pageCount - 1 - pageIndex : pageIndex;
+      return template.pages[srcIndex] ?? template.pages[pageIndex] ?? template.frames;
+    }
+    return template.frames;
+  };
 
   let offset = 0;
   spread.pages.forEach((page, pageIndex) => {
     const pageFrames = framesForPage(pageIndex);
-    const slots = options.mirror ? mirrorSlots(pageFrames) : pageFrames;
+    let slots = options.mirror ? mirrorSlots(pageFrames) : pageFrames;
+    if (options.mirrorY) slots = flipSlotsY(slots);
     // Only image slots receive photos (the old positional loop could land a
     // photo on a text-frame slot of editorial templates).
     const imageSlots = slots.filter((f) => f.type === 'image');
@@ -888,12 +1060,22 @@ export function fillSpread(
     // Orientation-aware assignment (shared with applyLayout and the editor
     // UI) + DPI guard: low-res photos are skipped, not placed.
     const assignment = assignPhotosToSlots(batch, imageSlots, pageWidth, pageHeight);
+    const maxCrop = options.maxCrop ?? 0;
     for (const { photo, slot } of assignment) {
       if (minDpi > 0) {
         const dpi = dpiForSlot(photo, slot, pageWidth, pageHeight);
         if (dpi !== null && dpi < minDpi) {
           result.warnings!.push(
             `Low resolution: "${photo.filename}" on page ${page.number} would print at ~${Math.round(dpi)} dpi (target ${minDpi}) — skipped`,
+          );
+          continue;
+        }
+      }
+      if (maxCrop > 0) {
+        const crop = cropForSlot(photo, slot, pageWidth, pageHeight);
+        if (crop > maxCrop) {
+          result.warnings!.push(
+            `Crop: "${photo.filename}" on page ${page.number} would be cropped ${(crop * 100).toFixed(0)}% (cap ${maxCrop * 100}%) — skipped`,
           );
           continue;
         }

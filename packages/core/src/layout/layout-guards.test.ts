@@ -6,6 +6,7 @@ import {
   fillSpread,
   applyLayout,
   mirrorSlots,
+  flipSlotsY,
   assignPhotosToSlots,
   dpiForSlot,
   getTemplate,
@@ -202,5 +203,121 @@ describe('applyLayout with minDpi', () => {
     const result = applyLayout(doc, [low], { templateId: 'full-bleed' });
     expect(result.photosPlaced).toBe(0);
     expect(result.warnings?.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Taiwan doctrine: mirroring, flip, crop', () => {
+  it('flipSlotsY mirrors y: y’ = 1 - y - height', () => {
+    const slots = [{ x: 0.1, y: 0.1, width: 0.8, height: 0.3 }];
+    const flipped = flipSlotsY(slots);
+    expect(flipped[0].y).toBeCloseTo(0.6);
+    expect(flipped[0].x).toBe(0.1);
+  });
+
+  it('mirroring a spread template SWAPS the page sides', () => {
+    // spread-hero-stack: page 0 = 1 hero frame, page 1 = 2 stacked frames.
+    // With mirror: true the hero must move to page 1 (the right side).
+    const doc = makeDoc();
+    const idx = addContentSpread(doc);
+    const photos = [
+      makePhoto('a', 6000, 4000),
+      makePhoto('b', 6000, 4000),
+      makePhoto('c', 6000, 4000),
+    ];
+    addPhotos(doc, photos);
+    const result = fillSpread(doc, idx, photos, {
+      templateId: 'spread-hero-stack',
+      mirror: true,
+    });
+    expect(result.photosPlaced).toBe(3);
+    expect(doc.spreads[idx].pages[0].frames).toHaveLength(2); // stack now left
+    expect(doc.spreads[idx].pages[1].frames).toHaveLength(1); // hero now right
+  });
+
+  it('mirrorY flips geometry within the page', () => {
+    const doc = makeDoc();
+    const idx = addContentSpread(doc);
+    addPhotos(doc, [makePhoto('a', 6000, 4000)]);
+    fillSpread(doc, idx, doc.collections[0].photos, {
+      templateId: 'single-landscape-top',
+      mirrorY: true,
+    });
+    const frame = doc.spreads[idx].pages[0].frames[0];
+    const pageH = doc.page.height;
+    // top-aligned template (y=0.07) flipped to bottom: y + height ≈ 0.93
+    expect((frame.y + frame.height) / pageH).toBeCloseTo(0.93, 1);
+  });
+
+  it('maxCrop skips placements above the cap', () => {
+    const doc = makeDoc();
+    const idx = addContentSpread(doc);
+    // landscape photo in a portrait-ish slot crops heavily
+    addPhotos(doc, [makePhoto('wide', 6000, 4000)]);
+    const result = fillSpread(doc, idx, doc.collections[0].photos, {
+      templateId: 'grid-2-vertical-spaced', // wide slots... use hero-left portrait slot instead
+    });
+    // grid-2-vertical-spaced slots are landscape-ish; use a portrait template:
+    const doc2 = makeDoc();
+    const idx2 = addContentSpread(doc2);
+    addPhotos(doc2, [makePhoto('wide', 6000, 4000)]);
+    const strict = fillSpread(doc2, idx2, doc2.collections[0].photos, {
+      templateId: 'trio-hero-stack', // large portrait-ish hero slot
+      maxCrop: 0.08,
+    });
+    // landscape 1.5 into portrait hero slot (ar ~0.47) crops ~69% → skipped
+    expect(strict.photosPlaced).toBe(0);
+    expect(strict.warnings?.some((w) => w.includes('Crop'))).toBe(true);
+    expect(result.photosPlaced).toBeGreaterThan(0); // uncapped default places it
+  });
+
+  it('assignment matches each photo to the aspect-closest slot', () => {
+    const PW = 600;
+    const PH = 800;
+    // two landscape photos with different aspects
+    const panoramic = makePhoto('pano', 6000, 2000); // ar 3.0
+    const standard = makePhoto('std', 6000, 4000); // ar 1.5
+    // two landscape slots with different aspects
+    const wideSlot = { x: 0, y: 0, width: 0.9, height: 0.3 }; // ar ~4.5 on 600x800... (0.9*600)/(0.3*800)=2.25
+    const normalSlot = { x: 0, y: 0.5, width: 0.9, height: 0.45 }; // (0.9*600)/(0.45*800)=1.5
+    const assignment = assignPhotosToSlots([panoramic, standard], [wideSlot, normalSlot], PW, PH);
+    const byPhoto = Object.fromEntries(assignment.map((a) => [a.photo.id, a.slot]));
+    expect(byPhoto['pano']).toBe(wideSlot);
+    expect(byPhoto['std']).toBe(normalSlot);
+  });
+
+  it('Taiwan vocabulary templates are registered', () => {
+    const ids = listTemplates().map((t) => t.id);
+    for (const id of [
+      'single-landscape-top',
+      'trio-hero-stack',
+      'cloud-4',
+      'spread-fullpage-pair',
+      'spread-single-hero',
+      'spread-landscape-pair',
+    ]) {
+      expect(ids).toContain(id);
+    }
+  });
+
+  it('spread-single-hero leaves the facing page empty and mirror swaps sides', () => {
+    const doc = makeDoc();
+    const idx = addContentSpread(doc);
+    addPhotos(doc, [makePhoto('a', 6000, 4000)]);
+    const result = fillSpread(doc, idx, doc.collections[0].photos, {
+      templateId: 'spread-single-hero',
+    });
+    expect(result.photosPlaced).toBe(1);
+    expect(doc.spreads[idx].pages[0].frames).toHaveLength(1);
+    expect(doc.spreads[idx].pages[1].frames).toHaveLength(0);
+
+    const doc2 = makeDoc();
+    const idx2 = addContentSpread(doc2);
+    addPhotos(doc2, [makePhoto('a', 6000, 4000)]);
+    fillSpread(doc2, idx2, doc2.collections[0].photos, {
+      templateId: 'spread-single-hero',
+      mirror: true,
+    });
+    expect(doc2.spreads[idx2].pages[0].frames).toHaveLength(0); // hero moved right
+    expect(doc2.spreads[idx2].pages[1].frames).toHaveLength(1);
   });
 });

@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useMemo } from 'react';
 import { assignPhotosToSlots, dpiForSlot } from '@photobook/core';
-import { getNextTemplate, type LayoutTemplate } from './layouts';
+import { getNextTemplate, type LayoutTemplate, type LayoutSlot } from './layouts';
 
 // Minimum effective print dpi for auto-placed photos (Saal Digital target).
 // Photos that would print below this in a slot are skipped, never placed
@@ -1065,8 +1065,8 @@ export function useEditorState(
     (pageIndex: number, template: LayoutTemplate): PlacementResult => {
       let lastPlacementResult: PlacementResult = { placed: 0, skippedLowDpi: 0 };
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
+        const spread = next.spreads[currentSpreadIndex];
+        if (!spread) return;
 
         // Find unused photos
         const usedPhotoIds = new Set(
@@ -1079,46 +1079,61 @@ export function useEditorState(
           ),
         );
         const unusedPhotos = photos.filter((p) => !usedPhotoIds.has(p.id));
+        if (unusedPhotos.length === 0) return;
 
         const pageW = next.pageWidth;
         const pageH = next.pageHeight;
-        const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
 
-        // Orientation-aware slot assignment + DPI guard (shared core helpers —
-        // identical logic to the MCP layout tools).
-        const batch = unusedPhotos.slice(0, template.slots.length);
-        const assignment = assignPhotosToSlots(batch, template.slots, pageW, pageH);
+        // Spread-level templates fill BOTH facing pages (per-page slots);
+        // page templates fill only the requested page. Photos flow in order
+        // across the targets.
+        const targets: { page: (typeof spread.pages)[number]; slots: LayoutSlot[] }[] =
+          template.pages
+            ? spread.pages.map((p, i) => ({ page: p, slots: template.pages![i] ?? [] }))
+            : [{ page: spread.pages[pageIndex], slots: template.slots }];
+
+        let offset = 0;
         let placed = 0;
         let skippedLowDpi = 0;
-        for (const { photo, slot } of assignment) {
-          const dpi = dpiForSlot(photo, slot, pageW, pageH);
-          if (dpi !== null && dpi < MIN_PLACEMENT_DPI) {
-            skippedLowDpi++;
-            console.warn(
-              `Skipped "${photo.filename}": would print at ~${Math.round(dpi)} dpi in this slot (target ${MIN_PLACEMENT_DPI})`,
-            );
-            continue;
-          }
-          page.frames.push({
-            id: `frame-${Date.now()}-${placed}-${Math.random().toString(36).slice(2, 8)}`,
-            type: 'image',
-            x: slot.x * pageW,
-            y: slot.y * pageH,
-            width: slot.width * pageW,
-            height: slot.height * pageH,
-            rotation: 0,
-            zIndex: maxZ + placed + 1,
-            content: {
+        for (const { page, slots } of targets) {
+          if (!page || slots.length === 0) continue;
+          const maxZ = Math.max(0, ...page.frames.map((f) => f.zIndex));
+          const batch = unusedPhotos.slice(offset, offset + slots.length);
+          offset += slots.length;
+
+          // Orientation-aware slot assignment + DPI guard (shared core
+          // helpers — identical logic to the MCP layout tools).
+          const assignment = assignPhotosToSlots(batch, slots, pageW, pageH);
+          for (const { photo, slot } of assignment) {
+            const dpi = dpiForSlot(photo, slot, pageW, pageH);
+            if (dpi !== null && dpi < MIN_PLACEMENT_DPI) {
+              skippedLowDpi++;
+              console.warn(
+                `Skipped "${photo.filename}": would print at ~${Math.round(dpi)} dpi in this slot (target ${MIN_PLACEMENT_DPI})`,
+              );
+              continue;
+            }
+            page.frames.push({
+              id: `frame-${Date.now()}-${placed}-${Math.random().toString(36).slice(2, 8)}`,
               type: 'image',
-              photoId: photo.id,
-              fit: 'fill',
-            },
-            constraints: {
-              aspectRatio: photo.aspectRatio,
-              aspectRatioPreset: 'native',
-            },
-          });
-          placed++;
+              x: slot.x * pageW,
+              y: slot.y * pageH,
+              width: slot.width * pageW,
+              height: slot.height * pageH,
+              rotation: 0,
+              zIndex: maxZ + placed + 1,
+              content: {
+                type: 'image',
+                photoId: photo.id,
+                fit: 'fill',
+              },
+              constraints: {
+                aspectRatio: photo.aspectRatio,
+                aspectRatioPreset: 'native',
+              },
+            });
+            placed++;
+          }
         }
         lastPlacementResult = { placed, skippedLowDpi };
       });
