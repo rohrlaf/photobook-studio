@@ -206,7 +206,7 @@ describe('applyLayout with minDpi', () => {
   });
 });
 
-describe('Taiwan doctrine: mirroring, flip, crop', () => {
+describe('spread mirroring, vertical flips, crop guards', () => {
   it('flipSlotsY mirrors y: y’ = 1 - y - height', () => {
     const slots = [{ x: 0.1, y: 0.1, width: 0.8, height: 0.3 }];
     const flipped = flipSlotsY(slots);
@@ -285,7 +285,7 @@ describe('Taiwan doctrine: mirroring, flip, crop', () => {
     expect(byPhoto['std']).toBe(normalSlot);
   });
 
-  it('Taiwan vocabulary templates are registered', () => {
+  it('extended vocabulary templates are registered', () => {
     const ids = listTemplates().map((t) => t.id);
     for (const id of [
       'single-landscape-top',
