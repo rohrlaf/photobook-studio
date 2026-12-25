@@ -17,7 +17,10 @@ import { effectivePrintDpi } from '../layout/printDpi.js';
  *   ORIENT   orientation mismatch (portrait photo in a landscape frame or vice
  *            versa) beyond a small tolerance
  *   MARGINS  unequal left/right block margins on a page (> 1.5 pt)
- *   GAPS     inter-frame gaps deviating from the book's modal gap (> 1.5 pt)
+ *   GAPS     inter-frame gaps deviating from the book's modal gap (> 1.5 pt).
+ *            Deliberate large gaps are accepted when they are an integer
+ *            multiple of the modal gap (e.g. 2x for sparse two-frame columns
+ *            that should "breathe"); anything else reads as a mistake
  *   VOID     one-sided vertical void (|top - bottom| > 45% of page height)
  *   WHITE    page ink < 35% while the largest frame < 25% of the page
  *            ("small pictures + lots of white")
@@ -35,7 +38,10 @@ import { effectivePrintDpi } from '../layout/printDpi.js';
  *            than 40 pt — near-misses read as mistakes, not as design
  *   TITLE_SIDE (opt-in via requireTitleLeft) a chapter-title-like text frame
  *            (fontSize >= 20) sits on the right page while the left page
- *            carries images — reading order expects the title first (left)
+ *            carries images of the SAME section — reading order expects the
+ *            title on the page where the section starts. With a location
+ *            mapping, a left page from a different bin (mid-spread section
+ *            start) is accepted
  *   MISSING  placed photo whose file does not resolve (CLI wrapper only —
  *            needs filesystem access; catches blank-rendering books)
  */
@@ -265,8 +271,12 @@ export function auditDocument(
           } else if (ox > 0.5 * Math.min(a.width, b.width)) {
             g = Math.max(a.y, b.y) - Math.min(a.y + a.height, b.y + b.height);
           }
-          if (g !== null && g > 0 && g < 120 && Math.abs(g - G) > TOL) {
-            flag(pn, 'GAPS', `gap ${g.toFixed(1)} vs modal ${G}`);
+          if (g !== null && g > 0 && g < 120) {
+            // accept integer multiples of the modal gap (deliberate large gaps)
+            const k = Math.max(1, Math.round(g / G));
+            if (Math.abs(g - k * G) > TOL) {
+              flag(pn, 'GAPS', `gap ${g.toFixed(1)} vs modal ${G} (or a multiple of it)`);
+            }
           }
         }
       }
@@ -352,18 +362,40 @@ export function auditDocument(
     }
 
     // TITLE_SIDE (opt-in): a chapter-title-like text frame on the right page
-    // while the left page carries images breaks reading order (title first).
+    // while the left page carries images of the SAME section breaks reading
+    // order (the section started left, so the title must not sit right).
+    // With a location mapping, a left page from a DIFFERENT bin is a
+    // legitimate mid-spread section start (previous section's tail) and is
+    // not flagged. Without a mapping the check stays conservative (flags).
     if (requireTitleLeft && pages.length === 2) {
       const titleOnRight = pages[1].frames.some(
         (f) => f.type === 'text' && (f.content as { fontSize?: number }).fontSize! >= 20,
       );
-      const imagesOnLeft = pages[0].frames.some((f) => f.type === 'image');
-      if (titleOnRight && imagesOnLeft) {
-        flag(
-          pnums[1],
-          'TITLE_SIDE',
-          `title-like text on right page ${pnums[1]} while left page ${pnums[0]} carries images`,
-        );
+      const leftImgs = pages[0].frames.filter((f) => f.type === 'image');
+      if (titleOnRight && leftImgs.length > 0) {
+        let sameSection = true;
+        if (locations) {
+          const binsOf = (frames: Frame[]) =>
+            new Set(
+              frames
+                .map((f) => {
+                  const c = f.content as FrameLike['content'];
+                  const ph = photos.get((c as { photoId?: string }).photoId ?? '');
+                  return ph ? locOf(ph) : null;
+                })
+                .filter((b): b is string => b !== null),
+            );
+          const leftBins = binsOf(leftImgs);
+          const rightBins = binsOf(pages[1].frames.filter((f) => f.type === 'image'));
+          sameSection = rightBins.size === 0 || [...leftBins].some((b) => rightBins.has(b));
+        }
+        if (sameSection) {
+          flag(
+            pnums[1],
+            'TITLE_SIDE',
+            `title-like text on right page ${pnums[1]} while left page ${pnums[0]} carries images of the same section`,
+          );
+        }
       }
     }
 
