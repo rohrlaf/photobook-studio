@@ -159,6 +159,9 @@ export function EditorCanvas({
   // Wheel-zoom transaction (debounced so a zoom gesture = one undo step)
   const wheelTxActive = useRef(false);
   const wheelTxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Arrow-key nudge transaction (debounced so a key burst = one undo step)
+  const nudgeTxActiveRef = useRef(false);
+  const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   // Absolute drag origin: frame position + mouse position at drag start
@@ -169,6 +172,9 @@ export function EditorCanvas({
     mouseY: number;
     contentOffsetX: number;
     contentOffsetY: number;
+    // Multi-selection drag: origin snapshot of every selected frame (the
+    // whole selection moves by one delta; snapping uses the union bbox)
+    frames?: { frameId: string; pageIndex: number; x: number; y: number }[];
     // content-pan snapshot (valid because geometry is linear in offsets)
     baseLeft?: number;
     baseTop?: number;
@@ -192,6 +198,7 @@ export function EditorCanvas({
     doc,
     selectedFrameId,
     selectedPageIndex,
+    selectedFrames,
     zoom,
     panX,
     panY,
@@ -348,14 +355,39 @@ export function EditorCanvas({
       }
       e.stopPropagation();
       e.preventDefault();
+
+      // Cmd/Ctrl+click or Shift+click toggles the frame in the multi-
+      // selection without starting a drag (standard design-tool behavior).
+      const additive = e.metaKey || e.ctrlKey || e.shiftKey;
+      if (additive) {
+        if (editingFrameId && editingFrameId !== frame.id) exitEditMode();
+        actions.selectFrame(frame.id, pageIndex, true);
+        return;
+      }
+
       const isEditingThis = editingFrameId === frame.id;
       if (editingFrameId && !isEditingThis) exitEditMode();
-      actions.selectFrame(frame.id, pageIndex);
+
+      // Clicking a frame that is already part of a multi-selection keeps the
+      // selection (the drag then moves all selected frames); clicking any
+      // other frame replaces the selection with just that frame.
+      const inSelection = selectedFrames.some(
+        (f) => f.frameId === frame.id && f.pageIndex === pageIndex,
+      );
+      const effectiveSelection = inSelection ? selectedFrames : [{ frameId: frame.id, pageIndex }];
+      if (!inSelection) actions.selectFrame(frame.id, pageIndex);
 
       const content = frame.content;
       // Option/Alt+drag on an image frame starts a photo swap drag instead of
       // moving the frame — drop it on another image frame to swap photos.
-      if (e.altKey && content.type === 'image' && (content as any).photoId && !isEditingThis) {
+      // Single-selection only: swapping makes no sense for a multi-drag.
+      if (
+        e.altKey &&
+        content.type === 'image' &&
+        (content as any).photoId &&
+        !isEditingThis &&
+        effectiveSelection.length === 1
+      ) {
         setSwapDrag({
           frameId: frame.id,
           pageIndex,
@@ -374,7 +406,8 @@ export function EditorCanvas({
         content.type === 'image' ? state.photos.find((p) => p.id === content.photoId) : undefined;
       // Photo repositioning happens ONLY in explicit edit mode (crop button),
       // so dragging a selected frame always moves the frame itself
-      const wantsContentPan = content.type === 'image' && !!photo && isEditingThis;
+      const wantsContentPan =
+        content.type === 'image' && !!photo && isEditingThis && effectiveSelection.length === 1;
 
       if (wantsContentPan && content.type === 'image' && photo) {
         // Pan the photo inside the frame (absolute offsets + edge snapping)
@@ -398,6 +431,15 @@ export function EditorCanvas({
         };
         setIsPanningContent(true);
       } else {
+        // Frame move: snapshot every selected frame's origin so the whole
+        // selection can move by one delta (union-bbox snapping in
+        // dragSelection). Read positions from the live doc, not the event
+        // target, so all selected frames are captured.
+        const spread = state.doc.spreads[state.currentSpreadIndex];
+        const frames = effectiveSelection.map((r) => {
+          const f = spread?.pages[r.pageIndex]?.frames.find((fr) => fr.id === r.frameId);
+          return { frameId: r.frameId, pageIndex: r.pageIndex, x: f?.x ?? 0, y: f?.y ?? 0 };
+        });
         dragOriginRef.current = {
           frameX: frame.x,
           frameY: frame.y,
@@ -405,6 +447,7 @@ export function EditorCanvas({
           mouseY: e.clientY,
           contentOffsetX: 0,
           contentOffsetY: 0,
+          frames,
         };
         setIsDragging(true);
       }
@@ -414,10 +457,13 @@ export function EditorCanvas({
       actions,
       editingFrameId,
       state.photos,
+      state.doc,
+      state.currentSpreadIndex,
       bakeAnchor,
       exitEditMode,
       selectedFrameId,
       selectedPageIndex,
+      selectedFrames,
       editingTextId,
     ],
   );
@@ -505,16 +551,24 @@ export function EditorCanvas({
         return;
       }
       if (isDragging && selectedFrameId && dragOriginRef.current) {
-        // Absolute positioning: calculate target from drag origin + total mouse offset
+        // Absolute positioning: calculate target from drag origin + total mouse offset.
+        // Multi-selection: the whole selection moves by one delta with
+        // union-bbox snapping across both pages (dragSelection).
         const origin = dragOriginRef.current;
         const totalDx = (e.clientX - origin.mouseX) / (PT_TO_PX * scale);
         const totalDy = (e.clientY - origin.mouseY) / (PT_TO_PX * scale);
-        actions.setFramePosition(
-          selectedPageIndex,
-          selectedFrameId,
-          origin.frameX + totalDx,
-          origin.frameY + totalDy,
-        );
+        if (origin.frames && origin.frames.length) {
+          // All frame moves (single + multi) go through dragSelection so
+          // spread-wide targets and equal-gap snapping apply everywhere.
+          actions.dragSelection(origin.frames, totalDx, totalDy);
+        } else {
+          actions.setFramePosition(
+            selectedPageIndex,
+            selectedFrameId,
+            origin.frameX + totalDx,
+            origin.frameY + totalDy,
+          );
+        }
       } else if (isPanningContent && selectedFrameId && dragOriginRef.current) {
         // Pan image content inside frame — absolute offsets with edge/center snapping
         const origin = dragOriginRef.current;
@@ -618,8 +672,15 @@ export function EditorCanvas({
         actions.endTransaction();
       }
       // Click (no drag) on a text frame enters inline editing with cursor —
-      // one click is enough; dragging still moves the frame.
-      if (isDragging && dragStart && selectedFrameId && editingTextId !== selectedFrameId) {
+      // one click is enough; dragging still moves the frame. Single
+      // selection only: with a multi-selection a click just keeps it.
+      if (
+        isDragging &&
+        dragStart &&
+        selectedFrameId &&
+        editingTextId !== selectedFrameId &&
+        selectedFrames.length <= 1
+      ) {
         const moved = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
         if (moved < 3) {
           const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[
@@ -656,6 +717,7 @@ export function EditorCanvas({
     swapDrag,
     selectedFrameId,
     selectedPageIndex,
+    selectedFrames,
     dragStart,
     panStart,
     scale,
@@ -805,7 +867,11 @@ export function EditorCanvas({
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedFrameId) {
+        if (selectedFrames.length > 1) {
+          // Multi-selection delete: remove all selected frames as one action
+          actions.removeFrames(selectedFrames);
+          e.preventDefault();
+        } else if (selectedFrameId) {
           const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[
             selectedPageIndex
           ]?.frames.find((f) => f.id === selectedFrameId);
@@ -821,6 +887,28 @@ export function EditorCanvas({
           }
           e.preventDefault();
         }
+      } else if (e.key.startsWith('Arrow') && selectedFrames.length) {
+        // Keyboard fine-positioning: arrows nudge the selection by 1pt,
+        // Shift+arrows by 10pt. One undo entry per burst of key presses
+        // (transaction ends after 600ms idle).
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        if (!dx && !dy) return;
+        if (!nudgeTxActiveRef.current) {
+          actions.beginTransaction();
+          nudgeTxActiveRef.current = true;
+        }
+        actions.nudgeSelection(dx, dy);
+        if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
+        nudgeTimerRef.current = setTimeout(() => {
+          // actionsRef (not the captured actions): the timer fires after
+          // re-renders, and endTransaction must see the latest doc
+          actionsRef.current.endTransaction();
+          nudgeTxActiveRef.current = false;
+          nudgeTimerRef.current = null;
+        }, 600);
       } else if (e.key === 'Escape') {
         if (swapDrag) setSwapDrag(null);
         else if (editingFrameId) cancelEditMode();
@@ -836,6 +924,7 @@ export function EditorCanvas({
   }, [
     selectedFrameId,
     selectedPageIndex,
+    selectedFrames,
     actions,
     editingFrameId,
     cancelEditMode,
@@ -1177,7 +1266,10 @@ export function EditorCanvas({
                   .sort((a, b) => a.zIndex - b.zIndex)
                   .map((frame) => {
                     const isSelected =
-                      frame.id === selectedFrameId && pageIndex === selectedPageIndex;
+                      (frame.id === selectedFrameId && pageIndex === selectedPageIndex) ||
+                      selectedFrames.some(
+                        (f) => f.frameId === frame.id && f.pageIndex === pageIndex,
+                      );
                     const isEditing = frame.id === editingFrameId;
                     // While this frame's menu is open, let the menu escape the
                     // frame's clip and lift the whole frame above siblings so
@@ -1235,7 +1327,26 @@ export function EditorCanvas({
                               ? 'grabbing'
                               : isEditing
                                 ? 'grab'
-                                : 'move',
+                                : frame.content.type === 'text'
+                                  ? 'text'
+                                  : 'move',
+                        }}
+                        onMouseMove={(e) => {
+                          // Text frames (PowerPoint/Google-Slides model): the
+                          // interior shows the text cursor (click edits text),
+                          // a generous border zone shows the move cursor and
+                          // grabs the frame. Direct style mutation avoids a
+                          // re-render per mousemove; React resets it on the
+                          // next render, which is fine (hover is transient).
+                          if (frame.content.type !== 'text' || isSwapTarget) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const EDGE = 10; // screen px — reliably hittable
+                          const nearEdge =
+                            e.clientX - rect.left < EDGE ||
+                            rect.right - e.clientX < EDGE ||
+                            e.clientY - rect.top < EDGE ||
+                            rect.bottom - e.clientY < EDGE;
+                          e.currentTarget.style.cursor = nearEdge ? 'move' : 'text';
                         }}
                         onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
                         onWheel={(e) => handlePhotoWheel(e, frame, pageIndex)}
@@ -1382,7 +1493,37 @@ export function EditorCanvas({
                                       e.stopPropagation();
                                       if (e.key === 'Escape') e.currentTarget.blur();
                                     }}
-                                    onMouseDown={(e) => e.stopPropagation()}
+                                    onMouseDown={(e) => {
+                                      // While editing, the textarea covers the
+                                      // whole frame and used to swallow every
+                                      // mousedown — the frame could not be
+                                      // moved at all. Edge zone (outer 10px)
+                                      // now bubbles to the frame handler,
+                                      // which exits edit mode and starts a
+                                      // move drag; the interior keeps native
+                                      // text cursor/selection behavior.
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      const EDGE = 10;
+                                      const nearEdge =
+                                        e.clientX - rect.left < EDGE ||
+                                        rect.right - e.clientX < EDGE ||
+                                        e.clientY - rect.top < EDGE ||
+                                        rect.bottom - e.clientY < EDGE;
+                                      if (!nearEdge) e.stopPropagation();
+                                    }}
+                                    onMouseMove={(e) => {
+                                      // Cursor feedback while editing: text
+                                      // cursor inside, move cursor on the
+                                      // border zone (matches the frame div).
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      const EDGE = 10;
+                                      const nearEdge =
+                                        e.clientX - rect.left < EDGE ||
+                                        rect.right - e.clientX < EDGE ||
+                                        e.clientY - rect.top < EDGE ||
+                                        rect.bottom - e.clientY < EDGE;
+                                      e.currentTarget.style.cursor = nearEdge ? 'move' : 'text';
+                                    }}
                                     onDoubleClick={(e) => e.stopPropagation()}
                                     className="absolute inset-0 w-full h-full resize-none outline-none bg-white/85"
                                     style={{
@@ -1941,19 +2082,25 @@ export function EditorCanvas({
                           />
                         )}
 
-                        {/* Resize handles */}
+                        {/* Resize handles — 20px hit area around a 10px visual
+                        dot so the handles are reliably hittable (Soun could
+                        not grab them reliably at 10px) */}
                         {isSelected &&
                           RESIZE_HANDLES.map((handle) => (
                             <div
                               key={handle}
-                              className="absolute w-2.5 h-2.5 bg-white border-2 rounded-sm z-[100]"
+                              className="absolute z-[100] flex items-center justify-center"
                               style={{
-                                ...getHandlePosition(handle),
+                                ...getHandleHitArea(handle),
                                 cursor: HANDLE_CURSORS[handle],
-                                borderColor: 'var(--color-accent-strong)',
                               }}
                               onMouseDown={(e) => handleResizeMouseDown(e, handle, pageIndex)}
-                            />
+                            >
+                              <div
+                                className="w-2.5 h-2.5 bg-white border-2 rounded-sm pointer-events-none"
+                                style={{ borderColor: 'var(--color-accent-strong)' }}
+                              />
+                            </div>
                           ))}
                       </div>
                     );
@@ -2405,25 +2552,28 @@ export function EditorCanvas({
   );
 }
 
-function getHandlePosition(handle: ResizeHandle): React.CSSProperties {
-  const size = 10;
+/** Hit area for resize handles: a 20px box centered on the same edge point
+ *  as the 10px visual dot, so the grab target is twice
+ *  as large in every direction without changing the visuals. */
+function getHandleHitArea(handle: ResizeHandle): React.CSSProperties {
+  const size = 20;
   const offset = -size / 2;
   switch (handle) {
     case 'nw':
-      return { left: offset, top: offset };
+      return { left: offset, top: offset, width: size, height: size };
     case 'n':
-      return { left: '50%', top: offset, marginLeft: offset };
+      return { left: '50%', top: offset, marginLeft: offset, width: size, height: size };
     case 'ne':
-      return { right: offset, top: offset };
+      return { right: offset, top: offset, width: size, height: size };
     case 'e':
-      return { right: offset, top: '50%', marginTop: offset };
+      return { right: offset, top: '50%', marginTop: offset, width: size, height: size };
     case 'se':
-      return { right: offset, bottom: offset };
+      return { right: offset, bottom: offset, width: size, height: size };
     case 's':
-      return { left: '50%', bottom: offset, marginLeft: offset };
+      return { left: '50%', bottom: offset, marginLeft: offset, width: size, height: size };
     case 'sw':
-      return { left: offset, bottom: offset };
+      return { left: offset, bottom: offset, width: size, height: size };
     case 'w':
-      return { left: offset, top: '50%', marginTop: offset };
+      return { left: offset, top: '50%', marginTop: offset, width: size, height: size };
   }
 }

@@ -20,6 +20,15 @@ PRJ = sys.argv[1] if len(sys.argv) > 1 else os.getcwd()
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(PRJ, "proofs")
 os.makedirs(OUT, exist_ok=True)
 
+# Remove stale renders first: a previous run with MORE spreads would
+# otherwise leave orphan spread-XX/sheet-XX files that review pages keep
+# showing (duplicate-looking previews). Only files this script produces are
+# touched, and only inside OUT.
+import glob
+for pattern in ("spread-*.jpg", "sheet-*.jpg", "cover.jpg"):
+    for stale in glob.glob(os.path.join(OUT, pattern)):
+        os.remove(stale)
+
 doc = json.load(open(f"{PRJ}/photobook.json"))["document"]
 PW, PH = doc["page"]["width"], doc["page"]["height"]
 
