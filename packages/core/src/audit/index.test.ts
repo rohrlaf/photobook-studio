@@ -238,12 +238,14 @@ describe('COLS (near-miss column geometry)', () => {
       addPhoto(doc, photo);
       page.frames.push(makeFrame(`fr-${tag}`, photo.id, x, y, w, h));
     };
-    // left column: two stacked frames
+    // left column: two stacked frames (heights 300 + 340)
     mk('c1a', 43, 50, w1, 300);
-    mk('c1b', 43, 50 + 300 + 17, w1, 300 + bottomDelta);
-    // right column: two stacked frames
-    mk('c2a', 43 + w1 + 17, 50 + topDelta, w2, 300);
-    mk('c2b', 43 + w1 + 17, 50 + topDelta + 300 + 17, w2, 300);
+    mk('c1b', 43, 50 + 300 + 17, w1, 340 + bottomDelta);
+    // right column: two stacked frames with a DIFFERENT height pattern
+    // (280 + 360) so the layout reads as columns, not repeated rows;
+    // bottoms align exactly when bottomDelta = 0
+    mk('c2a', 43 + w1 + 17, 50 + topDelta, w2, 280);
+    mk('c2b', 43 + w1 + 17, 50 + topDelta + 280 + 17, w2, 360);
     // facing page: one clean frame so the spread is not blank
     const photo = makePhoto('ph-face', 3000, 4000);
     addPhoto(doc, photo);
@@ -417,6 +419,31 @@ describe('TITLE_SIDE (bin-aware)', () => {
     const v = auditDocument(doc, { requireTitleLeft: true, locations: locs }).filter(
       (x) => x.code === 'TITLE_SIDE',
     );
+    expect(v.length).toBe(0);
+  });
+});
+
+describe('COLS (row-layout artifact)', () => {
+  it('does not flag repeated justified rows as near-miss columns', () => {
+    const doc = makeDoc();
+    const pages = addSpread(doc);
+    const page = pages[0];
+    // three justified rows; rows 2 and 3 repeat the same frame widths
+    const row = (tag: string, y: number, w1: number, w2: number, h: number) => {
+      const p1 = makePhoto(`ph-${tag}a`, Math.round(w1 * 4), Math.round(h * 4));
+      const p2 = makePhoto(`ph-${tag}b`, Math.round(w2 * 4), Math.round(h * 4));
+      addPhoto(doc, p1);
+      addPhoto(doc, p2);
+      page.frames.push(makeFrame(`fr-${tag}a`, p1.id, 43, y, w1, h));
+      page.frames.push(makeFrame(`fr-${tag}b`, p2.id, 43 + w1 + 17, y, w2, h));
+    };
+    row('r1', 60, 149, 353, 265);
+    row('r2', 360, 236, 266, 177);
+    row('r3', 560, 236, 266, 177); // repeated widths — row artifact, not columns
+    const face = makePhoto('ph-face2', 3000, 4000);
+    addPhoto(doc, face);
+    pages[1].frames.push(makeFrame('fr-face2', face.id, 43, 60, 300, 400));
+    const v = auditDocument(doc).filter((x) => x.code === 'COLS');
     expect(v.length).toBe(0);
   });
 });

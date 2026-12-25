@@ -35,7 +35,9 @@ import { effectivePrintDpi } from '../layout/printDpi.js';
  *   COLS     near-miss column geometry within a page: two side-by-side column
  *            groups whose widths differ but not clearly (< 25% relative), or
  *            whose tops/bottoms differ by more than the tolerance but less
- *            than 40 pt — near-misses read as mistakes, not as design
+ *            than 40 pt — near-misses read as mistakes, not as design.
+ *            Repeated justified rows (same y positions across groups) are
+ *            row layouts, not columns, and are exempt from the width check
  *   TITLE_SIDE (opt-in via requireTitleLeft) a chapter-title-like text frame
  *            (fontSize >= 20) sits on the right page while the left page
  *            carries images of the SAME section — reading order expects the
@@ -309,38 +311,60 @@ export function auditDocument(
       // or differ deliberately (>= 40 pt). Near-misses read as mistakes.
       if (!fullBleedPage && imgs.length >= 4) {
         const cols: { x: number; w: number; top: number; bottom: number; n: number }[] = [];
+        const colFrames = new Map<(typeof cols)[number], { y: number; h: number }[]>();
         for (const f of imgs) {
           const col = cols.find((c) => Math.abs(c.x - f.x) <= 2 && Math.abs(c.w - f.width) <= 2);
           if (col) {
             col.top = Math.min(col.top, f.y);
             col.bottom = Math.max(col.bottom, f.y + f.height);
             col.n++;
+            colFrames.get(col)!.push({ y: f.y, h: f.height });
           } else {
-            cols.push({ x: f.x, w: f.width, top: f.y, bottom: f.y + f.height, n: 1 });
+            const c = { x: f.x, w: f.width, top: f.y, bottom: f.y + f.height, n: 1 };
+            cols.push(c);
+            colFrames.set(c, [{ y: f.y, h: f.height }]);
           }
         }
         const stacked = cols.filter((c) => c.n >= 2).sort((a, b) => a.x - b.x);
         if (stacked.length === 2) {
           const [c1, c2] = stacked;
-          const dw = Math.abs(c1.w - c2.w);
-          if (dw > 2 && dw / Math.max(c1.w, c2.w) < 0.25) {
-            flag(pn, 'COLS', `near-miss column widths ${c1.w.toFixed(0)} vs ${c2.w.toFixed(0)} pt`);
-          }
-          const dt = Math.abs(c1.top - c2.top);
-          if (dt > TOL && dt < 40) {
-            flag(
-              pn,
-              'COLS',
-              `near-miss column tops ${c1.top.toFixed(0)} vs ${c2.top.toFixed(0)} pt`,
-            );
-          }
-          const db = Math.abs(c1.bottom - c2.bottom);
-          if (db > TOL && db < 40) {
-            flag(
-              pn,
-              'COLS',
-              `near-miss column bottoms ${c1.bottom.toFixed(0)} vs ${c2.bottom.toFixed(0)} pt`,
-            );
+          // Row-layout artifact: when every frame in one cluster has a
+          // counterpart in the other cluster at the same y AND height, the
+          // "columns" are actually repeated justified rows (whose left/right
+          // frames legitimately have different widths) — not a column layout.
+          const f1 = colFrames.get(c1) ?? [];
+          const f2 = colFrames.get(c2) ?? [];
+          const matches = (a: { y: number; h: number }, b: { y: number; h: number }) =>
+            Math.abs(a.y - b.y) <= 2 && Math.abs(a.h - b.h) <= 2;
+          const rowArtifact =
+            f1.length > 0 &&
+            f1.every((a) => f2.some((b) => matches(a, b))) &&
+            f2.every((b) => f1.some((a) => matches(a, b)));
+          if (!rowArtifact) {
+            const dw = Math.abs(c1.w - c2.w);
+            if (dw > 2 && dw / Math.max(c1.w, c2.w) < 0.25) {
+              flag(
+                pn,
+                'COLS',
+                `near-miss column widths ${c1.w.toFixed(0)} vs ${c2.w.toFixed(0)} pt`,
+              );
+            }
+            const dt = Math.abs(c1.top - c2.top);
+            if (dt > TOL && dt < 40) {
+              flag(
+                pn,
+                'COLS',
+                `near-miss column tops ${c1.top.toFixed(0)} vs ${c2.top.toFixed(0)} pt`,
+              );
+            }
+            const db = Math.abs(c1.bottom - c2.bottom);
+            if (db > TOL && db < 40) {
+              flag(
+                pn,
+                'COLS',
+                `near-miss column bottoms ${c1.bottom.toFixed(0)} vs ${c2.bottom.toFixed(0)} pt`,
+              );
+            }
           }
         }
       }
