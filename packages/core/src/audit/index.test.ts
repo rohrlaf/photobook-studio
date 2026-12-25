@@ -328,3 +328,95 @@ describe('TITLE_SIDE (opt-in reading order)', () => {
     ).toBe(0);
   });
 });
+
+describe('GAPS (multiples of the modal gap)', () => {
+  /** One page with two side-by-side frames separated by `gap` pt. */
+  function addGapPage(doc: PhotobookDocument, tag: string, gap: number): void {
+    const pages = addSpread(doc);
+    const mk = (suffix: string, x: number) => {
+      const photo = makePhoto(`ph-${tag}-${suffix}`, 3000, 2000);
+      addPhoto(doc, photo);
+      pages[0].frames.push(makeFrame(`fr-${tag}-${suffix}`, photo.id, x, 100, 200, 133));
+    };
+    mk('a', 43);
+    mk('b', 43 + 200 + gap);
+    // facing page: single frame (no gap sample)
+    const photo = makePhoto(`ph-${tag}-face`, 3000, 4000);
+    addPhoto(doc, photo);
+    pages[1].frames.push(makeFrame(`fr-${tag}-face`, photo.id, 43, 100, 300, 400));
+  }
+
+  it('accepts a deliberate 2x modal gap', () => {
+    const doc = makeDoc();
+    addGapPage(doc, 'm1', 17);
+    addGapPage(doc, 'm2', 17);
+    addGapPage(doc, 'big', 34); // 2x modal — deliberate large gap
+    expect(auditDocument(doc).filter((x) => x.code === 'GAPS').length).toBe(0);
+  });
+
+  it('flags a gap that is not a multiple of the modal gap', () => {
+    const doc = makeDoc();
+    addGapPage(doc, 'm1', 17);
+    addGapPage(doc, 'm2', 17);
+    addGapPage(doc, 'odd', 25); // 1.47x modal — near-miss
+    const v = auditDocument(doc).filter((x) => x.code === 'GAPS');
+    expect(v.length).toBe(1);
+  });
+});
+
+describe('TITLE_SIDE (bin-aware)', () => {
+  function addBinTitleSpread(doc: PhotobookDocument, leftBin: string, rightBin: string): void {
+    const pages = addSpread(doc);
+    const mkPhoto = (tag: string, bin: string) => {
+      const photo = makePhoto(`ph-${tag}`, 3000, 4000, `${tag}.jpg`);
+      (photo as unknown as { collectionId: string }).collectionId = bin;
+      addPhoto(doc, photo);
+      return photo;
+    };
+    const left = mkPhoto('left', leftBin);
+    pages[0].frames.push(makeFrame('fr-left', left.id, 43, 50, 300, 400));
+    const right = mkPhoto('right', rightBin);
+    pages[1].frames.push(makeFrame('fr-right', right.id, 43, 200, 300, 400));
+    pages[1].frames.push({
+      id: 'fr-title',
+      type: 'text',
+      x: 43,
+      y: 43,
+      width: 500,
+      height: 40,
+      rotation: 0,
+      zIndex: 0,
+      content: {
+        type: 'text',
+        text: 'Title',
+        fontSize: 30,
+        fontFamily: 'Lora',
+        fontWeight: 'bold',
+        color: '#1a1a1a',
+        textAlign: 'left',
+        verticalAlign: 'top',
+      },
+    } as unknown as Frame);
+  }
+
+  const locations = { 'left.jpg': 'binA', 'right.jpg': 'binA' };
+
+  it('flags title-right when the left page is the same bin (with mapping)', () => {
+    const doc = makeDoc();
+    addBinTitleSpread(doc, 'binA', 'binA');
+    const v = auditDocument(doc, { requireTitleLeft: true, locations }).filter(
+      (x) => x.code === 'TITLE_SIDE',
+    );
+    expect(v.length).toBe(1);
+  });
+
+  it('accepts title-right when the left page is a different bin (mid-spread start)', () => {
+    const doc = makeDoc();
+    addBinTitleSpread(doc, 'binB', 'binA');
+    const locs = { 'left.jpg': 'binB', 'right.jpg': 'binA' };
+    const v = auditDocument(doc, { requireTitleLeft: true, locations: locs }).filter(
+      (x) => x.code === 'TITLE_SIDE',
+    );
+    expect(v.length).toBe(0);
+  });
+});
