@@ -44,6 +44,13 @@ import {
 import { logFrontend } from '../lib/tauri';
 import { dragPayload } from './dragPayload';
 import { FONT_GROUPS } from './fonts';
+import {
+  overlayBarChrome,
+  overlayButtonChrome,
+  overlayButtonDangerChrome,
+  overlayButtonActiveChrome,
+  overlayInfoPillChrome,
+} from '../components/overlayChrome';
 
 const PT_TO_PX = 1.333; // 1pt ≈ 1.333px at 96dpi
 
@@ -1641,7 +1648,7 @@ export function EditorCanvas({
                         {!isEditing && !isMulti && frame.content.type === 'image' && photo && (
                           <div
                             data-photo-tooltip-trigger
-                            className={`absolute bottom-1 left-1 z-[140] flex items-center gap-1.5 bg-black/75 text-white text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer transition-opacity ${
+                            className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
                               isSelected
                                 ? 'opacity-100 pointer-events-auto'
                                 : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
@@ -1720,7 +1727,7 @@ export function EditorCanvas({
                           !isMulti &&
                           (frame.content.type === 'image' || frame.content.type === 'text') && (
                             <div
-                              className={`absolute top-1 right-1 z-[200] flex gap-1 transition-opacity ${
+                              className={`absolute top-1 right-1 z-[200] ${overlayBarChrome} transition-opacity ${
                                 isSelected
                                   ? 'opacity-100 pointer-events-auto'
                                   : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
@@ -1739,13 +1746,13 @@ export function EditorCanvas({
                                     {/* Image settings menu: aspect ratio + image fit */}
                                     <div className="relative">
                                       <button
-                                        className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                                        className={`${overlayButtonChrome} ${
                                           openMenu?.frameId === frame.id &&
                                           openMenu.kind === 'settings'
-                                            ? 'bg-accent text-white'
+                                            ? overlayButtonActiveChrome
                                             : frame.constraints?.aspectRatio
-                                              ? 'bg-accent/70 text-white'
-                                              : 'bg-black/60 text-white/90 hover:bg-black/80'
+                                              ? overlayButtonActiveChrome
+                                              : ''
                                         }`}
                                         onMouseDown={(e) => {
                                           e.stopPropagation();
@@ -1760,7 +1767,7 @@ export function EditorCanvas({
                                         }}
                                         aria-label="Image settings — aspect ratio and fit"
                                       >
-                                        <SlidersHorizontal size={12} />
+                                        <SlidersHorizontal size={14} />
                                       </button>
                                       {openMenu?.frameId === frame.id &&
                                         openMenu.kind === 'settings' && (
@@ -1920,7 +1927,7 @@ export function EditorCanvas({
                                         )}
                                     </div>
                                     <button
-                                      className="w-6 h-6 rounded-md bg-black/60 text-white/90 flex items-center justify-center cursor-pointer hover:bg-black/80"
+                                      className={overlayButtonChrome}
                                       onMouseDown={(e) => {
                                         e.stopPropagation();
                                         e.preventDefault();
@@ -1928,7 +1935,7 @@ export function EditorCanvas({
                                       }}
                                       aria-label="Edit photo — drag to reposition, scroll to zoom"
                                     >
-                                      <Crop size={12} />
+                                      <Crop size={14} />
                                     </button>
                                   </>
                                 )}
@@ -1937,10 +1944,10 @@ export function EditorCanvas({
                               {frame.content.type === 'text' && (
                                 <div className="relative">
                                   <button
-                                    className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                                    className={`${overlayButtonChrome} ${
                                       openMenu?.frameId === frame.id && openMenu.kind === 'rotate'
-                                        ? 'bg-accent text-white'
-                                        : 'bg-black/60 text-white/90 hover:bg-black/80'
+                                        ? overlayButtonActiveChrome
+                                        : ''
                                     }`}
                                     onMouseDown={(e) => {
                                       e.stopPropagation();
@@ -1954,7 +1961,7 @@ export function EditorCanvas({
                                     }}
                                     aria-label="Rotate"
                                   >
-                                    <RotateCw size={12} />
+                                    <RotateCw size={14} />
                                   </button>
                                   {openMenu?.frameId === frame.id && openMenu.kind === 'rotate' && (
                                     <div
@@ -2004,10 +2011,10 @@ export function EditorCanvas({
                               {/* Layers menu — arrange order only */}
                               <div className="relative">
                                 <button
-                                  className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer ${
+                                  className={`${overlayButtonChrome} ${
                                     openMenu?.frameId === frame.id && openMenu.kind === 'layers'
-                                      ? 'bg-accent text-white'
-                                      : 'bg-black/60 text-white/90 hover:bg-black/80'
+                                      ? overlayButtonActiveChrome
+                                      : ''
                                   }`}
                                   onMouseDown={(e) => {
                                     e.stopPropagation();
@@ -2021,7 +2028,7 @@ export function EditorCanvas({
                                   }}
                                   aria-label="Layer order"
                                 >
-                                  <Layers size={12} />
+                                  <Layers size={14} />
                                 </button>
                                 {openMenu?.frameId === frame.id && openMenu.kind === 'layers' && (
                                   <div
@@ -2062,7 +2069,7 @@ export function EditorCanvas({
                               </div>
                               {/* Two-stage delete: first clears the photo, second removes the frame */}
                               <button
-                                className="w-6 h-6 rounded-md bg-black/60 text-white/90 flex items-center justify-center cursor-pointer hover:bg-error"
+                                className={overlayButtonDangerChrome}
                                 onMouseDown={(e) => {
                                   e.stopPropagation();
                                   e.preventDefault();
@@ -2077,7 +2084,7 @@ export function EditorCanvas({
                                 }}
                                 aria-label="Delete — first clears the photo, press again to delete the frame"
                               >
-                                <Trash2 size={12} />
+                                <Trash2 size={14} />
                               </button>
                             </div>
                           )}
@@ -2091,7 +2098,7 @@ export function EditorCanvas({
                               Crop
                             </span>
                             <button
-                              className="w-6 h-6 rounded-full bg-white text-accent flex items-center justify-center cursor-pointer hover:opacity-90"
+                              className={`${overlayButtonChrome} ${overlayButtonActiveChrome}`}
                               onMouseDown={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
@@ -2099,10 +2106,10 @@ export function EditorCanvas({
                               }}
                               aria-label="Accept changes"
                             >
-                              <Check size={12} />
+                              <Check size={14} />
                             </button>
                             <button
-                              className="w-6 h-6 rounded-full bg-black/40 text-white flex items-center justify-center cursor-pointer hover:bg-black/60"
+                              className={overlayButtonChrome}
                               onMouseDown={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
@@ -2110,7 +2117,7 @@ export function EditorCanvas({
                               }}
                               aria-label="Cancel changes (revert)"
                             >
-                              <X size={12} />
+                              <X size={14} />
                             </button>
                           </div>
                         )}
@@ -2413,11 +2420,10 @@ export function EditorCanvas({
                 if (!sel) return null;
                 const c = sel.content as any;
                 const u = PT_TO_PX * scale;
-                const btn =
-                  'w-6 h-6 rounded flex items-center justify-center text-[11px] cursor-pointer';
+                const btn = `${overlayButtonChrome} text-[11px]`;
                 return (
                   <div
-                    className="absolute z-[140] flex items-center gap-1 bg-bg-elevated border border-border-light rounded-md shadow-xl p-1"
+                    className={`absolute z-[140] items-center ${overlayBarChrome}`}
                     style={{ left: sel.x * u, top: Math.max(2, sel.y * u - 38) + ohPx }}
                     onMouseDown={(e) => e.stopPropagation()}
                   >
