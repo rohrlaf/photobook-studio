@@ -28,6 +28,14 @@
   --color-warning: #ffb74d;
   --color-error: #e63946;
   --color-error-bg: #3d1a1a;
+  --color-error-text: #ff8a80;
+  --color-warning-bg: #3d2e1a;
+  --color-text-dim: #888888;
+  --color-bg-inset: #1e1e1e;
+  --color-info-bg: #2a4a6a;
+  --color-info-text: #8ecbff;
+  --color-canvas-bg: #151515;
+  --color-canvas-dot: #222222;
 
   /* Spacing — 4px base unit */
   --spacing-unit: 0.25rem;

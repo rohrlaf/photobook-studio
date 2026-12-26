@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { Button, Dialog, Modal as RacModal, ModalOverlay } from 'react-aria-components';
+import { Button, Dialog, Heading, Modal as RacModal, ModalOverlay } from 'react-aria-components';
 
 /**
  * In-app modal dialogs. window.prompt/confirm/alert are NOT implemented in
@@ -43,9 +43,9 @@ export function Modal({
           wide ? 'w-[560px]' : 'w-[420px]'
         }`}
       >
-        <Dialog aria-label={title} className="contents outline-none">
+        <Dialog className="contents outline-none">
           <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-            <h2 className="text-sm font-semibold text-text-primary">{title}</h2>
+            <Heading className="text-sm font-semibold text-text-primary">{title}</Heading>
             <Button
               onPress={onClose}
               className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"

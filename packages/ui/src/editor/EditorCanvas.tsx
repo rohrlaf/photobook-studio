@@ -1710,9 +1710,9 @@ export function EditorCanvas({
   return (
     <div
       ref={viewportRef}
-      className="flex-1 overflow-hidden relative bg-[#151515] select-none"
+      className="flex-1 overflow-hidden relative bg-canvas-bg select-none"
       style={{
-        backgroundImage: 'radial-gradient(circle, #222 1px, transparent 1px)',
+        backgroundImage: 'radial-gradient(circle, var(--color-canvas-dot) 1px, transparent 1px)',
         backgroundSize: '24px 24px',
         touchAction: 'none',
         cursor: swapDrag ? 'copy' : undefined,
