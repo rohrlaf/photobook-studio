@@ -1909,12 +1909,7 @@ export function EditorCanvas({
                     const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
                     const frameRightViewport =
                       spreadOffsetX + pageOffsetPx + (frame.x + frame.width) * PT_TO_PX * scale;
-                    const toolbarW =
-                      frame.content.type === 'text'
-                        ? 96
-                        : (frame.content as any).photoId
-                          ? 132
-                          : 66;
+                    const toolbarW = (frame.content as any).photoId ? 132 : 66;
                     const flipToolbarLeft = viewW > 0 && frameRightViewport > viewW - toolbarW - 8;
                     return (
                       <div
@@ -2260,70 +2255,67 @@ export function EditorCanvas({
 
                         {/* Frame hover actions — controls attached to the frame
                         (the old right properties panel was removed):
-                        image-settings menu (aspect + fit), crop, rotate menu,
-                        layers menu, two-stage delete. The toolbar counter-rotates
-                        on rotated frames so controls always stay upright.
-                        Visible on hover or selected. No native title attributes:
-                        they collide with the photo tooltip. */}
-                        {!isEditing &&
-                          !isMulti &&
-                          (frame.content.type === 'image' || frame.content.type === 'text') &&
-                          // Selected or inline-edited text frames use the format
-                          // bubble as their single chrome — never two bars.
-                          !(
-                            frame.content.type === 'text' &&
-                            (isSelected || editingTextId === frame.id)
-                          ) && (
-                            <div
-                              className={`absolute top-1 ${flipToolbarLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
-                                menuOpenHere ||
-                                hoveredFrameId === frame.id ||
-                                (isSelected && hoveredFrameId === null)
-                                  ? 'opacity-100 pointer-events-auto'
-                                  : 'opacity-0 pointer-events-none'
-                              }`}
-                              style={
-                                frame.rotation
-                                  ? { transform: `rotate(${-frame.rotation}deg)` }
-                                  : undefined
-                              }
-                            >
-                              {frame.content.type === 'image' &&
-                                (frame.content as any).photoId &&
-                                geo &&
-                                photo && (
-                                  <>
-                                    {/* Image settings menu: aspect ratio + image fit */}
-                                    <ImageSettingsMenu
-                                      frame={frame}
-                                      pageIndex={pageIndex}
-                                      photo={photo}
-                                      openMenu={openMenu}
-                                      setOpenMenu={setOpenMenu}
-                                      actions={actions}
-                                    />
-                                    <Button
-                                      className={overlayButtonChrome}
-                                      onMouseDown={(e) => {
-                                        e.stopPropagation();
-                                        e.preventDefault();
-                                      }}
-                                      onPress={() => enterEditMode(frame, pageIndex)}
-                                      aria-label="Edit photo — drag to reposition, scroll to zoom"
-                                    >
-                                      <Crop size={14} />
-                                    </Button>
-                                  </>
-                                )}
-                              <FrameActionButtons
-                                frame={frame}
-                                pageIndex={pageIndex}
-                                openMenu={openMenu}
-                                setOpenMenu={setOpenMenu}
-                                actions={actions}
-                              />
-                            </div>
-                          )}
+                        image-settings menu (aspect + fit), crop, layers menu,
+                        two-stage delete. PHOTO FRAMES ONLY (Robert): text
+                        frames never get a hover toolbar — it would overlay the
+                        readable text, and clicking its buttons swapped the
+                        chrome mid-click (button jumped to the format bubble
+                        without opening its menu). Text frames use the format
+                        bubble when selected/edited instead. The toolbar
+                        counter-rotates on rotated frames so controls always
+                        stay upright. Visible on hover or selected. No native
+                        title attributes: they collide with the photo tooltip. */}
+                        {!isEditing && !isMulti && frame.content.type === 'image' && (
+                          <div
+                            className={`absolute top-1 ${flipToolbarLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
+                              menuOpenHere ||
+                              hoveredFrameId === frame.id ||
+                              (isSelected && hoveredFrameId === null)
+                                ? 'opacity-100 pointer-events-auto'
+                                : 'opacity-0 pointer-events-none'
+                            }`}
+                            style={
+                              frame.rotation
+                                ? { transform: `rotate(${-frame.rotation}deg)` }
+                                : undefined
+                            }
+                          >
+                            {frame.content.type === 'image' &&
+                              (frame.content as any).photoId &&
+                              geo &&
+                              photo && (
+                                <>
+                                  {/* Image settings menu: aspect ratio + image fit */}
+                                  <ImageSettingsMenu
+                                    frame={frame}
+                                    pageIndex={pageIndex}
+                                    photo={photo}
+                                    openMenu={openMenu}
+                                    setOpenMenu={setOpenMenu}
+                                    actions={actions}
+                                  />
+                                  <Button
+                                    className={overlayButtonChrome}
+                                    onMouseDown={(e) => {
+                                      e.stopPropagation();
+                                      e.preventDefault();
+                                    }}
+                                    onPress={() => enterEditMode(frame, pageIndex)}
+                                    aria-label="Edit photo — drag to reposition, scroll to zoom"
+                                  >
+                                    <Crop size={14} />
+                                  </Button>
+                                </>
+                              )}
+                            <FrameActionButtons
+                              frame={frame}
+                              pageIndex={pageIndex}
+                              openMenu={openMenu}
+                              setOpenMenu={setOpenMenu}
+                              actions={actions}
+                            />
+                          </div>
+                        )}
                         {isEditing && (
                           // Crop mode: ONLY accept/cancel visible — top-center in a
                           // distinct accent pill with a label, so the mode is obvious
