@@ -2246,17 +2246,17 @@ export function EditorCanvas({
                                       setOpenMenu={setOpenMenu}
                                       actions={actions}
                                     />
-                                    <button
+                                    <Button
                                       className={overlayButtonChrome}
                                       onMouseDown={(e) => {
                                         e.stopPropagation();
                                         e.preventDefault();
-                                        enterEditMode(frame, pageIndex);
                                       }}
+                                      onPress={() => enterEditMode(frame, pageIndex)}
                                       aria-label="Edit photo — drag to reposition, scroll to zoom"
                                     >
                                       <Crop size={14} />
-                                    </button>
+                                    </Button>
                                   </>
                                 )}
                               <FrameActionButtons
@@ -2281,28 +2281,28 @@ export function EditorCanvas({
                                 white ghost. The old shared button chrome was
                                 near-invisible on the accent pill (Robert:
                                 "cancel crop button is not really visible"). */}
-                            <button
+                            <Button
                               className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
                               onMouseDown={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
-                                exitEditMode();
                               }}
+                              onPress={() => exitEditMode()}
                               aria-label="Accept changes"
                             >
                               <Check size={14} />
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               className="p-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
                               onMouseDown={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
-                                cancelEditMode();
                               }}
+                              onPress={() => cancelEditMode()}
                               aria-label="Cancel changes (revert)"
                             >
                               <X size={14} />
-                            </button>
+                            </Button>
                           </div>
                         )}
 
@@ -2680,9 +2680,9 @@ export function EditorCanvas({
                         );
                       })()}
                     </select>
-                    <button
+                    <Button
                       className={`${btn} font-bold ${c.fontWeight === 'bold' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
-                      onClick={() =>
+                      onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
                             ...c,
@@ -2693,10 +2693,10 @@ export function EditorCanvas({
                       aria-label="Bold"
                     >
                       B
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       className={`${btn} italic ${c.fontStyle === 'italic' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
-                      onClick={() =>
+                      onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
                             ...c,
@@ -2707,16 +2707,16 @@ export function EditorCanvas({
                       aria-label="Italic"
                     >
                       I
-                    </button>
+                    </Button>
                     {[
                       { a: 'left' as const, Icon: AlignLeft },
                       { a: 'center' as const, Icon: AlignCenter },
                       { a: 'right' as const, Icon: AlignRight },
                     ].map(({ a, Icon }) => (
-                      <button
+                      <Button
                         key={a}
                         className={`${btn} ${(c.textAlign ?? 'left') === a ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
-                        onClick={() =>
+                        onPress={() =>
                           actions.updateFrame(pageIndex, sel.id, {
                             content: { ...c, textAlign: a },
                           })
@@ -2724,7 +2724,7 @@ export function EditorCanvas({
                         aria-label={`Align ${a}`}
                       >
                         <Icon size={12} />
-                      </button>
+                      </Button>
                     ))}
                     {/* Same frame actions as the in-frame toolbar — the bubble
                         is the single chrome for a selected text frame. */}
