@@ -86,11 +86,16 @@ body {
 
 /* RAC collection widgets (Select listbox options) move real DOM focus onto
    items and draw their own focus indicator via data-[focused] styles (accent
-   background). Suppress the global ring there — unlayered rules beat Tailwind
+   background). Text-entry elements (input/textarea) likewise draw their own
+   indicator — accent border, or the caret for the inline canvas editor.
+   Suppress the global ring for all of these — unlayered rules beat Tailwind
    utilities in the cascade, so outline-none alone cannot override this, and
-   the two together double-frame the focused option. */
+   stacking both double-frames the element. Buttons and custom widgets keep
+   the global ring as their focus indicator. */
 [role='listbox']:focus-visible,
-[role='option']:focus-visible {
+[role='option']:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
   outline: none;
 }
 

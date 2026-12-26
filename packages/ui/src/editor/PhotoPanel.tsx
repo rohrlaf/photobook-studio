@@ -1,5 +1,13 @@
 import { useState, useMemo, useRef, useCallback, useEffect, memo, type CSSProperties } from 'react';
 import {
+  Input,
+  SearchField,
+  Slider,
+  SliderFill,
+  SliderThumb,
+  SliderTrack,
+} from 'react-aria-components';
+import {
   ImageIcon,
   CheckCircle2,
   Circle,
@@ -537,16 +545,18 @@ export const PhotoPanel = memo(
             </TooltipButton>
           </div>
 
-          <div className="relative">
+          <SearchField
+            aria-label="Search filename"
+            value={search}
+            onChange={setSearch}
+            className="relative"
+          >
             <Search
               size={14}
               className="absolute left-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
             />
-            <input
-              type="text"
+            <Input
               placeholder="Search filename..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
               className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-7 py-1.5 rounded placeholder:text-text-muted focus:border-accent focus:outline-none"
             />
             {search && (
@@ -559,21 +569,20 @@ export const PhotoPanel = memo(
                 <X size={11} />
               </TooltipButton>
             )}
-          </div>
+          </SearchField>
         </div>
 
         {/* Justified row height — slider only shown in justified mode */}
         {viewMode === 'justified' && (
           <div className="px-2 py-1.5 border-b border-border flex items-center gap-2">
             <span className="text-[10px] text-text-muted flex-shrink-0">Row height</span>
-            <input
-              type="range"
-              min={60}
-              max={200}
+            <Slider
+              aria-label="Justified row height"
+              minValue={60}
+              maxValue={200}
               step={5}
               value={rowHeight}
-              onChange={(e) => {
-                const v = Number(e.target.value);
+              onChange={(v) => {
                 setRowHeight(v);
                 try {
                   localStorage.setItem(ROW_H_STORAGE_KEY, String(v));
@@ -581,10 +590,13 @@ export const PhotoPanel = memo(
                   /* ignore */
                 }
               }}
-              className="flex-1 h-1 cursor-pointer"
-              style={{ accentColor: 'var(--color-accent)' }}
-              aria-label="Justified row height"
-            />
+              className="flex-1 flex items-center"
+            >
+              <SliderTrack className="relative h-1 flex-1 rounded-full bg-bg-elevated cursor-pointer">
+                <SliderFill className="absolute left-0 top-0 h-full rounded-full bg-accent" />
+                <SliderThumb className="absolute top-1/2 h-3.5 w-3.5 rounded-full border border-border-light bg-white shadow cursor-grab data-[dragging]:cursor-grabbing data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[focus-visible]:ring-offset-2 data-[focus-visible]:ring-offset-bg-primary" />
+              </SliderTrack>
+            </Slider>
             <span className="text-[10px] text-text-muted w-9 text-right flex-shrink-0">
               {rowHeight}px
             </span>
