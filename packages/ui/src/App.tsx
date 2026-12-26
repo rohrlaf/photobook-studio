@@ -33,6 +33,7 @@ import {
 import { ProjectsView } from './components/ProjectsView';
 import { Modal, DialogButton, ConfirmDialog, PromptDialog } from './components/Modal';
 import { TooltipButton } from './components/TooltipButton';
+import { TooltipSelect } from './components/TooltipSelect';
 
 // ============================================================================
 // Types
@@ -739,34 +740,37 @@ function PhotosView({
       <h2 className="mb-6 text-2xl font-bold text-text-primary">Photos</h2>
 
       <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <select
-          className="cursor-pointer rounded-md border border-border-light bg-bg-elevated px-2.5 py-[7px] text-[13px] text-white"
+        <TooltipSelect
           value={filter}
-          onChange={(e) => setFilter(e.target.value as typeof filter)}
+          onChange={(v) => setFilter(v as typeof filter)}
+          options={[
+            { id: 'all', label: `All photos (${allPhotos.length})` },
+            {
+              id: 'used',
+              label: `✅ Used (${allPhotos.filter((p) => p.placements.length > 0).length})`,
+            },
+            {
+              id: 'unused',
+              label: `⏳ Unused (${allPhotos.filter((p) => p.placements.length === 0).length})`,
+            },
+          ]}
           title="Filter photos by usage"
-        >
-          <option value="all">All photos ({allPhotos.length})</option>
-          <option value="used">
-            ✅ Used ({allPhotos.filter((p) => p.placements.length > 0).length})
-          </option>
-          <option value="unused">
-            ⏳ Unused ({allPhotos.filter((p) => p.placements.length === 0).length})
-          </option>
-        </select>
+          ariaLabel="Filter photos by usage"
+        />
 
-        <select
-          className="cursor-pointer rounded-md border border-border-light bg-bg-elevated px-2.5 py-[7px] text-[13px] text-white"
+        <TooltipSelect
           value={selectedCollection ?? ''}
-          onChange={(e) => setSelectedCollection(e.target.value || null)}
+          onChange={(v) => setSelectedCollection(v || null)}
+          options={[
+            { id: '', label: 'All collections' },
+            ...doc.collections.map((c) => ({
+              id: c.id,
+              label: `📁 ${c.name} (${c.photos.length})`,
+            })),
+          ]}
           title="Filter by collection"
-        >
-          <option value="">All collections</option>
-          {doc.collections.map((c) => (
-            <option key={c.id} value={c.id}>
-              📁 {c.name} ({c.photos.length})
-            </option>
-          ))}
-        </select>
+          ariaLabel="Filter by collection"
+        />
       </div>
 
       <div className="flex flex-col gap-0.5">

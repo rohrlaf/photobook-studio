@@ -717,16 +717,16 @@ export function EditorView({
           >
             <Minus size={16} />
           </TbButton>
-          <span
-            className="text-xs text-text-muted min-w-[44px] text-center tabular-nums cursor-pointer hover:text-text-primary"
-            onClick={() => {
+          <TooltipButton
+            onPress={() => {
               actions.setZoom(1);
               actions.setPan(0, 0);
             }}
             title="Zoom is relative to fit — 100% = fit to view. Click to reset."
+            className="text-xs text-text-muted min-w-[44px] text-center tabular-nums cursor-pointer hover:text-text-primary"
           >
             {Math.round(state.zoom * 100)}%
-          </span>
+          </TooltipButton>
           <TbButton
             onClick={() => {
               const newZoom = Math.max(0.1, Math.min(10, state.zoom * 1.25));

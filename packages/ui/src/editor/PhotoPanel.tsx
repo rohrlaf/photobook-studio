@@ -20,6 +20,7 @@ import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
 import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
 import { TooltipButton } from '../components/TooltipButton';
+import { TooltipSelect } from '../components/TooltipSelect';
 
 interface PhotoPanelProps {
   photos: EditorPhoto[];
@@ -482,25 +483,21 @@ export const PhotoPanel = memo(
         {/* Filters */}
         <div className="p-2 flex flex-col gap-1.5 border-b border-border">
           {/* Collection selector first — status filters below are scoped to it */}
-          <div className="relative">
-            <FolderOpen
-              size={14}
-              className="absolute left-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
-            />
-            <select
-              value={collectionFilter}
-              onChange={(e) => setCollectionFilter(e.target.value)}
-              className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-2 py-1.5 rounded cursor-pointer appearance-none"
-              title="Filter by collection"
-            >
-              <option value="">All collections</option>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.used}/{c.count})
-                </option>
-              ))}
-            </select>
-          </div>
+          <TooltipSelect
+            value={collectionFilter}
+            onChange={setCollectionFilter}
+            options={[
+              { id: '', label: 'All collections' },
+              ...collections.map((c) => ({
+                id: c.id,
+                label: `${c.name} (${c.used}/${c.count})`,
+              })),
+            ]}
+            title="Filter by collection"
+            ariaLabel="Filter by collection"
+            icon={<FolderOpen size={14} className="text-text-muted flex-shrink-0" />}
+            className="flex w-full items-center gap-1.5 bg-bg-tertiary border border-border text-text-primary text-xs px-2 py-1.5 rounded cursor-pointer"
+          />
 
           <div className="flex gap-1">
             <TooltipButton
