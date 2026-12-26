@@ -613,11 +613,6 @@ export function EditorCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSpread]);
 
-  // Fall back to the first visible frame when the active one is gone.
-  const activeKey =
-    activeFrameKey && visibleFrameKeys.includes(activeFrameKey)
-      ? activeFrameKey
-      : (visibleFrameKeys[0] ?? null);
   const insideKey =
     insideFrameKey && visibleFrameKeys.includes(insideFrameKey) ? insideFrameKey : null;
 
@@ -628,57 +623,27 @@ export function EditorCanvas({
       : `Image frame · page ${pageNo}`;
   };
 
-  const focusFrame = useCallback((key: string) => {
-    setActiveFrameKey(key);
-    // preventScroll: the canvas is a transformed viewport — native focus
-    // scrolling would fight the pan/zoom transform.
-    frameRefs.current.get(key)?.focus({ preventScroll: true });
-  }, []);
-
-  // Spatial arrow navigation — nearest frame center in the pressed direction.
-  const moveFrameFocus = useCallback(
-    (dir: 'left' | 'right' | 'up' | 'down') => {
-      const cur = activeKey ? frameRefs.current.get(activeKey) : null;
-      if (!cur || !activeKey) return;
-      const cr = cur.getBoundingClientRect();
-      const cx = cr.x + cr.width / 2;
-      const cy = cr.y + cr.height / 2;
-      const candidates: { key: string; score: number }[] = [];
-      frameRefs.current.forEach((el, key) => {
-        if (key === activeKey) return;
-        const r = el.getBoundingClientRect();
-        const dx = r.x + r.width / 2 - cx;
-        const dy = r.y + r.height / 2 - cy;
-        // Edge-based direction test: the candidate must lie entirely past
-        // the current frame's center line. Center-based tests misjudge
-        // variably-sized frames (a wide neighbor's center can sit slightly
-        // "below" while it is really beside).
-        if (dir === 'left' && r.right > cx) return;
-        if (dir === 'right' && r.left < cx) return;
-        if (dir === 'up' && r.bottom > cy) return;
-        if (dir === 'down' && r.top < cy) return;
-        const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
-        const secondary = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
-        candidates.push({ key, score: primary + 2 * secondary });
-      });
-      candidates.sort((a, b) => a.score - b.score);
-      const target = candidates[0];
-      if (target) focusFrame(target.key);
-    },
-    [activeKey, focusFrame],
-  );
-
+  const [pendingStepInside, setPendingStepInside] = useState<string | null>(null);
   const stepInsideFrame = useCallback((key: string) => {
     setActiveFrameKey(key);
     setInsideFrameKey(key);
-    // Image-frame chrome lives inside the frame element; a selected text
-    // frame's format bubble renders at panel level — check both.
-    const within = frameRefs.current.get(key)?.querySelector<HTMLElement>('[data-frame-action]');
+    setPendingStepInside(key);
+  }, []);
+  // Focus the first chrome action AFTER the re-render: image-frame chrome
+  // lives inside the frame element; a selected text frame's format bubble
+  // renders at panel level and only stays visible once insideKey is set
+  // (the hover yield is lifted for the keyboard-stepped-inside frame).
+  useEffect(() => {
+    if (!pendingStepInside) return;
+    const within = frameRefs.current
+      .get(pendingStepInside)
+      ?.querySelector<HTMLElement>('[data-frame-action]');
     const inBubble = document.querySelector<HTMLElement>(
       '[data-format-bubble] [data-frame-action]',
     );
     (within ?? inBubble)?.focus();
-  }, []);
+    setPendingStepInside(null);
+  }, [pendingStepInside, insideKey]);
 
   const stepOutFrame = useCallback((key: string) => {
     setInsideFrameKey(null);
@@ -1581,7 +1546,7 @@ export function EditorCanvas({
           }
           e.preventDefault();
         }
-      } else if (e.key.startsWith('Arrow') && selectedFrames.length) {
+      } else if (e.key.startsWith('Arrow') && selectedFrames.length && !insideKey) {
         // Keyboard fine-positioning: arrows nudge the selection by 1pt,
         // Shift+arrows by 10pt. One undo entry per burst of key presses
         // (transaction ends after 600ms idle).
@@ -1619,6 +1584,7 @@ export function EditorCanvas({
     selectedFrameId,
     selectedPageIndex,
     selectedFrames,
+    insideKey,
     actions,
     editingFrameId,
     cancelEditMode,
@@ -2061,7 +2027,7 @@ export function EditorCanvas({
                         }}
                         role="group"
                         aria-label={frameLabel(pageIndex, frame)}
-                        tabIndex={activeKey === fkey(pageIndex, frame.id) ? 0 : -1}
+                        tabIndex={0}
                         onFocus={(e) => {
                           const key = fkey(pageIndex, frame.id);
                           setActiveFrameKey(key);
@@ -2077,8 +2043,16 @@ export function EditorCanvas({
                           } else {
                             setKeyHint(
                               e.target === e.currentTarget
-                                ? { mode: 'card', label: frameLabel(pageIndex, frame) }
-                                : { mode: 'inside', label: frameLabel(pageIndex, frame) },
+                                ? {
+                                    mode: 'card',
+                                    label: frameLabel(pageIndex, frame),
+                                    source: 'frames',
+                                  }
+                                : {
+                                    mode: 'inside',
+                                    label: frameLabel(pageIndex, frame),
+                                    source: 'frames',
+                                  },
                             );
                           }
                         }}
@@ -2117,31 +2091,30 @@ export function EditorCanvas({
                             }
                             return;
                           }
-                          const dir = (
-                            {
-                              ArrowLeft: 'left',
-                              ArrowRight: 'right',
-                              ArrowUp: 'up',
-                              ArrowDown: 'down',
-                            } as const
-                          )[e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'];
-                          if (dir) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            moveFrameFocus(dir);
-                          } else if (e.key === 'Home' || e.key === 'End') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            const target =
-                              e.key === 'Home'
-                                ? visibleFrameKeys[0]
-                                : visibleFrameKeys[visibleFrameKeys.length - 1];
-                            if (target) focusFrame(target);
-                          } else if (e.key === 'Enter' || e.key === ' ') {
+                          // Arrows are deliberately NOT handled here: they
+                          // nudge the selected frame via the window handler
+                          // (PowerPoint model). Tab/Shift+Tab cycle frames
+                          // natively (every frame is tabbable, DOM order).
+                          if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
                             e.stopPropagation();
                             stepInsideFrame(key);
                           }
+                        }}
+                        onMouseDownCapture={(e) => {
+                          // Mouse and keyboard must not work independently:
+                          // clicking a frame gives it DOM focus so arrows
+                          // nudge it and Enter/Tab continue from it.
+                          const t = e.target as HTMLElement;
+                          if (
+                            t.closest(
+                              'button, select, textarea, input, [data-frame-action], [data-frame-menu-trigger], [data-format-bubble]',
+                            )
+                          )
+                            return;
+                          const key = fkey(pageIndex, frame.id);
+                          setActiveFrameKey(key);
+                          frameRefs.current.get(key)?.focus({ preventScroll: true });
                         }}
                         onMouseEnter={() => setHoveredFrameId(frame.id)}
                         onMouseLeave={() =>
@@ -2175,7 +2148,7 @@ export function EditorCanvas({
                             draggedFrameIds.has(frame.id) ||
                             (isSelected && frame.content.type === 'text') ||
                             hoveredFrameId === frame.id ||
-                            activeKey === fkey(pageIndex, frame.id)
+                            activeFrameKey === fkey(pageIndex, frame.id)
                               ? 'visible'
                               : 'hidden',
                           // Frame rotation (e.g. 90° vertical spine text) — rotates
@@ -2422,81 +2395,6 @@ export function EditorCanvas({
                             );
                           })()}
 
-                        {/* Frame info badge — info icon first, then orientation
-                        icon, ratio and print dpi. Visible on hover like the
-                        frame actions, or when selected. CLICKING the badge
-                        selects (focuses) the frame and pins the shared photo
-                        tooltip (click again to close); hovering never opens
-                        anything. Low print dpi folds into this badge (orange
-                        warning) instead of a separate warning badge. */}
-                        {!isEditing && !isMulti && frame.content.type === 'image' && photo && (
-                          <div
-                            data-photo-tooltip-trigger
-                            data-frame-action
-                            role="button"
-                            tabIndex={insideKey === fkey(pageIndex, frame.id) ? 0 : -1}
-                            aria-label="Photo info — open details and copy filename"
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                e.currentTarget.click();
-                              }
-                            }}
-                            className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
-                              isSelected
-                                ? 'opacity-100 pointer-events-auto'
-                                : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
-                            }`}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              // Clicking the badge also focuses the frame.
-                              if (!isSelected) actions.selectFrame(frame.id, pageIndex);
-                              // The tooltip opens immediately next to the badge
-                              // (bottom-aligned with it), overlaying the photo —
-                              // predictable now that it is clicked on demand.
-                              const badgeRect = (
-                                e.currentTarget as HTMLElement
-                              ).getBoundingClientRect();
-                              const data: TooltipData = {
-                                photo,
-                                anchor: {
-                                  left: badgeRect.left,
-                                  top: badgeRect.top,
-                                  right: badgeRect.right,
-                                  bottom: badgeRect.bottom,
-                                },
-                                printDpi,
-                              };
-                              setCanvasTooltip((cur) =>
-                                cur?.frameId === frame.id
-                                  ? null
-                                  : {
-                                      frameId: frame.id,
-                                      pageIndex,
-                                      spreadIndex: state.currentSpreadIndex,
-                                      data,
-                                    },
-                              );
-                            }}
-                          >
-                            <Info size={11} className="opacity-60" />
-                            <span className="text-white/80 flex items-center">
-                              <OrientationIcon photo={photo} size={12} />
-                            </span>
-                            <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
-                            {printDpi !== null && (
-                              <span
-                                className={`flex items-center gap-0.5 ${lowDpi ? 'text-orange-300' : 'text-white/80'}`}
-                              >
-                                {lowDpi && <AlertTriangle size={9} />}
-                                {Math.round(printDpi)}dpi
-                              </span>
-                            )}
-                          </div>
-                        )}
-
                         {/* Broken image indicator — silent empty frames are
                         confusing; make load failures visible. */}
                         {frame.content.type === 'image' &&
@@ -2578,6 +2476,81 @@ export function EditorCanvas({
                             />
                           </div>
                         )}
+                        {/* Frame info badge — info icon first, then orientation
+                        icon, ratio and print dpi. Visible on hover like the
+                        frame actions, or when selected. CLICKING the badge
+                        selects (focuses) the frame and pins the shared photo
+                        tooltip (click again to close); hovering never opens
+                        anything. Low print dpi folds into this badge (orange
+                        warning) instead of a separate warning badge. */}
+                        {!isEditing && !isMulti && frame.content.type === 'image' && photo && (
+                          <div
+                            data-photo-tooltip-trigger
+                            data-frame-action
+                            role="button"
+                            tabIndex={insideKey === fkey(pageIndex, frame.id) ? 0 : -1}
+                            aria-label="Photo info — open details and copy filename"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.currentTarget.click();
+                              }
+                            }}
+                            className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
+                              isSelected
+                                ? 'opacity-100 pointer-events-auto'
+                                : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
+                            }`}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              // Clicking the badge also focuses the frame.
+                              if (!isSelected) actions.selectFrame(frame.id, pageIndex);
+                              // The tooltip opens immediately next to the badge
+                              // (bottom-aligned with it), overlaying the photo —
+                              // predictable now that it is clicked on demand.
+                              const badgeRect = (
+                                e.currentTarget as HTMLElement
+                              ).getBoundingClientRect();
+                              const data: TooltipData = {
+                                photo,
+                                anchor: {
+                                  left: badgeRect.left,
+                                  top: badgeRect.top,
+                                  right: badgeRect.right,
+                                  bottom: badgeRect.bottom,
+                                },
+                                printDpi,
+                              };
+                              setCanvasTooltip((cur) =>
+                                cur?.frameId === frame.id
+                                  ? null
+                                  : {
+                                      frameId: frame.id,
+                                      pageIndex,
+                                      spreadIndex: state.currentSpreadIndex,
+                                      data,
+                                    },
+                              );
+                            }}
+                          >
+                            <Info size={11} className="opacity-60" />
+                            <span className="text-white/80 flex items-center">
+                              <OrientationIcon photo={photo} size={12} />
+                            </span>
+                            <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
+                            {printDpi !== null && (
+                              <span
+                                className={`flex items-center gap-0.5 ${lowDpi ? 'text-orange-300' : 'text-white/80'}`}
+                              >
+                                {lowDpi && <AlertTriangle size={9} />}
+                                {Math.round(printDpi)}dpi
+                              </span>
+                            )}
+                          </div>
+                        )}
+
                         {isEditing && (
                           // Crop mode: ONLY accept/cancel visible — top-center in a
                           // distinct accent pill with a label, so the mode is obvious
@@ -2913,9 +2886,17 @@ export function EditorCanvas({
                 );
                 if (!sel) return null;
                 // One chrome at a time (same rule as the in-frame toolbar):
-                // the bubble yields while another frame is hovered.
+                // the bubble yields while another frame is hovered — unless
+                // keyboard navigation stepped inside it (insideKey), where
+                // the hover yield would make Enter a no-op.
                 const menuHere = openMenu?.frameId === sel.id;
-                if (!menuHere && hoveredFrameId !== null && hoveredFrameId !== sel.id) {
+                const keyboardInside = insideKey === fkey(pageIndex, sel.id);
+                if (
+                  !menuHere &&
+                  !keyboardInside &&
+                  hoveredFrameId !== null &&
+                  hoveredFrameId !== sel.id
+                ) {
                   return null;
                 }
                 const c = sel.content as any;
@@ -2955,7 +2936,11 @@ export function EditorCanvas({
                     onFocus={() => {
                       // The bubble renders outside the frame element, so the
                       // frame's focus handler never sees bubble focus.
-                      setKeyHint({ mode: 'inside', label: frameLabel(pageIndex, sel) });
+                      setKeyHint({
+                        mode: 'inside',
+                        label: frameLabel(pageIndex, sel),
+                        source: 'frames',
+                      });
                     }}
                     onBlur={(e) => {
                       const rt = e.relatedTarget as HTMLElement | null;

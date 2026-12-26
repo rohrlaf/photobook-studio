@@ -431,8 +431,8 @@ export const PhotoPanel = memo(
             // card focus from stepped-inside focus for the status hint.
             setKeyHint(
               e.target === e.currentTarget
-                ? { mode: 'card', label: photo.filename }
-                : { mode: 'inside', label: photo.filename },
+                ? { mode: 'card', label: photo.filename, source: 'photos' }
+                : { mode: 'inside', label: photo.filename, source: 'photos' },
             );
           }}
           onBlur={(e) => {

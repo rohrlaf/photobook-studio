@@ -94,7 +94,8 @@ body {
    as their single, consistent focus indicator (2px accent, 2px offset). */
 [role='listbox']:focus-visible,
 [role='option']:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+[data-frame-id]:focus-visible {
   outline: none;
 }
 

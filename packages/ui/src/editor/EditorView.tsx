@@ -385,6 +385,10 @@ export function EditorView({
       )
         return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Arrows nudge the selected frame (EditorCanvas handler) — never also
+      // turn pages while a frame is selected (PowerPoint-style model:
+      // Tab cycles frames, arrows nudge).
+      if (e.key.startsWith('Arrow') && getSelectedFrame()) return;
       const last = state.doc.spreads.length - 1;
       const cur = state.currentSpreadIndex;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
@@ -403,7 +407,7 @@ export function EditorView({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [state.currentSpreadIndex, state.doc.spreads.length, actions]);
+  }, [state.currentSpreadIndex, state.doc.spreads.length, actions, getSelectedFrame]);
 
   // ── Handle photo drop on canvas ──
   const handleDropPhoto = useCallback(
@@ -953,7 +957,9 @@ export function EditorView({
               ? 'Swap mode: drop on another photo to swap · Esc cancels'
               : keyHint
                 ? keyHint.mode === 'card'
-                  ? `${keyHint.label} · ↑↓←→ browse · Enter: actions · Tab: leave`
+                  ? keyHint.source === 'frames'
+                    ? `${keyHint.label} · Tab: next frame · Enter: actions · arrows: nudge`
+                    : `${keyHint.label} · ↑↓←→ browse · Enter: actions · Tab: leave`
                   : `${keyHint.label} · Tab: next action · Esc: back`
                 : selectedFrame
                   ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
