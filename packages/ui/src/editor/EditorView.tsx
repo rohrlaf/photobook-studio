@@ -286,6 +286,12 @@ export function EditorView({
   );
 
   const selectedFrame = getSelectedFrame();
+  // Photo of the selected frame — feeds the Photos panel's "Current photo"
+  // jump pill (Robert's missing-feature feedback).
+  const selectedPhotoId =
+    selectedFrame?.content.type === 'image'
+      ? ((selectedFrame.content as { photoId?: string }).photoId ?? null)
+      : null;
 
   // Persist the effective object-position anchor before the first manual
   // zoom/pan from the properties panel, so the smart default stops applying
@@ -883,6 +889,7 @@ export function EditorView({
                 onJumpToPage={handleJumpToPage}
                 currentPageNumbers={currentPageNumbers}
                 printDpiByPhotoId={printDpiByPhotoId}
+                selectedPhotoId={selectedPhotoId}
               />
             ) : (
               <PagesPanel
