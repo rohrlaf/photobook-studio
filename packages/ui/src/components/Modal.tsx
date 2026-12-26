@@ -1,10 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import {
+  Button,
+  Dialog,
+  Modal as RacModal,
+  ModalOverlay,
+} from 'react-aria-components';
 
 /**
  * In-app modal dialogs. window.prompt/confirm/alert are NOT implemented in
  * WKWebView (they silently return null/false), so all user input and
  * confirmation flows must use these components instead.
+ *
+ * Built on React Aria Components ModalOverlay/Modal/Dialog: the focus trap,
+ * Escape-to-close and backdrop dismissal come from RAC (previously hand-rolled
+ * with a window keydown listener and a backdrop mousedown check). The wrapper
+ * API (title/onClose/children/footer/wide) is unchanged so call sites don't
+ * change, and the visuals are identical to the previous overlay. The Dialog
+ * uses display:contents so the panel's flex layout matches the old structure
+ * exactly (header / scrollable content / footer directly inside the panel).
  */
 
 export function Modal({
@@ -20,44 +34,40 @@ export function Modal({
   footer?: React.ReactNode;
   wide?: boolean;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <div
-      className="fixed inset-0 z-[400] flex items-center justify-center bg-black/60"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <ModalOverlay
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
+      isDismissable
+      className="fixed inset-0 z-[400] flex items-center justify-center bg-black/60"
     >
-      <div
-        className={`bg-bg-secondary border border-border-light rounded-xl shadow-2xl flex flex-col max-h-[85vh] ${wide ? 'w-[560px]' : 'w-[420px]'}`}
-        role="dialog"
-        aria-label={title}
+      <RacModal
+        className={`bg-bg-secondary border border-border-light rounded-xl shadow-2xl flex flex-col max-h-[85vh] ${
+          wide ? 'w-[560px]' : 'w-[420px]'
+        }`}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-          <h2 className="text-sm font-semibold text-text-primary">{title}</h2>
-          <button
-            onClick={onClose}
-            className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
-            aria-label="Close"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="px-5 py-4 overflow-auto text-sm text-text-secondary">{children}</div>
-        {footer && (
-          <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border">
-            {footer}
+        <Dialog aria-label={title} className="contents outline-none">
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+            <h2 className="text-sm font-semibold text-text-primary">{title}</h2>
+            <Button
+              onPress={onClose}
+              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
+              aria-label="Close"
+            >
+              <X size={16} />
+            </Button>
           </div>
-        )}
-      </div>
-    </div>
+          <div className="px-5 py-4 overflow-auto text-sm text-text-secondary">{children}</div>
+          {footer && (
+            <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border">
+              {footer}
+            </div>
+          )}
+        </Dialog>
+      </RacModal>
+    </ModalOverlay>
   );
 }
 
@@ -75,10 +85,11 @@ export function DialogButton({
   disabled?: boolean;
 }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`px-4 h-9 rounded-md text-sm font-medium cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+    <Button
+      onPress={onClick}
+      isDisabled={disabled}
+      aria-disabled={disabled}
+      className={`px-4 h-9 rounded-md text-sm font-medium cursor-pointer transition-colors data-[disabled]:opacity-40 data-[disabled]:cursor-not-allowed ${
         danger
           ? 'bg-error text-white hover:opacity-90'
           : primary
@@ -87,7 +98,7 @@ export function DialogButton({
       }`}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 

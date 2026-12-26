@@ -1378,6 +1378,10 @@ export function EditorCanvas({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
+      // Modal dialogs own the keyboard while open (RAC traps focus inside
+      // them) — never nudge/delete frames behind a dialog.
+      if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+
       // An open frame menu owns the keyboard: arrows navigate its items and
       // Escape closes it (both handled by RAC) — never nudge/delete frames
       // or drop the selection while a menu is open.
