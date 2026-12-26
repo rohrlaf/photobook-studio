@@ -624,6 +624,15 @@ export function EditorCanvas({
   };
 
   const [pendingStepInside, setPendingStepInside] = useState<string | null>(null);
+  // Pinned photo-info tooltip (canvas level) + keyboard-open focus request.
+  // Declared early: the frame keyboard handlers below reference them.
+  const [canvasTooltip, setCanvasTooltip] = useState<{
+    frameId: string;
+    pageIndex: number;
+    spreadIndex: number;
+    data: TooltipData;
+  } | null>(null);
+  const [pendingTooltipFocus, setPendingTooltipFocus] = useState(false);
   const stepInsideFrame = useCallback((key: string) => {
     setActiveFrameKey(key);
     setInsideFrameKey(key);
@@ -655,7 +664,7 @@ export function EditorCanvas({
   // so bubble-phase handlers never see it. Only act while focus is actually
   // within the inside frame's chrome (frame element or format bubble).
   useEffect(() => {
-    if (!insideKey) return;
+    if (!insideKey || canvasTooltip) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       const ae = document.activeElement as HTMLElement | null;
@@ -669,7 +678,7 @@ export function EditorCanvas({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [insideKey, stepOutFrame]);
+  }, [insideKey, canvasTooltip, stepOutFrame]);
 
   // Report the keyboard focus context for the status bar; clear on unmount.
   useEffect(() => {
@@ -684,12 +693,46 @@ export function EditorCanvas({
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [dragOverPage, setDragOverPage] = useState<number | null>(null);
   const [fitScale, setFitScale] = useState(1);
-  const [canvasTooltip, setCanvasTooltip] = useState<{
-    frameId: string;
-    pageIndex: number;
-    spreadIndex: number;
-    data: TooltipData;
-  } | null>(null);
+
+  // Keyboard-opened photo tooltip: focus its first action (copy button)
+  // once rendered — dialog-style, so the copy button is immediately
+  // reachable (Robert: it was unreachable by keyboard).
+  useEffect(() => {
+    if (!pendingTooltipFocus) return;
+    if (!canvasTooltip) {
+      // Toggled closed again before the tooltip rendered — drop the request
+      // so a later MOUSE open does not steal focus into the tooltip.
+      setPendingTooltipFocus(false);
+      return;
+    }
+    document.querySelector<HTMLElement>('[data-photo-tooltip] [data-tooltip-action]')?.focus();
+    setPendingTooltipFocus(false);
+  }, [pendingTooltipFocus, canvasTooltip]);
+
+  // Escape while focus is inside the pinned photo tooltip closes it and
+  // returns focus to the triggering pill. Window CAPTURE phase: an open
+  // RAC button tooltip would otherwise swallow Escape at document capture.
+  useEffect(() => {
+    if (!canvasTooltip) return;
+    const tip = canvasTooltip;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const ae = document.activeElement as HTMLElement | null;
+      const frameEl = frameRefs.current.get(fkey(tip.pageIndex, tip.frameId));
+      const inTooltip = !!ae?.closest?.('[data-photo-tooltip]');
+      const inFrame = !!frameEl && !!ae && frameEl.contains(ae);
+      if (!inTooltip && !inFrame) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setCanvasTooltip(null);
+      frameRefs.current
+        .get(fkey(tip.pageIndex, tip.frameId))
+        ?.querySelector<HTMLElement>('[data-photo-tooltip-trigger]')
+        ?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [canvasTooltip]);
   // Images that failed to load — shown with a visible badge instead of
   // failing silently, and logged to the Rust terminal for diagnosis.
   const [failedImageFrames, setFailedImageFrames] = useState<Set<string>>(new Set());
@@ -2086,7 +2129,16 @@ export function EditorCanvas({
                               if (last && e.target === last) {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                stepOutFrame(key);
+                                // Pinned photo tooltip open (e.g. mouse-opened):
+                                // Tab enters it instead of stepping out, so
+                                // keyboard can continue from a mouse open.
+                                const tipAction = canvasTooltip
+                                  ? document.querySelector<HTMLElement>(
+                                      '[data-photo-tooltip] [data-tooltip-action]',
+                                    )
+                                  : null;
+                                if (tipAction) tipAction.focus();
+                                else stepOutFrame(key);
                               }
                             }
                             return;
@@ -2495,6 +2547,9 @@ export function EditorCanvas({
                                 e.preventDefault();
                                 e.stopPropagation();
                                 e.currentTarget.click();
+                                // Keyboard open: move focus into the tooltip
+                                // once it renders (mouse opens leave focus).
+                                setPendingTooltipFocus(true);
                               }
                             }}
                             className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
@@ -3178,9 +3233,24 @@ export function EditorCanvas({
       </div>
 
       {/* Canvas photo tooltip — pinned by clicking the frame badge */}
-      {canvasTooltip && !openMenu && (
-        <PhotoTooltip data={canvasTooltip.data} onClose={() => setCanvasTooltip(null)} />
-      )}
+      {canvasTooltip &&
+        !openMenu &&
+        (() => {
+          const tip = canvasTooltip;
+          return (
+            <PhotoTooltip
+              data={tip.data}
+              onClose={() => setCanvasTooltip(null)}
+              onTabOut={() => {
+                // Tab past the tooltip's close button returns to the pill.
+                frameRefs.current
+                  .get(fkey(tip.pageIndex, tip.frameId))
+                  ?.querySelector<HTMLElement>('[data-photo-tooltip-trigger]')
+                  ?.focus({ preventScroll: true });
+              }}
+            />
+          );
+        })()}
 
       {/* Swap mode feedback — banner + drag ghost following the cursor */}
       {swapDrag &&
