@@ -96,9 +96,12 @@ type OpenMenu = { frameId: string; kind: 'settings' | 'rotate' | 'layers' } | nu
 
 /** Shared chrome for RAC menu popovers + items (frame menus). Visuals match
  * the previous hand-rolled dropdowns exactly; RAC adds arrow-key navigation,
- * Escape-to-close and focus management on top. */
+ * Escape-to-close and focus management on top. Vertical padding lives on the
+ * inner content wrapper (marked data-frame-menu) so the whole popover box is
+ * inside the marker — the window capture listener uses it to tell menu
+ * clicks from outside clicks. */
 const menuPopoverChrome =
-  'z-[250] bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary';
+  'z-[250] bg-bg-elevated border border-border-light rounded-md shadow-xl text-xs text-text-primary';
 const menuItemChrome =
   'w-full text-left px-3 py-1.5 hover:bg-bg-tertiary data-[focused]:bg-bg-tertiary cursor-pointer outline-none';
 
@@ -176,6 +179,7 @@ function FrameActionButtons({
         <>
           <Button
             ref={rotateTriggerRef}
+            data-frame-menu-trigger
             className={`${overlayButtonChrome} ${menuOpen('rotate') ? overlayButtonActiveChrome : ''}`}
             onMouseDown={triggerMouseDown('rotate', rotateMenuRef)}
             onPress={triggerPress('rotate', rotateMenuRef)}
@@ -196,9 +200,18 @@ function FrameActionButtons({
             offset={4}
             className={`${menuPopoverChrome} w-44`}
           >
-            {/* stopPropagation keeps the canvas window-mousedown close
-                listener from closing the menu before item clicks land */}
-            <div onMouseDown={(e) => e.stopPropagation()}>
+            {/* data-frame-menu marks the popover content so the window
+                capture-phase close listener can tell menu clicks from
+                outside clicks; py-1 lives here so the whole popover box is
+                inside the marker */}
+            <div
+              data-frame-menu
+              className="py-1"
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault(); // keep focus in the menu (arrow keys/Escape keep working)
+              }}
+            >
               <Menu
                 ref={rotateMenuRef}
                 aria-label="Rotate"
@@ -236,6 +249,7 @@ function FrameActionButtons({
           front-most actions first, then a divider, then back-most. */}
       <Button
         ref={layersTriggerRef}
+        data-frame-menu-trigger
         className={`${overlayButtonChrome} ${menuOpen('layers') ? overlayButtonActiveChrome : ''}`}
         onMouseDown={triggerMouseDown('layers', layersMenuRef)}
         onPress={triggerPress('layers', layersMenuRef)}
@@ -256,7 +270,14 @@ function FrameActionButtons({
         offset={4}
         className={`${menuPopoverChrome} w-48`}
       >
-        <div onMouseDown={(e) => e.stopPropagation()}>
+        <div
+          data-frame-menu
+          className="py-1"
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault(); // keep focus in the menu (arrow keys/Escape keep working)
+          }}
+        >
           <Menu
             ref={layersMenuRef}
             aria-label="Layer order"
@@ -280,7 +301,7 @@ function FrameActionButtons({
               <ChevronUp size={13} />
               Bring forward
             </MenuItem>
-            <Separator className="mx-2 my-1 border-t border-border" />
+            <Separator className="mx-2 my-1 border-t border-border-light" />
             <MenuItem id="backward" className={`${menuItemChrome} flex items-center gap-2`}>
               <ChevronDown size={13} />
               Send backward
@@ -356,9 +377,13 @@ function ImageSettingsMenu({
     `w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${active ? 'text-accent font-medium' : ''}`;
   return (
     <>
+      {/* Blue only while the menu is open — blue is the active/toggled
+          color, and this button opens a menu rather than toggling a state
+          (the locked aspect ratio is shown by the ✓ inside the menu) */}
       <Button
         ref={triggerRef}
-        className={`${overlayButtonChrome} ${open || frame.constraints?.aspectRatio ? overlayButtonActiveChrome : ''}`}
+        data-frame-menu-trigger
+        className={`${overlayButtonChrome} ${open ? overlayButtonActiveChrome : ''}`}
         onMouseDown={(e) => {
           e.stopPropagation();
           e.preventDefault();
@@ -387,8 +412,12 @@ function ImageSettingsMenu({
         <div
           ref={panelRef}
           tabIndex={-1}
-          className="outline-none"
-          onMouseDown={(e) => e.stopPropagation()}
+          data-frame-menu
+          className="outline-none py-1"
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault(); // keep focus in the panel
+          }}
         >
           <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
             Aspect ratio
@@ -427,7 +456,7 @@ function ImageSettingsMenu({
               </Button>
             );
           })}
-          <div className="my-1 border-t border-border" />
+          <div className="my-1 border-t border-border-light" />
           <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
             Image fit
           </div>
@@ -449,7 +478,7 @@ function ImageSettingsMenu({
               {((frame.content as any).fit || 'fill') === fitMode ? ' ✓' : ''}
             </Button>
           ))}
-          <div className="my-1 border-t border-border" />
+          <div className="my-1 border-t border-border-light" />
           <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
             Rotate & mirror
           </div>
@@ -1236,15 +1265,28 @@ export function EditorCanvas({
   const [flashFrameId, setFlashFrameId] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Frame-attached controls (replace the old right properties panel):
-  // close the open menu when clicking anywhere outside it
-
-  // Close the frame menu when clicking anywhere outside it
+  // Close the frame menu when clicking anywhere outside it. Capture phase is
+  // required: the canvas frame/page mousedown handlers stopPropagation (drag
+  // logic), so a bubble-phase window listener never sees outside clicks on
+  // frames and the menu stayed open. Clicks inside a menu popover (portaled
+  // to body) or on a menu trigger button are ignored via data markers — the
+  // trigger's own toggle handler owns those clicks (letting the capture
+  // listener close first would race the toggle into a close-then-reopen).
   useEffect(() => {
     if (!openMenu) return;
-    const close = () => setOpenMenu(null);
-    window.addEventListener('mousedown', close);
-    return () => window.removeEventListener('mousedown', close);
+    const close = (e: MouseEvent) => {
+      const t = e.target as Element | null;
+      if (
+        t &&
+        typeof t.closest === 'function' &&
+        t.closest('[data-frame-menu], [data-frame-menu-trigger]')
+      ) {
+        return;
+      }
+      setOpenMenu(null);
+    };
+    window.addEventListener('mousedown', close, true);
+    return () => window.removeEventListener('mousedown', close, true);
   }, [openMenu]);
 
   const hitTestFrame = useCallback(
@@ -1370,10 +1412,15 @@ export function EditorCanvas({
       // them) — never nudge/delete frames behind a dialog.
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
 
-      // An open frame menu owns the keyboard: arrows navigate its items and
-      // Escape closes it (both handled by RAC) — never nudge/delete frames
-      // or drop the selection while a menu is open.
-      if (openMenu) return;
+      // An open frame menu owns the keyboard: arrows navigate its items
+      // (handled by RAC while focus is inside the menu) — never nudge/delete
+      // frames or drop the selection while a menu is open. Escape closes the
+      // menu here as a fallback for when focus has left the popover (e.g.
+      // after clicking its padding), where RAC's own handler can't see it.
+      if (openMenu) {
+        if (e.key === 'Escape') setOpenMenu(null);
+        return;
+      }
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedFrames.length > 1) {
@@ -1852,6 +1899,23 @@ export function EditorCanvas({
                     const isSwapTarget = swapDrag?.targetFrameId === frame.id;
                     const border = frameBorderState(frame, pageIndex);
                     const ext = coverExtension(frame);
+                    // Viewport-aware chrome placement: when the frame's right
+                    // edge sits near/past the viewport's right edge (zoomed or
+                    // panned view), a right-anchored toolbar gets clipped by
+                    // the viewport — flip it to the frame's left edge instead.
+                    const pageOffsetPx = currentSpread.pages
+                      .slice(0, pageIndex)
+                      .reduce((n, _p, i) => n + getPanelWidth(i), 0);
+                    const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
+                    const frameRightViewport =
+                      spreadOffsetX + pageOffsetPx + (frame.x + frame.width) * PT_TO_PX * scale;
+                    const toolbarW =
+                      frame.content.type === 'text'
+                        ? 96
+                        : (frame.content as any).photoId
+                          ? 132
+                          : 66;
+                    const flipToolbarLeft = viewW > 0 && frameRightViewport > viewW - toolbarW - 8;
                     return (
                       <div
                         key={frame.id}
@@ -2211,7 +2275,7 @@ export function EditorCanvas({
                             (isSelected || editingTextId === frame.id)
                           ) && (
                             <div
-                              className={`absolute top-1 right-1 z-[200] ${overlayBarChrome} transition-opacity ${
+                              className={`absolute top-1 ${flipToolbarLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
                                 menuOpenHere ||
                                 hoveredFrameId === frame.id ||
                                 (isSelected && hoveredFrameId === null)
@@ -2608,10 +2672,24 @@ export function EditorCanvas({
                 // read as duplicated controls).
                 const above = sel.y * u - 38;
                 const top = (above >= 2 ? above : sel.y * u + sel.height * u + 6) + ohPx;
+                // Keep the bubble inside the visible viewport horizontally:
+                // left-anchored at the frame it can overflow the viewport's
+                // right edge when zoomed/panned and get clipped there.
+                const pageOffsetPx = currentSpread.pages
+                  .slice(0, pageIndex)
+                  .reduce((n, _p, i) => n + getPanelWidth(i), 0);
+                const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
+                const BUBBLE_W = 460; // approx rendered width of the full bubble
+                const rawViewportLeft = spreadOffsetX + pageOffsetPx + sel.x * u;
+                const clampedViewportLeft =
+                  viewW > 0
+                    ? Math.max(8, Math.min(rawViewportLeft, viewW - 8 - BUBBLE_W))
+                    : rawViewportLeft;
+                const bubbleLeft = clampedViewportLeft - spreadOffsetX - pageOffsetPx;
                 return (
                   <div
                     className={`absolute z-[140] items-center ${overlayBarChrome}`}
-                    style={{ left: sel.x * u, top }}
+                    style={{ left: bubbleLeft, top }}
                     onMouseDown={(e) => e.stopPropagation()}
                   >
                     <select
@@ -2720,7 +2798,7 @@ export function EditorCanvas({
                     ))}
                     {/* Same frame actions as the in-frame toolbar — the bubble
                         is the single chrome for a selected text frame. */}
-                    <div className="mx-1 self-stretch border-l border-border" />
+                    <div className="mx-1 self-stretch border-l border-border-light" />
                     <FrameActionButtons
                       frame={sel}
                       pageIndex={pageIndex}
