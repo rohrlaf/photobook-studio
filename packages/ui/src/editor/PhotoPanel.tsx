@@ -432,13 +432,24 @@ export const PhotoPanel = memo(
             }
           }}
           onKeyDown={(e) => {
-            // Keys bubbling up from the card's action buttons: only Escape
-            // (step back out to the card); the buttons keep everything else.
+            // Keys bubbling up from the card's action buttons: Escape steps
+            // back out to the card, and Tab past the LAST action does the
+            // same (so the next Tab leaves the grid instead of jumping
+            // straight to the next panel). Everything else stays with the
+            // buttons.
             if (e.target !== e.currentTarget) {
               if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
                 stepOut(photo.id);
+              } else if (e.key === 'Tab' && !e.shiftKey) {
+                const actions = e.currentTarget.querySelectorAll('[data-card-action]');
+                const last = actions[actions.length - 1];
+                if (last && e.target === last) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  stepOut(photo.id);
+                }
               }
               return;
             }
