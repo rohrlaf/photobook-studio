@@ -11,7 +11,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Button } from 'react-aria-components';
-import { ChromeButton } from './ChromeButton';
+import { TooltipButton } from './TooltipButton';
 
 // ============================================================================
 // Types
@@ -85,10 +85,10 @@ export function AppHeader({
       {/* Navigation Tabs */}
       <nav className="flex items-center gap-1 flex-1" role="tablist" aria-label="Main navigation">
         {navItems.map((item) => (
-          // NOT migrated to ChromeButton: RAC Button filters `role` and
+          // NOT migrated to TooltipButton: RAC Button filters `role` and
           // `aria-selected` out of the DOM props (verified against 1.23.0),
           // which would silently drop this tab's semantics. Needs RAC Tabs
-          // or a ChromeButton extension before it can be migrated.
+          // or a TooltipButton extension before it can be migrated.
           <button
             key={item.id}
             role="tab"
@@ -189,13 +189,13 @@ export function ErrorBanner({ message, onDismiss }: ErrorBannerProps) {
         <AlertCircle size={16} />
         <span>{message}</span>
       </div>
-      <ChromeButton
+      <TooltipButton
         onPress={onDismiss}
         className="bg-transparent border-none text-[#ff8a80] cursor-pointer p-1 hover:bg-white/10 rounded"
         aria-label="Dismiss error"
       >
         <X size={18} />
-      </ChromeButton>
+      </TooltipButton>
     </div>
   );
 }

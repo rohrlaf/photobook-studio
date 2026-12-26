@@ -22,7 +22,7 @@ import {
   overlayButtonChrome,
   overlayButtonDangerChrome,
 } from '../components/overlayChrome';
-import { ChromeButton } from '../components/ChromeButton';
+import { TooltipButton } from '../components/TooltipButton';
 import {
   COVER_OVERHANG_PT,
   getContentRotation,
@@ -186,14 +186,14 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
       {/* Floating "jump to current spread" pill — only visible when the
           current spread card is scrolled out of view */}
       {currentOutOfView && (
-        <ChromeButton
+        <TooltipButton
           onPress={scrollToCurrent}
           title="Scroll the list to the current spread"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-white text-xs font-medium px-3 py-1.5 rounded-full shadow-lg cursor-pointer"
         >
           <LocateFixed size={13} />
           Current spread
-        </ChromeButton>
+        </TooltipButton>
       )}
     </div>
   );
@@ -472,7 +472,7 @@ function SpreadCard({
           frames carry their own zIndex from the document). */}
       {showActions && !isCover && (
         <div className={`absolute top-1 right-1 z-[100] ${overlayBarChrome}`}>
-          <ChromeButton
+          <TooltipButton
             onPress={() => {
               // RAC press events stop propagation to parents by default,
               // so the card's onSelect is not triggered (no stopPropagation needed).
@@ -483,8 +483,8 @@ function SpreadCard({
             title="Move up"
           >
             <ChevronUp size={14} />
-          </ChromeButton>
-          <ChromeButton
+          </TooltipButton>
+          <TooltipButton
             onPress={() => {
               onMoveDown();
             }}
@@ -493,8 +493,8 @@ function SpreadCard({
             title="Move down"
           >
             <ChevronDown size={14} />
-          </ChromeButton>
-          <ChromeButton
+          </TooltipButton>
+          <TooltipButton
             onPress={() => {
               onDuplicate();
             }}
@@ -502,8 +502,8 @@ function SpreadCard({
             title="Duplicate spread"
           >
             <Copy size={14} />
-          </ChromeButton>
-          <ChromeButton
+          </TooltipButton>
+          <TooltipButton
             onPress={() => {
               onDelete();
             }}
@@ -511,7 +511,7 @@ function SpreadCard({
             title="Delete spread"
           >
             <FileMinus2 size={14} />
-          </ChromeButton>
+          </TooltipButton>
         </div>
       )}
     </div>

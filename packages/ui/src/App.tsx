@@ -32,7 +32,7 @@ import {
 } from './components/AppShell';
 import { ProjectsView } from './components/ProjectsView';
 import { Modal, DialogButton, ConfirmDialog, PromptDialog } from './components/Modal';
-import { ChromeButton } from './components/ChromeButton';
+import { TooltipButton } from './components/TooltipButton';
 
 // ============================================================================
 // Types
@@ -514,19 +514,19 @@ function App() {
             </span>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <ChromeButton
+            <TooltipButton
               onPress={() => setReloadConfirmOpen(true)}
               className="px-3 py-1 bg-accent text-white rounded text-xs font-medium cursor-pointer hover:opacity-90"
             >
               Reload
-            </ChromeButton>
-            <ChromeButton
+            </TooltipButton>
+            <TooltipButton
               onPress={() => setExternalChange(null)}
               className="p-1 text-text-muted hover:text-text-primary cursor-pointer"
               aria-label="Dismiss"
             >
               <X size={16} />
-            </ChromeButton>
+            </TooltipButton>
           </div>
         </div>
       )}
@@ -787,14 +787,14 @@ function PhotosView({
                     On page{photo.placements.length > 1 ? 's' : ''}:
                   </span>
                   {photo.placements.map((p, i) => (
-                    <ChromeButton
+                    <TooltipButton
                       key={i}
                       style={styles.pageLink}
                       onPress={() => onJumpToPage(p.pageNumber)}
                       title={`Jump to page ${p.pageNumber}`}
                     >
                       {p.pageNumber}
-                    </ChromeButton>
+                    </TooltipButton>
                   ))}
                 </>
               ) : (
@@ -1170,14 +1170,14 @@ function PrintView({
             </div>
           )}
 
-          <ChromeButton
+          <TooltipButton
             style={{ ...styles.button, ...styles.primaryButton, ...styles.applyButton }}
             onPress={handleApply}
             isDisabled={!validation.valid}
             title="Save this print configuration to the project"
           >
             ✓ Apply Print Configuration
-          </ChromeButton>
+          </TooltipButton>
           {applyFeedback && (
             <span style={{ ...styles.secondaryText, color: '#5b8def', marginLeft: 12 }}>
               ✓ Print configuration saved to project
@@ -1218,9 +1218,9 @@ function SyncView({
             This project is not yet a Git repository. Initialize it to enable syncing between your
             Mac, iPhone, and iPad.
           </p>
-          <ChromeButton style={{ ...styles.button, ...styles.primaryButton }} onPress={onInit}>
+          <TooltipButton style={{ ...styles.button, ...styles.primaryButton }} onPress={onInit}>
             Initialize Git Repository
-          </ChromeButton>
+          </TooltipButton>
         </div>
       ) : (
         <>
@@ -1263,22 +1263,22 @@ function SyncView({
           </div>
 
           <div style={styles.toolbar}>
-            <ChromeButton
+            <TooltipButton
               style={{ ...styles.button, ...styles.primaryButton }}
               onPress={onPush}
               isDisabled={!status.has_remote}
               title="Commit and push changes to remote"
             >
               ↑ Push Changes
-            </ChromeButton>
-            <ChromeButton
+            </TooltipButton>
+            <TooltipButton
               style={styles.button}
               onPress={onPull}
               isDisabled={!status.has_remote}
               title="Pull latest changes from remote"
             >
               ↓ Pull Changes
-            </ChromeButton>
+            </TooltipButton>
           </div>
 
           {status.changed_files.length > 0 && (

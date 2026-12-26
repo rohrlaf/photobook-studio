@@ -6,7 +6,7 @@ import {
   mirroredTemplate,
   type LayoutTemplate,
 } from '../editor/layouts';
-import { ChromeButton } from './ChromeButton';
+import { TooltipButton } from './TooltipButton';
 
 interface LayoutPickerProps {
   isOpen: boolean;
@@ -63,12 +63,12 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
             <LayoutGrid size={20} className="text-accent" />
             <h2 className="text-lg font-semibold text-text-primary">Layout Templates</h2>
           </div>
-          <ChromeButton
+          <TooltipButton
             onPress={onClose}
             className="p-1.5 text-text-muted hover:text-text-primary rounded-md hover:bg-bg-tertiary transition-colors cursor-pointer"
           >
             <X size={20} />
-          </ChromeButton>
+          </TooltipButton>
         </div>
 
         {/* Filters */}
@@ -76,7 +76,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
           {/* Category filter */}
           <div className="flex gap-1.5">
             {CATEGORIES.map((cat) => (
-              <ChromeButton
+              <TooltipButton
                 key={cat.id}
                 onPress={() => setCategory(cat.id)}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-colors ${
@@ -86,14 +86,14 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                 }`}
               >
                 {cat.label}
-              </ChromeButton>
+              </TooltipButton>
             ))}
           </div>
 
           {/* Photo count filter */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-text-muted mr-1">Photos:</span>
-            <ChromeButton
+            <TooltipButton
               onPress={() => setCountFilter(null)}
               className={`px-2.5 py-1 rounded text-xs cursor-pointer transition-colors ${
                 countFilter === null
@@ -102,9 +102,9 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
               }`}
             >
               Any
-            </ChromeButton>
+            </TooltipButton>
             {counts.map((count) => (
-              <ChromeButton
+              <TooltipButton
                 key={count}
                 onPress={() => setCountFilter(count)}
                 className={`px-2.5 py-1 rounded text-xs cursor-pointer transition-colors ${
@@ -114,9 +114,9 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                 }`}
               >
                 {count}
-              </ChromeButton>
+              </TooltipButton>
             ))}
-            <ChromeButton
+            <TooltipButton
               onPress={() => setMirror((m) => !m)}
               className={`ml-auto px-2.5 py-1 rounded text-xs cursor-pointer transition-colors flex items-center gap-1 ${
                 mirror
@@ -127,8 +127,8 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
             >
               <FlipHorizontal2 size={12} />
               Mirror
-            </ChromeButton>
-            <ChromeButton
+            </TooltipButton>
+            <TooltipButton
               onPress={() => setFlip((f) => !f)}
               className={`px-2.5 py-1 rounded text-xs cursor-pointer transition-colors flex items-center gap-1 ${
                 flip
@@ -139,7 +139,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
             >
               <FlipVertical2 size={12} />
               Flip
-            </ChromeButton>
+            </TooltipButton>
           </div>
         </div>
 
@@ -153,7 +153,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                   key={template.id}
                   className="group relative flex flex-col items-center gap-2 p-3 bg-bg-tertiary border border-border rounded-lg hover:border-accent transition-colors"
                 >
-                  <ChromeButton
+                  <TooltipButton
                     onPress={() => {
                       onSelect(mirroredTemplate(template, mirror, flip));
                       onClose();
@@ -195,11 +195,11 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                         {isCustom ? 'Custom' : template.category}
                       </div>
                     </div>
-                  </ChromeButton>
+                  </TooltipButton>
 
                   {/* Delete button for custom layouts */}
                   {isCustom && (
-                    <ChromeButton
+                    <TooltipButton
                       onPress={() => {
                         // RAC press events stop propagation to parents by default.
                         deleteCustomLayout(template.id);
@@ -209,7 +209,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                       title="Delete custom layout"
                     >
                       <Trash2 size={12} />
-                    </ChromeButton>
+                    </TooltipButton>
                   )}
                 </div>
               );
