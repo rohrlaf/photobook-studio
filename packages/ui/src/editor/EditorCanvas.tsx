@@ -320,6 +320,232 @@ function FrameActionButtons({
   );
 }
 
+/**
+ * Image settings menu (aspect ratio + image fit + rotate/mirror) — extracted
+ * per-frame so each frame's trigger/popover pair owns its refs (popover
+ * positioning needs the OPEN menu's trigger). Same standalone-Popover
+ * pattern as FrameActionButtons: openMenu is the source of truth, mouse
+ * toggles on mousedown, outside clicks close via the canvas window-mousedown
+ * listener, RAC contributes positioning, Escape and focus management.
+ * The panel keeps its section headers and icon grid, so its content is
+ * plain RAC Buttons inside the popover rather than a Menu collection.
+ */
+function ImageSettingsMenu({
+  frame,
+  pageIndex,
+  photo,
+  openMenu,
+  setOpenMenu,
+  actions,
+}: {
+  frame: EditorFrame;
+  pageIndex: number;
+  photo: { aspectRatio: number };
+  openMenu: OpenMenu;
+  setOpenMenu: (m: OpenMenu) => void;
+  actions: EditorActions;
+}) {
+  const open = openMenu?.frameId === frame.id && openMenu.kind === 'settings';
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const toggle = () => {
+    const next = !open;
+    actions.selectFrame(frame.id, pageIndex);
+    setOpenMenu(next ? { frameId: frame.id, kind: 'settings' } : null);
+    if (next) requestAnimationFrame(() => panelRef.current?.focus());
+  };
+  const close = () => {
+    setOpenMenu(null);
+    triggerRef.current?.focus();
+  };
+  const optionChrome = (active: boolean) =>
+    `w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${active ? 'text-accent font-medium' : ''}`;
+  return (
+    <>
+      <Button
+        ref={triggerRef}
+        className={`${overlayButtonChrome} ${open || frame.constraints?.aspectRatio ? overlayButtonActiveChrome : ''}`}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          toggle();
+        }}
+        onPress={(e) => {
+          if (e.pointerType === 'keyboard') toggle();
+        }}
+        aria-label="Image settings — aspect ratio and fit"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+      >
+        <SlidersHorizontal size={14} />
+      </Button>
+      <Popover
+        isOpen={open}
+        triggerRef={triggerRef}
+        onOpenChange={(o) => {
+          if (!o) close();
+        }}
+        isNonModal
+        placement="bottom end"
+        offset={4}
+        className={`${menuPopoverChrome} w-44`}
+      >
+        <div
+          ref={panelRef}
+          tabIndex={-1}
+          className="outline-none"
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
+            Aspect ratio
+          </div>
+          {[
+            {
+              label: 'Native (photo)',
+              ratio: photo.aspectRatio,
+              preset: 'native',
+            },
+            { label: '1:1', ratio: 1, preset: '1:1' },
+            { label: '3:2', ratio: 3 / 2, preset: '3:2' },
+            { label: '4:3', ratio: 4 / 3, preset: '4:3' },
+            { label: '16:9', ratio: 16 / 9, preset: '16:9' },
+            {
+              label: 'Free (unlock)',
+              ratio: null as number | null,
+              preset: '',
+            },
+          ].map((opt) => {
+            const active =
+              opt.preset === ''
+                ? !frame.constraints?.aspectRatio
+                : frame.constraints?.aspectRatioPreset === opt.preset;
+            return (
+              <Button
+                key={opt.label}
+                className={optionChrome(active)}
+                onPress={() => {
+                  actions.applyAspectRatio(
+                    pageIndex,
+                    frame.id,
+                    opt.ratio,
+                    opt.preset || undefined,
+                  );
+                  close();
+                }}
+              >
+                {opt.label}
+                {active ? ' ✓' : ''}
+              </Button>
+            );
+          })}
+          <div className="my-1 border-t border-border" />
+          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
+            Image fit
+          </div>
+          {(['fill', 'fit'] as const).map((fitMode) => (
+            <Button
+              key={fitMode}
+              className={optionChrome(((frame.content as any).fit || 'fill') === fitMode)}
+              onPress={() => {
+                actions.updateFrame(pageIndex, frame.id, {
+                  content: {
+                    ...frame.content,
+                    fit: fitMode,
+                  } as any,
+                });
+                close();
+              }}
+            >
+              {fitMode === 'fill' ? 'Fill (Crop)' : 'Fit (Full)'}
+              {((frame.content as any).fit || 'fill') === fitMode ? ' ✓' : ''}
+            </Button>
+          ))}
+          <div className="my-1 border-t border-border" />
+          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
+            Rotate & mirror
+          </div>
+          <div className="flex items-center gap-1 px-3 pb-1.5">
+            {[
+              {
+                icon: <RotateCcw size={13} />,
+                label: 'Rotate 90° counter-clockwise',
+                action: () => {
+                  const cur = getContentRotation(frame);
+                  actions.updateFrame(pageIndex, frame.id, {
+                    content: {
+                      ...frame.content,
+                      rotation: (cur + 270) % 360,
+                    } as any,
+                  });
+                },
+              },
+              {
+                icon: <RotateCw size={13} />,
+                label: 'Rotate 90° clockwise',
+                action: () => {
+                  const cur = getContentRotation(frame);
+                  actions.updateFrame(pageIndex, frame.id, {
+                    content: {
+                      ...frame.content,
+                      rotation: (cur + 90) % 360,
+                    } as any,
+                  });
+                },
+              },
+              {
+                icon: <FlipHorizontal size={13} />,
+                label: 'Mirror horizontally',
+                active: !!(frame.content as any).mirrorX,
+                action: () => {
+                  actions.updateFrame(pageIndex, frame.id, {
+                    content: {
+                      ...frame.content,
+                      mirrorX: !(frame.content as any).mirrorX,
+                    } as any,
+                  });
+                },
+              },
+              {
+                icon: <FlipVertical size={13} />,
+                label: 'Mirror vertically',
+                active: !!(frame.content as any).mirrorY,
+                action: () => {
+                  actions.updateFrame(pageIndex, frame.id, {
+                    content: {
+                      ...frame.content,
+                      mirrorY: !(frame.content as any).mirrorY,
+                    } as any,
+                  });
+                },
+              },
+            ].map((cmd) => (
+              // RAC Button does not forward the title attribute, so the
+              // hover tooltip lives on a wrapping span.
+              <span key={cmd.label} title={cmd.label} className="flex">
+                <Button
+                  aria-label={cmd.label}
+                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
+                    cmd.active
+                      ? 'bg-accent text-white'
+                      : 'bg-bg-tertiary text-text-primary hover:bg-border-light'
+                  }`}
+                  onPress={() => {
+                    cmd.action();
+                    close();
+                  }}
+                >
+                  {cmd.icon}
+                </Button>
+              </span>
+            ))}
+          </div>
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+
 export function EditorCanvas({
   state,
   actions,
@@ -2012,188 +2238,14 @@ export function EditorCanvas({
                                 photo && (
                                   <>
                                     {/* Image settings menu: aspect ratio + image fit */}
-                                    <div className="relative">
-                                      <button
-                                        className={`${overlayButtonChrome} ${
-                                          openMenu?.frameId === frame.id &&
-                                          openMenu.kind === 'settings'
-                                            ? overlayButtonActiveChrome
-                                            : frame.constraints?.aspectRatio
-                                              ? overlayButtonActiveChrome
-                                              : ''
-                                        }`}
-                                        onMouseDown={(e) => {
-                                          e.stopPropagation();
-                                          e.preventDefault();
-                                          actions.selectFrame(frame.id, pageIndex);
-                                          setOpenMenu(
-                                            openMenu?.frameId === frame.id &&
-                                              openMenu.kind === 'settings'
-                                              ? null
-                                              : { frameId: frame.id, kind: 'settings' },
-                                          );
-                                        }}
-                                        aria-label="Image settings — aspect ratio and fit"
-                                      >
-                                        <SlidersHorizontal size={14} />
-                                      </button>
-                                      {openMenu?.frameId === frame.id &&
-                                        openMenu.kind === 'settings' && (
-                                          <div
-                                            className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
-                                            onMouseDown={(e) => e.stopPropagation()}
-                                          >
-                                            <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
-                                              Aspect ratio
-                                            </div>
-                                            {[
-                                              {
-                                                label: 'Native (photo)',
-                                                ratio: photo.aspectRatio,
-                                                preset: 'native',
-                                              },
-                                              { label: '1:1', ratio: 1, preset: '1:1' },
-                                              { label: '3:2', ratio: 3 / 2, preset: '3:2' },
-                                              { label: '4:3', ratio: 4 / 3, preset: '4:3' },
-                                              { label: '16:9', ratio: 16 / 9, preset: '16:9' },
-                                              {
-                                                label: 'Free (unlock)',
-                                                ratio: null as number | null,
-                                                preset: '',
-                                              },
-                                            ].map((opt) => {
-                                              const active =
-                                                opt.preset === ''
-                                                  ? !frame.constraints?.aspectRatio
-                                                  : frame.constraints?.aspectRatioPreset ===
-                                                    opt.preset;
-                                              return (
-                                                <button
-                                                  key={opt.label}
-                                                  className={`w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${active ? 'text-accent font-medium' : ''}`}
-                                                  onClick={() => {
-                                                    actions.applyAspectRatio(
-                                                      pageIndex,
-                                                      frame.id,
-                                                      opt.ratio,
-                                                      opt.preset || undefined,
-                                                    );
-                                                    setOpenMenu(null);
-                                                  }}
-                                                >
-                                                  {opt.label}
-                                                  {active ? ' ✓' : ''}
-                                                </button>
-                                              );
-                                            })}
-                                            <div className="my-1 border-t border-border" />
-                                            <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
-                                              Image fit
-                                            </div>
-                                            {(['fill', 'fit'] as const).map((fitMode) => (
-                                              <button
-                                                key={fitMode}
-                                                className={`w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${
-                                                  ((frame.content as any).fit || 'fill') === fitMode
-                                                    ? 'text-accent font-medium'
-                                                    : ''
-                                                }`}
-                                                onClick={() => {
-                                                  actions.updateFrame(pageIndex, frame.id, {
-                                                    content: {
-                                                      ...frame.content,
-                                                      fit: fitMode,
-                                                    } as any,
-                                                  });
-                                                  setOpenMenu(null);
-                                                }}
-                                              >
-                                                {fitMode === 'fill' ? 'Fill (Crop)' : 'Fit (Full)'}
-                                                {((frame.content as any).fit || 'fill') === fitMode
-                                                  ? ' ✓'
-                                                  : ''}
-                                              </button>
-                                            ))}
-                                            <div className="my-1 border-t border-border" />
-                                            <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
-                                              Rotate & mirror
-                                            </div>
-                                            <div className="flex items-center gap-1 px-3 pb-1.5">
-                                              {[
-                                                {
-                                                  icon: <RotateCcw size={13} />,
-                                                  label: 'Rotate 90° counter-clockwise',
-                                                  action: () => {
-                                                    const cur = getContentRotation(frame);
-                                                    actions.updateFrame(pageIndex, frame.id, {
-                                                      content: {
-                                                        ...frame.content,
-                                                        rotation: (cur + 270) % 360,
-                                                      } as any,
-                                                    });
-                                                  },
-                                                },
-                                                {
-                                                  icon: <RotateCw size={13} />,
-                                                  label: 'Rotate 90° clockwise',
-                                                  action: () => {
-                                                    const cur = getContentRotation(frame);
-                                                    actions.updateFrame(pageIndex, frame.id, {
-                                                      content: {
-                                                        ...frame.content,
-                                                        rotation: (cur + 90) % 360,
-                                                      } as any,
-                                                    });
-                                                  },
-                                                },
-                                                {
-                                                  icon: <FlipHorizontal size={13} />,
-                                                  label: 'Mirror horizontally',
-                                                  active: !!(frame.content as any).mirrorX,
-                                                  action: () => {
-                                                    actions.updateFrame(pageIndex, frame.id, {
-                                                      content: {
-                                                        ...frame.content,
-                                                        mirrorX: !(frame.content as any).mirrorX,
-                                                      } as any,
-                                                    });
-                                                  },
-                                                },
-                                                {
-                                                  icon: <FlipVertical size={13} />,
-                                                  label: 'Mirror vertically',
-                                                  active: !!(frame.content as any).mirrorY,
-                                                  action: () => {
-                                                    actions.updateFrame(pageIndex, frame.id, {
-                                                      content: {
-                                                        ...frame.content,
-                                                        mirrorY: !(frame.content as any).mirrorY,
-                                                      } as any,
-                                                    });
-                                                  },
-                                                },
-                                              ].map((cmd) => (
-                                                <button
-                                                  key={cmd.label}
-                                                  title={cmd.label}
-                                                  aria-label={cmd.label}
-                                                  className={`w-7 h-7 rounded-md flex items-center justify-center cursor-pointer ${
-                                                    cmd.active
-                                                      ? 'bg-accent text-white'
-                                                      : 'bg-bg-tertiary text-text-primary hover:bg-border-light'
-                                                  }`}
-                                                  onClick={() => {
-                                                    cmd.action();
-                                                    setOpenMenu(null);
-                                                  }}
-                                                >
-                                                  {cmd.icon}
-                                                </button>
-                                              ))}
-                                            </div>
-                                          </div>
-                                        )}
-                                    </div>
+                                    <ImageSettingsMenu
+                                      frame={frame}
+                                      pageIndex={pageIndex}
+                                      photo={photo}
+                                      openMenu={openMenu}
+                                      setOpenMenu={setOpenMenu}
+                                      actions={actions}
+                                    />
                                     <button
                                       className={overlayButtonChrome}
                                       onMouseDown={(e) => {
