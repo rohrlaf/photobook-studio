@@ -2123,7 +2123,14 @@ export function EditorCanvas({
                                       if (!nearEdge) e.stopPropagation();
                                     }}
                                     onDoubleClick={(e) => e.stopPropagation()}
-                                    className="absolute inset-0 w-full h-full resize-none outline-none bg-white/85"
+                                    // overflow-hidden: the box model (3pt padding
+                                    // + 1.3x line-height) slightly exceeds tightly
+                                    // sized frames, which made WebKit render a dark
+                                    // scrollbar bar at the frame's right edge while
+                                    // editing. Clipping matches the non-editing
+                                    // WYSIWYG view; the caret still scrolls into
+                                    // view while typing.
+                                    className="absolute inset-0 w-full h-full resize-none outline-none bg-white/85 overflow-hidden"
                                     style={{
                                       fontSize: fontSizePt * u,
                                       lineHeight: `${lineHeightPt * u}px`,
