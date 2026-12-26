@@ -1,7 +1,6 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  type LucideIcon,
   ImageIcon,
   Crop,
   Check,
@@ -56,6 +55,13 @@ import {
   overlayButtonActiveChrome,
   overlayInfoPillChrome,
 } from '../components/overlayChrome';
+import {
+  Button,
+  Menu,
+  MenuItem,
+  Popover,
+  Separator,
+} from 'react-aria-components';
 
 const PT_TO_PX = 1.333; // 1pt ≈ 1.333px at 96dpi
 
@@ -94,6 +100,14 @@ interface EditorCanvasProps {
 /** Menu state shared by the frame toolbar and the text format bubble. */
 type OpenMenu = { frameId: string; kind: 'settings' | 'rotate' | 'layers' } | null;
 
+/** Shared chrome for RAC menu popovers + items (frame menus). Visuals match
+ * the previous hand-rolled dropdowns exactly; RAC adds arrow-key navigation,
+ * Escape-to-close and focus management on top. */
+const menuPopoverChrome =
+  'z-[250] bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary';
+const menuItemChrome =
+  'w-full text-left px-3 py-1.5 hover:bg-bg-tertiary data-[focused]:bg-bg-tertiary cursor-pointer outline-none';
+
 /**
  * Frame-level action buttons — rotate (text frames; image rotation lives in
  * the settings menu), layer order, delete. Defined ONCE and shared by the
@@ -116,121 +130,182 @@ function FrameActionButtons({
 }) {
   const menuOpen = (kind: 'rotate' | 'layers') =>
     openMenu?.frameId === frame.id && openMenu.kind === kind;
-  const toggleMenu = (kind: 'rotate' | 'layers') => (e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
+  const rotateTriggerRef = useRef<HTMLButtonElement>(null);
+  const layersTriggerRef = useRef<HTMLButtonElement>(null);
+  const rotateMenuRef = useRef<HTMLDivElement>(null);
+  const layersMenuRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * Frame menus use a standalone RAC Popover + Menu rather than MenuTrigger:
+   * MenuTrigger's trigger toggle races with its own outside-interaction
+   * close on a non-modal popover (close immediately followed by reopen),
+   * while a modal popover renders an underlay and marks the whole app inert
+   * — both break the canvas interaction model. With a standalone Popover,
+   * openMenu stays the single source of truth exactly like the previous
+   * hand-rolled dropdowns: mouse toggles on mousedown, outside clicks close
+   * via the canvas window-mousedown listener, and RAC contributes
+   * positioning, Escape-to-close and arrow-key menu navigation. Focus moves
+   * into the menu on open so Escape and the arrow keys work immediately.
+   */
+  const toggleMenu = (
+    kind: 'rotate' | 'layers',
+    menuRef: React.RefObject<HTMLDivElement | null>,
+  ) => {
+    const next = !menuOpen(kind);
     actions.selectFrame(frame.id, pageIndex);
-    setOpenMenu(menuOpen(kind) ? null : { frameId: frame.id, kind });
+    setOpenMenu(next ? { frameId: frame.id, kind } : null);
+    if (next) requestAnimationFrame(() => menuRef.current?.focus());
   };
+  const closeMenu = (triggerRef: React.RefObject<HTMLButtonElement | null>) => {
+    setOpenMenu(null);
+    triggerRef.current?.focus();
+  };
+  const triggerMouseDown =
+    (kind: 'rotate' | 'layers', menuRef: React.RefObject<HTMLDivElement | null>) =>
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      toggleMenu(kind, menuRef);
+    };
+  const triggerPress =
+    (kind: 'rotate' | 'layers', menuRef: React.RefObject<HTMLDivElement | null>) =>
+    (e: { pointerType: string }) => {
+      // Mouse presses already toggled on mousedown; keyboard presses
+      // (Enter/Space on the focused trigger) toggle here.
+      if (e.pointerType === 'keyboard') toggleMenu(kind, menuRef);
+    };
   return (
     <>
       {/* Rotate menu — text frames only (rotates the frame).
           Image rotation lives in the settings menu. */}
       {frame.content.type === 'text' && (
-        <div className="relative">
-          <button
+        <>
+          <Button
+            ref={rotateTriggerRef}
             className={`${overlayButtonChrome} ${menuOpen('rotate') ? overlayButtonActiveChrome : ''}`}
-            onMouseDown={toggleMenu('rotate')}
+            onMouseDown={triggerMouseDown('rotate', rotateMenuRef)}
+            onPress={triggerPress('rotate', rotateMenuRef)}
             aria-label="Rotate"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen('rotate')}
           >
             <RotateCw size={14} />
-          </button>
-          {menuOpen('rotate') && (
-            <div
-              className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              {[
-                { label: '0°', deg: 0 },
-                { label: '90° clockwise', deg: 90 },
-                { label: '180°', deg: 180 },
-                { label: '90° counter-clockwise', deg: 270 },
-              ].map((opt) => {
-                const current = (((frame.rotation ?? 0) % 360) + 360) % 360;
-                const active = current === opt.deg;
-                return (
-                  <button
-                    key={opt.deg}
-                    className={`w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${active ? 'text-accent font-medium' : ''}`}
-                    onClick={() => {
-                      actions.updateFrame(pageIndex, frame.id, { rotation: opt.deg });
-                      setOpenMenu(null);
-                    }}
-                  >
-                    {opt.label}
-                    {active ? ' ✓' : ''}
-                  </button>
-                );
-              })}
+          </Button>
+          <Popover
+            isOpen={menuOpen('rotate')}
+            triggerRef={rotateTriggerRef}
+            onOpenChange={(open) => {
+              if (!open) closeMenu(rotateTriggerRef);
+            }}
+            isNonModal
+            placement="bottom end"
+            offset={4}
+            className={`${menuPopoverChrome} w-44`}
+          >
+            {/* stopPropagation keeps the canvas window-mousedown close
+                listener from closing the menu before item clicks land */}
+            <div onMouseDown={(e) => e.stopPropagation()}>
+              <Menu
+                ref={rotateMenuRef}
+                aria-label="Rotate"
+                className="outline-none"
+                onAction={(key) => {
+                  actions.updateFrame(pageIndex, frame.id, { rotation: Number(key) });
+                  closeMenu(rotateTriggerRef);
+                }}
+              >
+                {[
+                  { label: '0°', deg: 0 },
+                  { label: '90° clockwise', deg: 90 },
+                  { label: '180°', deg: 180 },
+                  { label: '90° counter-clockwise', deg: 270 },
+                ].map((opt) => {
+                  const current = (((frame.rotation ?? 0) % 360) + 360) % 360;
+                  const active = current === opt.deg;
+                  return (
+                    <MenuItem
+                      key={opt.deg}
+                      id={opt.deg}
+                      className={`${menuItemChrome} ${active ? 'text-accent font-medium' : ''}`}
+                    >
+                      {opt.label}
+                      {active ? ' ✓' : ''}
+                    </MenuItem>
+                  );
+                })}
+              </Menu>
             </div>
-          )}
-        </div>
+          </Popover>
+        </>
       )}
       {/* Layers menu — natural order with icons and a divider (Robert):
           front-most actions first, then a divider, then back-most. */}
-      <div className="relative">
-        <button
-          className={`${overlayButtonChrome} ${menuOpen('layers') ? overlayButtonActiveChrome : ''}`}
-          onMouseDown={toggleMenu('layers')}
-          aria-label="Layer order"
-        >
-          <Layers size={14} />
-        </button>
-        {menuOpen('layers') && (
-          <div
-            className="absolute top-7 right-0 z-[250] w-48 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
-            onMouseDown={(e) => e.stopPropagation()}
+      <Button
+        ref={layersTriggerRef}
+        className={`${overlayButtonChrome} ${menuOpen('layers') ? overlayButtonActiveChrome : ''}`}
+        onMouseDown={triggerMouseDown('layers', layersMenuRef)}
+        onPress={triggerPress('layers', layersMenuRef)}
+        aria-label="Layer order"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen('layers')}
+      >
+        <Layers size={14} />
+      </Button>
+      <Popover
+        isOpen={menuOpen('layers')}
+        triggerRef={layersTriggerRef}
+        onOpenChange={(open) => {
+          if (!open) closeMenu(layersTriggerRef);
+        }}
+        isNonModal
+        placement="bottom end"
+        offset={4}
+        className={`${menuPopoverChrome} w-48`}
+      >
+        <div onMouseDown={(e) => e.stopPropagation()}>
+          <Menu
+            ref={layersMenuRef}
+            aria-label="Layer order"
+            className="outline-none"
+            onAction={(key) => {
+              const fns: Record<string, () => void> = {
+                front: () => actions.bringToFront(pageIndex, frame.id),
+                forward: () => actions.bringForward(pageIndex, frame.id),
+                backward: () => actions.sendBackward(pageIndex, frame.id),
+                back: () => actions.sendToBack(pageIndex, frame.id),
+              };
+              fns[key as string]?.();
+              closeMenu(layersTriggerRef);
+            }}
           >
-            {(
-              [
-                {
-                  label: 'Bring to front',
-                  Icon: ChevronsUp,
-                  fn: () => actions.bringToFront(pageIndex, frame.id),
-                },
-                {
-                  label: 'Bring forward',
-                  Icon: ChevronUp,
-                  fn: () => actions.bringForward(pageIndex, frame.id),
-                },
-                { divider: true },
-                {
-                  label: 'Send backward',
-                  Icon: ChevronDown,
-                  fn: () => actions.sendBackward(pageIndex, frame.id),
-                },
-                {
-                  label: 'Send to back',
-                  Icon: ChevronsDown,
-                  fn: () => actions.sendToBack(pageIndex, frame.id),
-                },
-              ] as Array<{ label: string; Icon: LucideIcon; fn: () => void } | { divider: true }>
-            ).map((item, i) =>
-              'divider' in item ? (
-                <div key={`div-${i}`} className="mx-2 my-1 border-t border-border" />
-              ) : (
-                <button
-                  key={item.label}
-                  className="w-full flex items-center gap-2 text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer"
-                  onClick={() => {
-                    item.fn();
-                    setOpenMenu(null);
-                  }}
-                >
-                  <item.Icon size={13} />
-                  {item.label}
-                </button>
-              ),
-            )}
-          </div>
-        )}
-      </div>
+            <MenuItem id="front" className={`${menuItemChrome} flex items-center gap-2`}>
+              <ChevronsUp size={13} />
+              Bring to front
+            </MenuItem>
+            <MenuItem id="forward" className={`${menuItemChrome} flex items-center gap-2`}>
+              <ChevronUp size={13} />
+              Bring forward
+            </MenuItem>
+            <Separator className="mx-2 my-1 border-t border-border" />
+            <MenuItem id="backward" className={`${menuItemChrome} flex items-center gap-2`}>
+              <ChevronDown size={13} />
+              Send backward
+            </MenuItem>
+            <MenuItem id="back" className={`${menuItemChrome} flex items-center gap-2`}>
+              <ChevronsDown size={13} />
+              Send to back
+            </MenuItem>
+          </Menu>
+        </div>
+      </Popover>
       {/* Two-stage delete: first clears the photo, second removes the frame */}
-      <button
+      <Button
         className={overlayButtonDangerChrome}
         onMouseDown={(e) => {
           e.stopPropagation();
           e.preventDefault();
+        }}
+        onPress={() => {
           if (frame.content.type === 'image' && (frame.content as any).photoId) {
             actions.clearFramePhoto(pageIndex, frame.id);
           } else {
@@ -240,7 +315,7 @@ function FrameActionButtons({
         aria-label="Delete — first clears the photo, press again to delete the frame"
       >
         <Trash2 size={14} />
-      </button>
+      </Button>
     </>
   );
 }
@@ -1077,6 +1152,11 @@ export function EditorCanvas({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
+      // An open frame menu owns the keyboard: arrows navigate its items and
+      // Escape closes it (both handled by RAC) — never nudge/delete frames
+      // or drop the selection while a menu is open.
+      if (openMenu) return;
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedFrames.length > 1) {
           // Multi-selection delete: remove all selected frames as one action
@@ -1140,6 +1220,7 @@ export function EditorCanvas({
     editingFrameId,
     cancelEditMode,
     swapDrag,
+    openMenu,
     state.doc,
     state.currentSpreadIndex,
   ]);
