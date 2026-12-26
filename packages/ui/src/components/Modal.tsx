@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import {
-  Button,
-  Dialog,
-  Modal as RacModal,
-  ModalOverlay,
-} from 'react-aria-components';
+import { Button, Dialog, Modal as RacModal, ModalOverlay } from 'react-aria-components';
 
 /**
  * In-app modal dialogs. window.prompt/confirm/alert are NOT implemented in

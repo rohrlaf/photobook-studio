@@ -55,13 +55,7 @@ import {
   overlayButtonActiveChrome,
   overlayInfoPillChrome,
 } from '../components/overlayChrome';
-import {
-  Button,
-  Menu,
-  MenuItem,
-  Popover,
-  Separator,
-} from 'react-aria-components';
+import { Button, Menu, MenuItem, Popover, Separator } from 'react-aria-components';
 
 const PT_TO_PX = 1.333; // 1pt ≈ 1.333px at 96dpi
 
@@ -424,12 +418,7 @@ function ImageSettingsMenu({
                 key={opt.label}
                 className={optionChrome(active)}
                 onPress={() => {
-                  actions.applyAspectRatio(
-                    pageIndex,
-                    frame.id,
-                    opt.ratio,
-                    opt.preset || undefined,
-                  );
+                  actions.applyAspectRatio(pageIndex, frame.id, opt.ratio, opt.preset || undefined);
                   close();
                 }}
               >
@@ -544,7 +533,6 @@ function ImageSettingsMenu({
     </>
   );
 }
-
 
 export function EditorCanvas({
   state,

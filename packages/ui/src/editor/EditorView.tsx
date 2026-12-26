@@ -36,6 +36,7 @@ import { PromptDialog, ConfirmDialog } from '../components/Modal';
 import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layouts';
 import { resolveImageUrl } from '../lib/tauri';
 import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
+import { ChromeButton } from '../components/ChromeButton';
 
 // ============================================================================
 // Props — data comes from the parent App (which loads from Tauri/CLI)
@@ -238,9 +239,9 @@ interface TbButtonProps {
 
 function TbButton({ onClick, disabled, active, title, className, children }: TbButtonProps) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
+    <ChromeButton
+      onPress={onClick}
+      isDisabled={disabled}
       title={title}
       className={`
         flex items-center justify-center gap-1.5 h-9 px-3 rounded-md text-sm font-medium
@@ -256,7 +257,7 @@ function TbButton({ onClick, disabled, active, title, className, children }: TbB
       `}
     >
       {children}
-    </button>
+    </ChromeButton>
   );
 }
 
@@ -856,8 +857,8 @@ export function EditorView({
         <div className="relative flex-shrink-0 h-full" style={{ width: sidebarWidth }}>
           {/* Panel toggle */}
           <div className="absolute top-0 left-0 right-0 z-10 flex border-b border-border bg-bg-secondary">
-            <button
-              onClick={() => setSidebarView('photos')}
+            <ChromeButton
+              onPress={() => setSidebarView('photos')}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
                 sidebarView === 'photos'
                   ? 'border-accent text-text-primary bg-bg-tertiary'
@@ -866,9 +867,9 @@ export function EditorView({
             >
               <Images size={14} />
               Photos
-            </button>
-            <button
-              onClick={() => setSidebarView('pages')}
+            </ChromeButton>
+            <ChromeButton
+              onPress={() => setSidebarView('pages')}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
                 sidebarView === 'pages'
                   ? 'border-accent text-text-primary bg-bg-tertiary'
@@ -877,7 +878,7 @@ export function EditorView({
             >
               <LayoutList size={14} />
               Pages
-            </button>
+            </ChromeButton>
           </div>
 
           {/* Panel content — absolute below toggle */}

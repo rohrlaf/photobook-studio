@@ -19,6 +19,7 @@ import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
 import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
+import { ChromeButton } from '../components/ChromeButton';
 
 interface PhotoPanelProps {
   photos: EditorPhoto[];
@@ -383,9 +384,9 @@ export const PhotoPanel = memo(
               Clicking the badge jumps to the page (clicking the photo
               itself does NOT jump — that made browsing painful). */}
             {photo.placements.length > 0 && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
+              <ChromeButton
+                onPress={() => {
+                  // RAC press events stop propagation to parents by default.
                   // Cycle through placements on repeated clicks — a photo
                   // can be on multiple pages (e.g. cover + page 23).
                   const list = photo.placements;
@@ -400,7 +401,7 @@ export const PhotoPanel = memo(
               >
                 <FileText size={9} />
                 {pageLabels}
-              </button>
+              </ChromeButton>
             )}
 
             {/* Info bar — hover-only overlay at the photo bottom (no reserved
@@ -417,9 +418,10 @@ export const PhotoPanel = memo(
             >
               <Info size={10} className="text-white/60 flex-shrink-0" />
               <span className="text-[10px] text-white/80 truncate flex-1">{photo.filename}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
+              <ChromeButton
+                onPress={() => {
+                  // RAC press events stop propagation to parents by default,
+                  // so the info bar's toggleTooltip onClick does not fire.
                   copyFilename(photo.filename, photo.id);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
@@ -432,7 +434,7 @@ export const PhotoPanel = memo(
                 ) : (
                   <Copy size={11} />
                 )}
-              </button>
+              </ChromeButton>
             </div>
           </div>
         </div>
@@ -456,24 +458,24 @@ export const PhotoPanel = memo(
               ? `${filteredPhotos.length} / ${photos.length}`
               : filteredPhotos.length}
             {hasActiveFilters && (
-              <button
-                onClick={clearAllFilters}
+              <ChromeButton
+                onPress={clearAllFilters}
                 title="Clear all filters (collection, status, search)"
                 aria-label="Clear all filters"
                 className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
               >
                 <X size={11} />
-              </button>
+              </ChromeButton>
             )}
             {/* View mode toggle — cycles squared → justified → masonry */}
-            <button
-              onClick={cycleViewMode}
+            <ChromeButton
+              onPress={cycleViewMode}
               title={`View: ${VIEW_LABEL[viewMode]} — click to switch`}
               aria-label="Switch photo view mode"
               className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
             >
               <ViewIcon size={13} />
-            </button>
+            </ChromeButton>
           </span>
         </div>
 
@@ -501,8 +503,8 @@ export const PhotoPanel = memo(
           </div>
 
           <div className="flex gap-1">
-            <button
-              onClick={() => setFilter('all')}
+            <ChromeButton
+              onPress={() => setFilter('all')}
               className={`flex-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer border transition-colors ${
                 filter === 'all'
                   ? 'bg-accent border-accent text-white'
@@ -511,9 +513,9 @@ export const PhotoPanel = memo(
               title="All photos"
             >
               All ({scopedPhotos.length})
-            </button>
-            <button
-              onClick={() => setFilter('unused')}
+            </ChromeButton>
+            <ChromeButton
+              onPress={() => setFilter('unused')}
               className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer border transition-colors ${
                 filter === 'unused'
                   ? 'bg-accent border-accent text-white'
@@ -523,9 +525,9 @@ export const PhotoPanel = memo(
             >
               <Circle size={12} />
               {unusedCount}
-            </button>
-            <button
-              onClick={() => setFilter('used')}
+            </ChromeButton>
+            <ChromeButton
+              onPress={() => setFilter('used')}
               className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer border transition-colors ${
                 filter === 'used'
                   ? 'bg-accent border-accent text-white'
@@ -535,7 +537,7 @@ export const PhotoPanel = memo(
             >
               <CheckCircle2 size={12} />
               {usedCount}
-            </button>
+            </ChromeButton>
           </div>
 
           <div className="relative">
@@ -551,14 +553,14 @@ export const PhotoPanel = memo(
               className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-7 py-1.5 rounded placeholder:text-text-muted focus:border-accent focus:outline-none"
             />
             {search && (
-              <button
-                onClick={() => setSearch('')}
+              <ChromeButton
+                onPress={() => setSearch('')}
                 title="Clear search"
                 aria-label="Clear search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X size={11} />
-              </button>
+              </ChromeButton>
             )}
           </div>
         </div>
@@ -657,14 +659,14 @@ export const PhotoPanel = memo(
         {/* Floating "jump to current photo" pill — only visible when the
             selected frame's photo card is scrolled out of view */}
         {currentPhotoOutOfView && selectedPhotoId && (
-          <button
-            onClick={scrollToCurrentPhoto}
+          <ChromeButton
+            onPress={scrollToCurrentPhoto}
             title="Scroll the list to the selected frame's photo"
             className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-white text-xs font-medium px-3 py-1.5 rounded-full shadow-lg cursor-pointer"
           >
             <LocateFixed size={13} />
             Current photo
-          </button>
+          </ChromeButton>
         )}
 
         {/* Pinned tooltip — click the bar again, the X, or anywhere outside to close */}

@@ -1,5 +1,6 @@
 import { FolderOpen, Plus, BookOpen, Image, FileText, Clock } from 'lucide-react';
 import { Button } from 'react-aria-components';
+import { ChromeButton } from './ChromeButton';
 import type { ProjectInfo } from '../lib/tauri';
 
 interface ProjectsViewProps {
@@ -61,9 +62,9 @@ export function ProjectsView({
       {/* Project grid */}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
         {projects.map((p) => (
-          <button
+          <ChromeButton
             key={p.path}
-            onClick={() => onOpenProject(p.path)}
+            onPress={() => onOpenProject(p.path)}
             className="flex flex-col items-start p-5 bg-bg-secondary border border-border rounded-xl cursor-pointer text-left hover:border-accent transition-colors group"
           >
             <BookOpen
@@ -85,7 +86,7 @@ export function ProjectsView({
               <Clock size={12} />
               {formatDate(p.modified)}
             </div>
-          </button>
+          </ChromeButton>
         ))}
       </div>
     </div>

@@ -18,7 +18,7 @@ export const overlayBarChrome =
 
 /** Base chrome for one icon button inside an overlay bar. */
 export const overlayButtonChrome =
-  'p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer transition-colors flex items-center justify-center rounded';
+  'p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 data-[disabled]:opacity-30 cursor-pointer transition-colors flex items-center justify-center rounded';
 
 /** Destructive action variant (delete): same chrome, error-colored hover. */
 export const overlayButtonDangerChrome = `${overlayButtonChrome} hover:text-error`;
