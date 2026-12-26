@@ -302,6 +302,103 @@ export const PhotoPanel = memo(
 
     // ── Shared photo card (identical in every view mode; only the
     // thumbnail sizing and card width differ) ──────────────────────────────
+    // ── Keyboard navigation: roving tabindex (WAI-ARIA composite pattern).
+    // The grid is a single tab stop — the "active" card. Arrow keys move
+    // between cards spatially (uses live geometry, so it works in every view
+    // mode), Home/End jump to first/last, Enter/Space steps inside the
+    // card's action buttons, Escape steps back out. Per-card actions are
+    // only tabbable while stepped inside, so Tab no longer walks hundreds
+    // of hover-only buttons.
+    const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
+    const [insidePhotoId, setInsidePhotoId] = useState<string | null>(null);
+    const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+    // Fall back to the first visible card when the active one is filtered out.
+    const activeId =
+      activePhotoId && filteredPhotos.some((p) => p.id === activePhotoId)
+        ? activePhotoId
+        : (filteredPhotos[0]?.id ?? null);
+    const insideId =
+      insidePhotoId && filteredPhotos.some((p) => p.id === insidePhotoId) ? insidePhotoId : null;
+
+    const focusCard = useCallback((id: string) => {
+      setActivePhotoId(id);
+      cardRefs.current.get(id)?.focus();
+    }, []);
+
+    // Spatial arrow navigation — nearest card center in the pressed direction.
+    const moveCardFocus = useCallback(
+      (dir: 'left' | 'right' | 'up' | 'down') => {
+        const cur = activeId ? cardRefs.current.get(activeId) : null;
+        if (!cur || !activeId) return;
+        const cr = cur.getBoundingClientRect();
+        const cx = cr.x + cr.width / 2;
+        const cy = cr.y + cr.height / 2;
+        const candidates: { id: string; score: number }[] = [];
+        cardRefs.current.forEach((el, id) => {
+          if (id === activeId) return;
+          const r = el.getBoundingClientRect();
+          const dx = r.x + r.width / 2 - cx;
+          const dy = r.y + r.height / 2 - cy;
+          let primary: number;
+          let secondary: number;
+          if (dir === 'left') {
+            if (dx > -1) return;
+            primary = -dx;
+            secondary = Math.abs(dy);
+          } else if (dir === 'right') {
+            if (dx < 1) return;
+            primary = dx;
+            secondary = Math.abs(dy);
+          } else if (dir === 'up') {
+            if (dy > -1) return;
+            primary = -dy;
+            secondary = Math.abs(dx);
+          } else {
+            if (dy < 1) return;
+            primary = dy;
+            secondary = Math.abs(dx);
+          }
+          // Prefer candidates aligned on the cross axis.
+          candidates.push({ id, score: primary + 2 * secondary });
+        });
+        candidates.sort((a, b) => a.score - b.score);
+        const target = candidates[0];
+        if (target) focusCard(target.id);
+      },
+      [activeId, focusCard],
+    );
+
+    const stepInside = useCallback((id: string) => {
+      setActivePhotoId(id);
+      setInsidePhotoId(id);
+      // Programmatic focus works even before the tabIndex state update
+      // re-renders; the badge is first in DOM order, else the copy button.
+      cardRefs.current.get(id)?.querySelector<HTMLElement>('[data-card-action]')?.focus();
+    }, []);
+
+    const stepOut = useCallback((id: string) => {
+      setInsidePhotoId(null);
+      cardRefs.current.get(id)?.focus();
+    }, []);
+
+    // Escape while stepped inside must be caught at window CAPTURE phase:
+    // an open RAC tooltip registers a document-capture keydown listener that
+    // swallows Escape (to dismiss the tooltip without closing dialogs
+    // underneath), so bubble-phase handlers on the card never see it.
+    useEffect(() => {
+      if (!insideId) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          stepOut(insideId);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown, true);
+      return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [insideId, stepOut]);
+
     const renderCard = (
       photo: EditorPhoto,
       thumbStyle: CSSProperties,
@@ -315,7 +412,60 @@ export const PhotoPanel = memo(
       return (
         <div
           key={photo.id}
+          ref={(el) => {
+            if (el) cardRefs.current.set(photo.id, el);
+            else cardRefs.current.delete(photo.id);
+          }}
           data-photo-id={photo.id}
+          role="group"
+          aria-label={`${photo.filename} — ${
+            photo.placements.length > 0
+              ? placementsLabel(photo.placements)
+              : 'not placed on any page'
+          }`}
+          tabIndex={activeId === photo.id ? 0 : -1}
+          onFocus={() => setActivePhotoId(photo.id)}
+          onBlur={(e) => {
+            // Leaving the card entirely ends "stepped inside" mode.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setInsidePhotoId((cur) => (cur === photo.id ? null : cur));
+            }
+          }}
+          onKeyDown={(e) => {
+            // Keys bubbling up from the card's action buttons: only Escape
+            // (step back out to the card); the buttons keep everything else.
+            if (e.target !== e.currentTarget) {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                stepOut(photo.id);
+              }
+              return;
+            }
+            const dir = (
+              {
+                ArrowLeft: 'left',
+                ArrowRight: 'right',
+                ArrowUp: 'up',
+                ArrowDown: 'down',
+              } as const
+            )[e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'];
+            if (dir) {
+              e.preventDefault();
+              e.stopPropagation();
+              moveCardFocus(dir);
+            } else if (e.key === 'Home' || e.key === 'End') {
+              e.preventDefault();
+              e.stopPropagation();
+              const target =
+                e.key === 'Home' ? filteredPhotos[0] : filteredPhotos[filteredPhotos.length - 1];
+              if (target) focusCard(target.id);
+            } else if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              stepInside(photo.id);
+            }
+          }}
           className={`group relative rounded-md bg-bg-tertiary border cursor-grab active:cursor-grabbing transition-all ${
             isOnCurrentPage
               ? 'border-accent ring-1 ring-accent'
@@ -405,6 +555,12 @@ export const PhotoPanel = memo(
                   badgeCycleRef.current.set(photo.id, next);
                   onJumpToPage(list[next].pageNumber, photo.id);
                 }}
+                data-card-action
+                excludeFromTabOrder={insideId !== photo.id}
+                onFocus={() => {
+                  setActivePhotoId(photo.id);
+                  setInsidePhotoId(photo.id);
+                }}
                 className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={`Jump to ${placementsLabel(photo.placements)}${photo.placements.length > 1 ? ' — click again to cycle through pages' : ''}`}
               >
@@ -434,6 +590,12 @@ export const PhotoPanel = memo(
                   copyFilename(photo.filename, photo.id);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
+                data-card-action
+                excludeFromTabOrder={insideId !== photo.id}
+                onFocus={() => {
+                  setActivePhotoId(photo.id);
+                  setInsidePhotoId(photo.id);
+                }}
                 className="p-1 -my-1 rounded text-white/60 hover:text-white hover:bg-white/15 cursor-pointer transition-colors flex-shrink-0 data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
                 aria-label="Copy filename"
@@ -606,6 +768,8 @@ export const PhotoPanel = memo(
         {/* Photo grid — layout depends on the view mode */}
         <div
           ref={scrollRef}
+          role="group"
+          aria-label="Photos"
           className="flex-1 min-h-0 overflow-auto p-2"
           onScroll={() => {
             setTooltip(null);
