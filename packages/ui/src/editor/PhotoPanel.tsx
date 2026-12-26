@@ -29,12 +29,7 @@ import { dragPayload } from './dragPayload';
 import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
 import { TooltipButton } from '../components/TooltipButton';
 import { TooltipSelect } from '../components/TooltipSelect';
-
-/** Keyboard focus context of the photo grid, reported to the status bar. */
-export interface PhotoKeyHint {
-  mode: 'card' | 'inside';
-  filename: string;
-}
+import type { KeyHint } from './keyHint';
 
 interface PhotoPanelProps {
   photos: EditorPhoto[];
@@ -47,7 +42,7 @@ interface PhotoPanelProps {
    *  jump pill when its card is scrolled out of view (Robert). */
   selectedPhotoId?: string | null;
   /** Reports the grid's keyboard focus context for status-bar hints. */
-  onKeyHintChange?: (hint: PhotoKeyHint | null) => void;
+  onKeyHintChange?: (hint: KeyHint | null) => void;
 }
 
 /** Clipboard fallback for environments without navigator.clipboard (WKWebView). */
@@ -324,7 +319,7 @@ export const PhotoPanel = memo(
 
     // Keyboard focus context for the status bar (card focused vs. stepped
     // inside its actions). Reported via onKeyHintChange; cleared on unmount.
-    const [keyHint, setKeyHint] = useState<PhotoKeyHint | null>(null);
+    const [keyHint, setKeyHint] = useState<KeyHint | null>(null);
     useEffect(() => {
       onKeyHintChange?.(keyHint);
     }, [keyHint, onKeyHintChange]);
@@ -357,25 +352,14 @@ export const PhotoPanel = memo(
           const r = el.getBoundingClientRect();
           const dx = r.x + r.width / 2 - cx;
           const dy = r.y + r.height / 2 - cy;
-          let primary: number;
-          let secondary: number;
-          if (dir === 'left') {
-            if (dx > -1) return;
-            primary = -dx;
-            secondary = Math.abs(dy);
-          } else if (dir === 'right') {
-            if (dx < 1) return;
-            primary = dx;
-            secondary = Math.abs(dy);
-          } else if (dir === 'up') {
-            if (dy > -1) return;
-            primary = -dy;
-            secondary = Math.abs(dx);
-          } else {
-            if (dy < 1) return;
-            primary = dy;
-            secondary = Math.abs(dx);
-          }
+          // Edge-based direction test (see EditorCanvas): the candidate must
+          // lie entirely past the current card's center line.
+          if (dir === 'left' && r.right > cx) return;
+          if (dir === 'right' && r.left < cx) return;
+          if (dir === 'up' && r.bottom > cy) return;
+          if (dir === 'down' && r.top < cy) return;
+          const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
+          const secondary = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
           // Prefer candidates aligned on the cross axis.
           candidates.push({ id, score: primary + 2 * secondary });
         });
@@ -447,8 +431,8 @@ export const PhotoPanel = memo(
             // card focus from stepped-inside focus for the status hint.
             setKeyHint(
               e.target === e.currentTarget
-                ? { mode: 'card', filename: photo.filename }
-                : { mode: 'inside', filename: photo.filename },
+                ? { mode: 'card', label: photo.filename }
+                : { mode: 'inside', label: photo.filename },
             );
           }}
           onBlur={(e) => {

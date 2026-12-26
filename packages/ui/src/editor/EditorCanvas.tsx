@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect } from 'react';
+import { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ImageIcon,
@@ -23,6 +23,7 @@ import {
   SlidersHorizontal,
   Info,
 } from 'lucide-react';
+import type { KeyHint } from './keyHint';
 import type {
   EditorState,
   EditorActions,
@@ -89,6 +90,8 @@ interface EditorCanvasProps {
   onCropModeChange?: (active: boolean) => void;
   /** Notifies the parent when swap-drag mode activates/deactivates */
   onSwapModeChange?: (active: boolean) => void;
+  /** Reports frame keyboard focus context for status-bar hints. */
+  onKeyHintChange?: (hint: KeyHint | null) => void;
 }
 
 /** Menu state shared by the frame toolbar and the text format bubble. */
@@ -118,13 +121,21 @@ function FrameActionButtons({
   openMenu,
   setOpenMenu,
   actions,
+  insideKey,
 }: {
   frame: EditorFrame;
   pageIndex: number;
   openMenu: OpenMenu;
   setOpenMenu: (m: OpenMenu) => void;
   actions: EditorActions;
+  /** Key of the frame whose chrome is stepped inside (roving tabindex). */
+  insideKey: string | null;
 }) {
+  const chromeKey = `${pageIndex}:${frame.id}`;
+  const chromeAction = {
+    'data-frame-action': true,
+    excludeFromTabOrder: insideKey !== chromeKey,
+  } as const;
   const menuOpen = (kind: 'rotate' | 'layers') =>
     openMenu?.frameId === frame.id && openMenu.kind === kind;
   const rotateTriggerRef = useRef<HTMLButtonElement>(null);
@@ -180,6 +191,7 @@ function FrameActionButtons({
           <Button
             ref={rotateTriggerRef}
             data-frame-menu-trigger
+            {...chromeAction}
             className={`${overlayButtonChrome} ${menuOpen('rotate') ? overlayButtonActiveChrome : ''}`}
             onMouseDown={triggerMouseDown('rotate', rotateMenuRef)}
             onPress={triggerPress('rotate', rotateMenuRef)}
@@ -250,6 +262,7 @@ function FrameActionButtons({
       <Button
         ref={layersTriggerRef}
         data-frame-menu-trigger
+        {...chromeAction}
         className={`${overlayButtonChrome} ${menuOpen('layers') ? overlayButtonActiveChrome : ''}`}
         onMouseDown={triggerMouseDown('layers', layersMenuRef)}
         onPress={triggerPress('layers', layersMenuRef)}
@@ -315,6 +328,7 @@ function FrameActionButtons({
       </Popover>
       {/* Two-stage delete: first clears the photo, second removes the frame */}
       <Button
+        {...chromeAction}
         className={overlayButtonDangerChrome}
         onMouseDown={(e) => {
           e.stopPropagation();
@@ -352,6 +366,7 @@ function ImageSettingsMenu({
   openMenu,
   setOpenMenu,
   actions,
+  insideKey,
 }: {
   frame: EditorFrame;
   pageIndex: number;
@@ -359,8 +374,13 @@ function ImageSettingsMenu({
   openMenu: OpenMenu;
   setOpenMenu: (m: OpenMenu) => void;
   actions: EditorActions;
+  insideKey: string | null;
 }) {
   const open = openMenu?.frameId === frame.id && openMenu.kind === 'settings';
+  const chromeAction = {
+    'data-frame-action': true,
+    excludeFromTabOrder: insideKey !== `${pageIndex}:${frame.id}`,
+  } as const;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const toggle = () => {
@@ -383,6 +403,7 @@ function ImageSettingsMenu({
       <Button
         ref={triggerRef}
         data-frame-menu-trigger
+        {...chromeAction}
         className={`${overlayButtonChrome} ${open ? overlayButtonActiveChrome : ''}`}
         onMouseDown={(e) => {
           e.stopPropagation();
@@ -571,8 +592,125 @@ export function EditorCanvas({
   highlightedFrameId,
   onCropModeChange,
   onSwapModeChange,
+  onKeyHintChange,
 }: EditorCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  // ── Keyboard navigation for frames (roving tabindex — same composite
+  // pattern as the photo grid): Tab enters the canvas at one frame, arrow
+  // keys move spatially between the visible frames of the current spread,
+  // Home/End jump to first/last, Enter/Space steps inside the frame's
+  // chrome actions, Escape (or Tab past the last action) steps back out.
+  const [activeFrameKey, setActiveFrameKey] = useState<string | null>(null);
+  const [insideFrameKey, setInsideFrameKey] = useState<string | null>(null);
+  const [keyHint, setKeyHint] = useState<KeyHint | null>(null);
+  const frameRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const fkey = (pageIndex: number, frameId: string) => `${pageIndex}:${frameId}`;
+
+  const visibleFrameKeys = useMemo(() => {
+    if (!currentSpread) return [];
+    return currentSpread.pages.flatMap((pg, pi) => pg.frames.map((f) => fkey(pi, f.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSpread]);
+
+  // Fall back to the first visible frame when the active one is gone.
+  const activeKey =
+    activeFrameKey && visibleFrameKeys.includes(activeFrameKey)
+      ? activeFrameKey
+      : (visibleFrameKeys[0] ?? null);
+  const insideKey =
+    insideFrameKey && visibleFrameKeys.includes(insideFrameKey) ? insideFrameKey : null;
+
+  const frameLabel = (pageIndex: number, frame: EditorFrame) => {
+    const pageNo = currentSpread?.pages[pageIndex]?.number ?? pageIndex + 1;
+    return frame.content.type === 'text'
+      ? `Text frame · page ${pageNo}`
+      : `Image frame · page ${pageNo}`;
+  };
+
+  const focusFrame = useCallback((key: string) => {
+    setActiveFrameKey(key);
+    // preventScroll: the canvas is a transformed viewport — native focus
+    // scrolling would fight the pan/zoom transform.
+    frameRefs.current.get(key)?.focus({ preventScroll: true });
+  }, []);
+
+  // Spatial arrow navigation — nearest frame center in the pressed direction.
+  const moveFrameFocus = useCallback(
+    (dir: 'left' | 'right' | 'up' | 'down') => {
+      const cur = activeKey ? frameRefs.current.get(activeKey) : null;
+      if (!cur || !activeKey) return;
+      const cr = cur.getBoundingClientRect();
+      const cx = cr.x + cr.width / 2;
+      const cy = cr.y + cr.height / 2;
+      const candidates: { key: string; score: number }[] = [];
+      frameRefs.current.forEach((el, key) => {
+        if (key === activeKey) return;
+        const r = el.getBoundingClientRect();
+        const dx = r.x + r.width / 2 - cx;
+        const dy = r.y + r.height / 2 - cy;
+        // Edge-based direction test: the candidate must lie entirely past
+        // the current frame's center line. Center-based tests misjudge
+        // variably-sized frames (a wide neighbor's center can sit slightly
+        // "below" while it is really beside).
+        if (dir === 'left' && r.right > cx) return;
+        if (dir === 'right' && r.left < cx) return;
+        if (dir === 'up' && r.bottom > cy) return;
+        if (dir === 'down' && r.top < cy) return;
+        const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
+        const secondary = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
+        candidates.push({ key, score: primary + 2 * secondary });
+      });
+      candidates.sort((a, b) => a.score - b.score);
+      const target = candidates[0];
+      if (target) focusFrame(target.key);
+    },
+    [activeKey, focusFrame],
+  );
+
+  const stepInsideFrame = useCallback((key: string) => {
+    setActiveFrameKey(key);
+    setInsideFrameKey(key);
+    // Image-frame chrome lives inside the frame element; a selected text
+    // frame's format bubble renders at panel level — check both.
+    const within = frameRefs.current.get(key)?.querySelector<HTMLElement>('[data-frame-action]');
+    const inBubble = document.querySelector<HTMLElement>(
+      '[data-format-bubble] [data-frame-action]',
+    );
+    (within ?? inBubble)?.focus();
+  }, []);
+
+  const stepOutFrame = useCallback((key: string) => {
+    setInsideFrameKey(null);
+    frameRefs.current.get(key)?.focus({ preventScroll: true });
+  }, []);
+
+  // Escape while stepped inside is caught at window CAPTURE phase: an open
+  // RAC tooltip registers a document-capture listener that swallows Escape,
+  // so bubble-phase handlers never see it. Only act while focus is actually
+  // within the inside frame's chrome (frame element or format bubble).
+  useEffect(() => {
+    if (!insideKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const ae = document.activeElement as HTMLElement | null;
+      const frameEl = frameRefs.current.get(insideKey);
+      const inFrame = !!frameEl && !!ae && frameEl.contains(ae);
+      const inBubble = !!ae?.closest?.('[data-format-bubble]');
+      if (!inFrame && !inBubble) return;
+      e.preventDefault();
+      e.stopPropagation();
+      stepOutFrame(insideKey);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [insideKey, stepOutFrame]);
+
+  // Report the keyboard focus context for the status bar; clear on unmount.
+  useEffect(() => {
+    onKeyHintChange?.(keyHint);
+  }, [keyHint, onKeyHintChange]);
+  useEffect(() => () => onKeyHintChange?.(null), [onKeyHintChange]);
   const [isDragging, setIsDragging] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [isResizing, setIsResizing] = useState<ResizeHandle | null>(null);
@@ -1916,6 +2054,95 @@ export function EditorCanvas({
                         key={frame.id}
                         data-frame-id={frame.id}
                         data-page-index={pageIndex}
+                        ref={(el) => {
+                          const key = fkey(pageIndex, frame.id);
+                          if (el) frameRefs.current.set(key, el);
+                          else frameRefs.current.delete(key);
+                        }}
+                        role="group"
+                        aria-label={frameLabel(pageIndex, frame)}
+                        tabIndex={activeKey === fkey(pageIndex, frame.id) ? 0 : -1}
+                        onFocus={(e) => {
+                          const key = fkey(pageIndex, frame.id);
+                          setActiveFrameKey(key);
+                          // Selection follows keyboard focus (Robert: tabbing
+                          // through a frame's actions must activate the frame).
+                          actions.selectFrame(frame.id, pageIndex);
+                          const t = e.target as HTMLElement;
+                          // Inline text editing (textarea) has its own
+                          // context — clear the hint. Bubble selects/buttons
+                          // count as stepped-inside chrome.
+                          if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') {
+                            setKeyHint(null);
+                          } else {
+                            setKeyHint(
+                              e.target === e.currentTarget
+                                ? { mode: 'card', label: frameLabel(pageIndex, frame) }
+                                : { mode: 'inside', label: frameLabel(pageIndex, frame) },
+                            );
+                          }
+                        }}
+                        onBlur={(e) => {
+                          const rt = e.relatedTarget as HTMLElement | null;
+                          // The text format bubble renders at panel level
+                          // (outside the frame element) — focus moving there
+                          // is still "inside" the frame's chrome.
+                          const leftFrame =
+                            !e.currentTarget.contains(rt) && !rt?.closest?.('[data-format-bubble]');
+                          if (leftFrame) {
+                            setInsideFrameKey((cur) =>
+                              cur === fkey(pageIndex, frame.id) ? null : cur,
+                            );
+                            setKeyHint(null);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          const key = fkey(pageIndex, frame.id);
+                          if (e.target !== e.currentTarget) {
+                            // Keys from chrome actions: Escape steps out; Tab
+                            // past the last action steps out too (photo grid
+                            // parity). Everything else stays with the actions.
+                            if (e.key === 'Escape') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              stepOutFrame(key);
+                            } else if (e.key === 'Tab' && !e.shiftKey) {
+                              const acts = e.currentTarget.querySelectorAll('[data-frame-action]');
+                              const last = acts[acts.length - 1];
+                              if (last && e.target === last) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                stepOutFrame(key);
+                              }
+                            }
+                            return;
+                          }
+                          const dir = (
+                            {
+                              ArrowLeft: 'left',
+                              ArrowRight: 'right',
+                              ArrowUp: 'up',
+                              ArrowDown: 'down',
+                            } as const
+                          )[e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'];
+                          if (dir) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            moveFrameFocus(dir);
+                          } else if (e.key === 'Home' || e.key === 'End') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const target =
+                              e.key === 'Home'
+                                ? visibleFrameKeys[0]
+                                : visibleFrameKeys[visibleFrameKeys.length - 1];
+                            if (target) focusFrame(target);
+                          } else if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            stepInsideFrame(key);
+                          }
+                        }}
                         onMouseEnter={() => setHoveredFrameId(frame.id)}
                         onMouseLeave={() =>
                           setHoveredFrameId((cur) => (cur === frame.id ? null : cur))
@@ -1937,11 +2164,18 @@ export function EditorCanvas({
                           // resize handles sit half outside the frame and were
                           // clipped by overflow:hidden (showOverflow is image-only).
                           // Text itself still clips via the content div's own overflow.
+                          // Chrome (toolbar/info pill) may extend past small
+                          // frames — the frame stays unclipped whenever chrome
+                          // can show; the photo itself is clipped by the
+                          // content wrapper below (except the intentional
+                          // showOverflow ghost on selection/editing).
                           overflow:
                             showOverflow ||
                             menuOpenHere ||
                             draggedFrameIds.has(frame.id) ||
-                            (isSelected && frame.content.type === 'text')
+                            (isSelected && frame.content.type === 'text') ||
+                            hoveredFrameId === frame.id ||
+                            activeKey === fkey(pageIndex, frame.id)
                               ? 'visible'
                               : 'hidden',
                           // Frame rotation (e.g. 90° vertical spine text) — rotates
@@ -1960,100 +2194,106 @@ export function EditorCanvas({
                         onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
                         onWheel={(e) => handlePhotoWheel(e, frame, pageIndex)}
                       >
-                        {frame.content.type === 'image' &&
-                          (() => {
-                            const content = frame.content;
-                            const src = content.src ?? photo?.thumbnailUrl;
+                        {frame.content.type === 'image' && (
+                          <div
+                            className="absolute inset-0"
+                            style={{ overflow: showOverflow ? 'visible' : 'hidden' }}
+                          >
+                            {(() => {
+                              const content = frame.content;
+                              const src = content.src ?? photo?.thumbnailUrl;
 
-                            if (!src) {
-                              return (
-                                <div className="w-full h-full flex items-center justify-center bg-[#f0f0f0]">
-                                  <ImageIcon size={24} className="text-text-muted" />
-                                </div>
-                              );
-                            }
+                              if (!src) {
+                                return (
+                                  <div className="w-full h-full flex items-center justify-center bg-[#f0f0f0]">
+                                    <ImageIcon size={24} className="text-text-muted" />
+                                  </div>
+                                );
+                              }
 
-                            if (geo) {
-                              // Explicit geometry — pixel-identical to object-fit rendering,
-                              // but the photo can overflow the frame when selected/editing.
-                              // Content rotation rotates the photo inside the frame.
-                              const u = PT_TO_PX * scale;
-                              const imgStyle: React.CSSProperties = rotatedImgStyle(
-                                geo,
-                                u,
-                                getContentRotation(frame),
-                                !!(frame.content as any).mirrorX,
-                                !!(frame.content as any).mirrorY,
-                              );
-                              return (
-                                <>
-                                  {/* Ghost: the full photo — strong while repositioning
+                              if (geo) {
+                                // Explicit geometry — pixel-identical to object-fit rendering,
+                                // but the photo can overflow the frame when selected/editing.
+                                // Content rotation rotates the photo inside the frame.
+                                const u = PT_TO_PX * scale;
+                                const imgStyle: React.CSSProperties = rotatedImgStyle(
+                                  geo,
+                                  u,
+                                  getContentRotation(frame),
+                                  !!(frame.content as any).mirrorX,
+                                  !!(frame.content as any).mirrorY,
+                                );
+                                return (
+                                  <>
+                                    {/* Ghost: the full photo — strong while repositioning
                                 (edit mode), a subtle hint on plain selection.
                                 Outline marks the actual photo circumference. */}
-                                  <img
-                                    src={src}
-                                    className="absolute pointer-events-none select-none"
-                                    style={{
-                                      ...imgStyle,
-                                      opacity: showOverflow ? (isEditing ? 0.85 : 0.3) : 1,
-                                      outline: showOverflow
-                                        ? '1px solid rgba(255,255,255,0.55)'
-                                        : undefined,
-                                    }}
-                                    draggable={false}
-                                    onError={() => handleImgError(frame.id, src)}
-                                  />
-                                  {showOverflow && (
-                                    <>
-                                      {/* Full-opacity copy clipped to the frame (the viewbox) */}
-                                      <div
-                                        className="absolute inset-0 overflow-hidden pointer-events-none"
-                                        style={{ zIndex: 5 }}
-                                      >
-                                        <img
-                                          src={src}
-                                          className="absolute select-none"
-                                          style={imgStyle}
-                                          draggable={false}
-                                          onError={() => handleImgError(frame.id, src)}
+                                    <img
+                                      src={src}
+                                      className="absolute pointer-events-none select-none"
+                                      style={{
+                                        ...imgStyle,
+                                        opacity: showOverflow ? (isEditing ? 0.85 : 0.3) : 1,
+                                        outline: showOverflow
+                                          ? '1px solid rgba(255,255,255,0.55)'
+                                          : undefined,
+                                      }}
+                                      draggable={false}
+                                      onError={() => handleImgError(frame.id, src)}
+                                    />
+                                    {showOverflow && (
+                                      <>
+                                        {/* Full-opacity copy clipped to the frame (the viewbox) */}
+                                        <div
+                                          className="absolute inset-0 overflow-hidden pointer-events-none"
+                                          style={{ zIndex: 5 }}
+                                        >
+                                          <img
+                                            src={src}
+                                            className="absolute select-none"
+                                            style={imgStyle}
+                                            draggable={false}
+                                            onError={() => handleImgError(frame.id, src)}
+                                          />
+                                        </div>
+                                        {/* Frame boundary — the crop region */}
+                                        <div
+                                          className="absolute inset-0 pointer-events-none"
+                                          style={{
+                                            zIndex: 6,
+                                            outline: isEditing
+                                              ? '1.5px dashed rgba(255,255,255,0.95)'
+                                              : '1px dashed rgba(255,255,255,0.75)',
+                                            outlineOffset: -1,
+                                          }}
                                         />
-                                      </div>
-                                      {/* Frame boundary — the crop region */}
-                                      <div
-                                        className="absolute inset-0 pointer-events-none"
-                                        style={{
-                                          zIndex: 6,
-                                          outline: isEditing
-                                            ? '1.5px dashed rgba(255,255,255,0.95)'
-                                            : '1px dashed rgba(255,255,255,0.75)',
-                                          outlineOffset: -1,
-                                        }}
-                                      />
-                                    </>
-                                  )}
-                                </>
-                              );
-                            }
+                                      </>
+                                    )}
+                                  </>
+                                );
+                              }
 
-                            // Fallback (stretch fit / unknown dimensions): classic object-fit
-                            return (
-                              <img
-                                src={src}
-                                className="absolute inset-0 w-full h-full pointer-events-none"
-                                style={{
-                                  objectFit:
-                                    content.fit === 'fill'
-                                      ? 'cover'
-                                      : content.fit === 'fit'
-                                        ? 'contain'
-                                        : 'fill',
-                                  objectPosition: 'center center',
-                                }}
-                                draggable={false}
-                                onError={() => handleImgError(frame.id, src)}
-                              />
-                            );
-                          })()}
+                              // Fallback (stretch fit / unknown dimensions): classic object-fit
+                              return (
+                                <img
+                                  src={src}
+                                  className="absolute inset-0 w-full h-full pointer-events-none"
+                                  style={{
+                                    objectFit:
+                                      content.fit === 'fill'
+                                        ? 'cover'
+                                        : content.fit === 'fit'
+                                          ? 'contain'
+                                          : 'fill',
+                                    objectPosition: 'center center',
+                                  }}
+                                  draggable={false}
+                                  onError={() => handleImgError(frame.id, src)}
+                                />
+                              );
+                            })()}
+                          </div>
+                        )}
                         {frame.content.type === 'text' &&
                           (() => {
                             // Text layout mirrors the PDF export math exactly
@@ -2192,10 +2432,21 @@ export function EditorCanvas({
                         {!isEditing && !isMulti && frame.content.type === 'image' && photo && (
                           <div
                             data-photo-tooltip-trigger
+                            data-frame-action
+                            role="button"
+                            tabIndex={insideKey === fkey(pageIndex, frame.id) ? 0 : -1}
+                            aria-label="Photo info — open details and copy filename"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.currentTarget.click();
+                              }
+                            }}
                             className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
                               isSelected
                                 ? 'opacity-100 pointer-events-auto'
-                                : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
+                                : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
                             }`}
                             onMouseDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
@@ -2300,8 +2551,11 @@ export function EditorCanvas({
                                     openMenu={openMenu}
                                     setOpenMenu={setOpenMenu}
                                     actions={actions}
+                                    insideKey={insideKey}
                                   />
                                   <Button
+                                    data-frame-action
+                                    excludeFromTabOrder={insideKey !== fkey(pageIndex, frame.id)}
                                     className={overlayButtonChrome}
                                     onMouseDown={(e) => {
                                       e.stopPropagation();
@@ -2320,6 +2574,7 @@ export function EditorCanvas({
                               openMenu={openMenu}
                               setOpenMenu={setOpenMenu}
                               actions={actions}
+                              insideKey={insideKey}
                             />
                           </div>
                         )}
@@ -2666,6 +2921,12 @@ export function EditorCanvas({
                 const c = sel.content as any;
                 const u = PT_TO_PX * scale;
                 const btn = `${overlayButtonChrome} text-[11px]`;
+                const bubbleKey = fkey(pageIndex, sel.id);
+                const bubbleAction = {
+                  'data-frame-action': true,
+                  excludeFromTabOrder: insideKey !== bubbleKey,
+                } as const;
+                const bubbleTabIndex = insideKey === bubbleKey ? 0 : -1;
                 // Above the frame when there is room, otherwise below it —
                 // never clamped over the frame itself (overlapping chrome
                 // read as duplicated controls).
@@ -2687,9 +2948,43 @@ export function EditorCanvas({
                 const bubbleLeft = clampedViewportLeft - spreadOffsetX - pageOffsetPx;
                 return (
                   <div
+                    data-format-bubble
                     className={`absolute z-[140] items-center ${overlayBarChrome}`}
                     style={{ left: bubbleLeft, top }}
                     onMouseDown={(e) => e.stopPropagation()}
+                    onFocus={() => {
+                      // The bubble renders outside the frame element, so the
+                      // frame's focus handler never sees bubble focus.
+                      setKeyHint({ mode: 'inside', label: frameLabel(pageIndex, sel) });
+                    }}
+                    onBlur={(e) => {
+                      const rt = e.relatedTarget as HTMLElement | null;
+                      const frameEl = frameRefs.current.get(bubbleKey);
+                      const leftAll =
+                        !e.currentTarget.contains(rt) && !(frameEl && rt && frameEl.contains(rt));
+                      if (leftAll) {
+                        setInsideFrameKey((cur) => (cur === bubbleKey ? null : cur));
+                        setKeyHint(null);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      // Escape / Tab-past-last step back out to the frame
+                      // (the bubble renders outside the frame element, so the
+                      // frame's own handler never sees these keys).
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        stepOutFrame(bubbleKey);
+                      } else if (e.key === 'Tab' && !e.shiftKey) {
+                        const acts = e.currentTarget.querySelectorAll('[data-frame-action]');
+                        const last = acts[acts.length - 1];
+                        if (last && e.target === last) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          stepOutFrame(bubbleKey);
+                        }
+                      }
+                    }}
                   >
                     <select
                       value={c.fontFamily || 'Inter, sans-serif'}
@@ -2698,6 +2993,8 @@ export function EditorCanvas({
                           content: { ...c, fontFamily: e.target.value },
                         })
                       }
+                      data-frame-action
+                      tabIndex={bubbleTabIndex}
                       className="bg-bg-tertiary border border-border rounded px-1 py-0.5 text-[11px] text-text-primary max-w-[128px] cursor-pointer"
                       aria-label="Font family"
                     >
@@ -2729,6 +3026,8 @@ export function EditorCanvas({
                           content: { ...c, fontSize: Number(e.target.value) },
                         })
                       }
+                      data-frame-action
+                      tabIndex={bubbleTabIndex}
                       className="w-[76px] bg-bg-tertiary border border-border rounded px-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
                       aria-label="Font size (pt)"
                     >
@@ -2750,6 +3049,7 @@ export function EditorCanvas({
                       })()}
                     </select>
                     <Button
+                      {...bubbleAction}
                       className={`${btn} font-bold ${c.fontWeight === 'bold' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
@@ -2764,6 +3064,7 @@ export function EditorCanvas({
                       B
                     </Button>
                     <Button
+                      {...bubbleAction}
                       className={`${btn} italic ${c.fontStyle === 'italic' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
@@ -2784,6 +3085,7 @@ export function EditorCanvas({
                     ].map(({ a, Icon }) => (
                       <Button
                         key={a}
+                        {...bubbleAction}
                         className={`${btn} ${(c.textAlign ?? 'left') === a ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                         onPress={() =>
                           actions.updateFrame(pageIndex, sel.id, {
@@ -2804,6 +3106,7 @@ export function EditorCanvas({
                       openMenu={openMenu}
                       setOpenMenu={setOpenMenu}
                       actions={actions}
+                      insideKey={insideKey}
                     />
                   </div>
                 );

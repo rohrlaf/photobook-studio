@@ -28,7 +28,8 @@ import {
   type EditorFrame,
 } from './useEditorState';
 import { EditorCanvas } from './EditorCanvas';
-import { PhotoPanel, type PhotoKeyHint } from './PhotoPanel';
+import { PhotoPanel } from './PhotoPanel';
+import type { KeyHint } from './keyHint';
 import { effectivePrintDpi } from './imageGeometry';
 import { PagesPanel } from './PagesPanel';
 import { LayoutPicker } from '../components/LayoutPicker';
@@ -328,8 +329,9 @@ export function EditorView({
   // Mode state mirrored from EditorCanvas for context-aware status hints
   const [isCropMode, setIsCropMode] = useState(false);
   const [isSwapMode, setIsSwapMode] = useState(false);
-  // Keyboard focus context of the photo grid — drives status-bar hints.
-  const [photoKeyHint, setPhotoKeyHint] = useState<PhotoKeyHint | null>(null);
+  // Keyboard focus context of keyboard-navigable composites (photo grid,
+  // canvas frames) — drives status-bar hints.
+  const [keyHint, setKeyHint] = useState<KeyHint | null>(null);
 
   // Sidebar panel toggle: photos or pages — restored from localStorage so
   // Reload keeps the user's layout (persisted below)
@@ -893,7 +895,7 @@ export function EditorView({
                 currentPageNumbers={currentPageNumbers}
                 printDpiByPhotoId={printDpiByPhotoId}
                 selectedPhotoId={selectedPhotoId}
-                onKeyHintChange={setPhotoKeyHint}
+                onKeyHintChange={setKeyHint}
               />
             ) : (
               <PagesPanel
@@ -932,6 +934,7 @@ export function EditorView({
           highlightedFrameId={highlightedFrameId}
           onCropModeChange={setIsCropMode}
           onSwapModeChange={setIsSwapMode}
+          onKeyHintChange={setKeyHint}
         />
       </div>
 
@@ -948,10 +951,10 @@ export function EditorView({
             ? 'Crop mode: drag to reposition · scroll to zoom · ✓ accept · ✕ or Esc cancel'
             : isSwapMode
               ? 'Swap mode: drop on another photo to swap · Esc cancels'
-              : photoKeyHint
-                ? photoKeyHint.mode === 'card'
-                  ? `${photoKeyHint.filename} · ↑↓←→ browse · Enter: page actions · Tab: leave photos`
-                  : `${photoKeyHint.filename} · Tab: next action · Esc: back to photo`
+              : keyHint
+                ? keyHint.mode === 'card'
+                  ? `${keyHint.label} · ↑↓←→ browse · Enter: actions · Tab: leave`
+                  : `${keyHint.label} · Tab: next action · Esc: back`
                 : selectedFrame
                   ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
                   : '←→↑↓ turn pages · drag photos from the panel onto pages · click a page badge to jump to it'}
