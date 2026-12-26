@@ -1,5 +1,13 @@
 import { useState, useMemo, useRef, useCallback, useEffect, memo, type CSSProperties } from 'react';
 import {
+  Input,
+  SearchField,
+  Slider,
+  SliderFill,
+  SliderThumb,
+  SliderTrack,
+} from 'react-aria-components';
+import {
   ImageIcon,
   CheckCircle2,
   Circle,
@@ -19,6 +27,9 @@ import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
 import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
+import { TooltipButton } from '../components/TooltipButton';
+import { TooltipSelect } from '../components/TooltipSelect';
+import type { KeyHint } from './keyHint';
 
 interface PhotoPanelProps {
   photos: EditorPhoto[];
@@ -30,6 +41,8 @@ interface PhotoPanelProps {
   /** Photo of the currently selected frame — drives the "Current photo"
    *  jump pill when its card is scrolled out of view (Robert). */
   selectedPhotoId?: string | null;
+  /** Reports the grid's keyboard focus context for status-bar hints. */
+  onKeyHintChange?: (hint: KeyHint | null) => void;
 }
 
 /** Clipboard fallback for environments without navigator.clipboard (WKWebView). */
@@ -87,6 +100,7 @@ export const PhotoPanel = memo(
     currentPageNumbers = [],
     printDpiByPhotoId,
     selectedPhotoId = null,
+    onKeyHintChange,
   }: PhotoPanelProps) {
     const [filter, setFilter] = useState<'all' | 'unused' | 'used'>('all');
     const [collectionFilter, setCollectionFilter] = useState<string>('');
@@ -292,6 +306,100 @@ export const PhotoPanel = memo(
 
     // ── Shared photo card (identical in every view mode; only the
     // thumbnail sizing and card width differ) ──────────────────────────────
+    // ── Keyboard navigation: roving tabindex (WAI-ARIA composite pattern).
+    // The grid is a single tab stop — the "active" card. Arrow keys move
+    // between cards spatially (uses live geometry, so it works in every view
+    // mode), Home/End jump to first/last, Enter/Space steps inside the
+    // card's action buttons, Escape steps back out. Per-card actions are
+    // only tabbable while stepped inside, so Tab no longer walks hundreds
+    // of hover-only buttons.
+    const [activePhotoId, setActivePhotoId] = useState<string | null>(null);
+    const [insidePhotoId, setInsidePhotoId] = useState<string | null>(null);
+    const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+    // Keyboard focus context for the status bar (card focused vs. stepped
+    // inside its actions). Reported via onKeyHintChange; cleared on unmount.
+    const [keyHint, setKeyHint] = useState<KeyHint | null>(null);
+    useEffect(() => {
+      onKeyHintChange?.(keyHint);
+    }, [keyHint, onKeyHintChange]);
+    useEffect(() => () => onKeyHintChange?.(null), [onKeyHintChange]);
+
+    // Fall back to the first visible card when the active one is filtered out.
+    const activeId =
+      activePhotoId && filteredPhotos.some((p) => p.id === activePhotoId)
+        ? activePhotoId
+        : (filteredPhotos[0]?.id ?? null);
+    const insideId =
+      insidePhotoId && filteredPhotos.some((p) => p.id === insidePhotoId) ? insidePhotoId : null;
+
+    const focusCard = useCallback((id: string) => {
+      setActivePhotoId(id);
+      cardRefs.current.get(id)?.focus();
+    }, []);
+
+    // Spatial arrow navigation — nearest card center in the pressed direction.
+    const moveCardFocus = useCallback(
+      (dir: 'left' | 'right' | 'up' | 'down') => {
+        const cur = activeId ? cardRefs.current.get(activeId) : null;
+        if (!cur || !activeId) return;
+        const cr = cur.getBoundingClientRect();
+        const cx = cr.x + cr.width / 2;
+        const cy = cr.y + cr.height / 2;
+        const candidates: { id: string; score: number }[] = [];
+        cardRefs.current.forEach((el, id) => {
+          if (id === activeId) return;
+          const r = el.getBoundingClientRect();
+          const dx = r.x + r.width / 2 - cx;
+          const dy = r.y + r.height / 2 - cy;
+          // Edge-based direction test (see EditorCanvas): the candidate must
+          // lie entirely past the current card's center line.
+          if (dir === 'left' && r.right > cx) return;
+          if (dir === 'right' && r.left < cx) return;
+          if (dir === 'up' && r.bottom > cy) return;
+          if (dir === 'down' && r.top < cy) return;
+          const primary = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
+          const secondary = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
+          // Prefer candidates aligned on the cross axis.
+          candidates.push({ id, score: primary + 2 * secondary });
+        });
+        candidates.sort((a, b) => a.score - b.score);
+        const target = candidates[0];
+        if (target) focusCard(target.id);
+      },
+      [activeId, focusCard],
+    );
+
+    const stepInside = useCallback((id: string) => {
+      setActivePhotoId(id);
+      setInsidePhotoId(id);
+      // Programmatic focus works even before the tabIndex state update
+      // re-renders; the badge is first in DOM order, else the copy button.
+      cardRefs.current.get(id)?.querySelector<HTMLElement>('[data-card-action]')?.focus();
+    }, []);
+
+    const stepOut = useCallback((id: string) => {
+      setInsidePhotoId(null);
+      cardRefs.current.get(id)?.focus();
+    }, []);
+
+    // Escape while stepped inside must be caught at window CAPTURE phase:
+    // an open RAC tooltip registers a document-capture keydown listener that
+    // swallows Escape (to dismiss the tooltip without closing dialogs
+    // underneath), so bubble-phase handlers on the card never see it.
+    useEffect(() => {
+      if (!insideId) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          stepOut(insideId);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown, true);
+      return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [insideId, stepOut]);
+
     const renderCard = (
       photo: EditorPhoto,
       thumbStyle: CSSProperties,
@@ -305,7 +413,82 @@ export const PhotoPanel = memo(
       return (
         <div
           key={photo.id}
+          ref={(el) => {
+            if (el) cardRefs.current.set(photo.id, el);
+            else cardRefs.current.delete(photo.id);
+          }}
           data-photo-id={photo.id}
+          role="group"
+          aria-label={`${photo.filename} — ${
+            photo.placements.length > 0
+              ? placementsLabel(photo.placements)
+              : 'not placed on any page'
+          }`}
+          tabIndex={activeId === photo.id ? 0 : -1}
+          onFocus={(e) => {
+            setActivePhotoId(photo.id);
+            // focusin bubbles up from the action buttons too — distinguish
+            // card focus from stepped-inside focus for the status hint.
+            setKeyHint(
+              e.target === e.currentTarget
+                ? { mode: 'card', label: photo.filename, source: 'photos' }
+                : { mode: 'inside', label: photo.filename, source: 'photos' },
+            );
+          }}
+          onBlur={(e) => {
+            // Leaving the card entirely ends "stepped inside" mode and
+            // clears the status-bar hint.
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setInsidePhotoId((cur) => (cur === photo.id ? null : cur));
+              setKeyHint(null);
+            }
+          }}
+          onKeyDown={(e) => {
+            // Keys bubbling up from the card's action buttons: Escape steps
+            // back out to the card, and Tab past the LAST action does the
+            // same (so the next Tab leaves the grid instead of jumping
+            // straight to the next panel). Everything else stays with the
+            // buttons.
+            if (e.target !== e.currentTarget) {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                stepOut(photo.id);
+              } else if (e.key === 'Tab' && !e.shiftKey) {
+                const actions = e.currentTarget.querySelectorAll('[data-card-action]');
+                const last = actions[actions.length - 1];
+                if (last && e.target === last) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  stepOut(photo.id);
+                }
+              }
+              return;
+            }
+            const dir = (
+              {
+                ArrowLeft: 'left',
+                ArrowRight: 'right',
+                ArrowUp: 'up',
+                ArrowDown: 'down',
+              } as const
+            )[e.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'];
+            if (dir) {
+              e.preventDefault();
+              e.stopPropagation();
+              moveCardFocus(dir);
+            } else if (e.key === 'Home' || e.key === 'End') {
+              e.preventDefault();
+              e.stopPropagation();
+              const target =
+                e.key === 'Home' ? filteredPhotos[0] : filteredPhotos[filteredPhotos.length - 1];
+              if (target) focusCard(target.id);
+            } else if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              stepInside(photo.id);
+            }
+          }}
           className={`group relative rounded-md bg-bg-tertiary border cursor-grab active:cursor-grabbing transition-all ${
             isOnCurrentPage
               ? 'border-accent ring-1 ring-accent'
@@ -383,9 +566,9 @@ export const PhotoPanel = memo(
               Clicking the badge jumps to the page (clicking the photo
               itself does NOT jump — that made browsing painful). */}
             {photo.placements.length > 0 && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
+              <TooltipButton
+                onPress={() => {
+                  // RAC press events stop propagation to parents by default.
                   // Cycle through placements on repeated clicks — a photo
                   // can be on multiple pages (e.g. cover + page 23).
                   const list = photo.placements;
@@ -395,12 +578,18 @@ export const PhotoPanel = memo(
                   badgeCycleRef.current.set(photo.id, next);
                   onJumpToPage(list[next].pageNumber, photo.id);
                 }}
-                className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto"
+                data-card-action
+                excludeFromTabOrder={insideId !== photo.id}
+                onFocus={() => {
+                  setActivePhotoId(photo.id);
+                  setInsidePhotoId(photo.id);
+                }}
+                className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={`Jump to ${placementsLabel(photo.placements)}${photo.placements.length > 1 ? ' — click again to cycle through pages' : ''}`}
               >
                 <FileText size={9} />
                 {pageLabels}
-              </button>
+              </TooltipButton>
             )}
 
             {/* Info bar — hover-only overlay at the photo bottom (no reserved
@@ -413,17 +602,24 @@ export const PhotoPanel = memo(
                 e.stopPropagation();
                 toggleTooltip(photo, e.currentTarget);
               }}
-              className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-1.5 py-1 bg-black/75 cursor-pointer transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto"
+              className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-1.5 py-1 bg-black/75 cursor-pointer transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
             >
               <Info size={10} className="text-white/60 flex-shrink-0" />
               <span className="text-[10px] text-white/80 truncate flex-1">{photo.filename}</span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
+              <TooltipButton
+                onPress={() => {
+                  // RAC press events stop propagation to parents by default,
+                  // so the info bar's toggleTooltip onClick does not fire.
                   copyFilename(photo.filename, photo.id);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
-                className="p-1 -my-1 rounded text-white/60 hover:text-white hover:bg-white/15 cursor-pointer transition-colors flex-shrink-0"
+                data-card-action
+                excludeFromTabOrder={insideId !== photo.id}
+                onFocus={() => {
+                  setActivePhotoId(photo.id);
+                  setInsidePhotoId(photo.id);
+                }}
+                className="p-1 -my-1 rounded text-white/60 hover:text-white hover:bg-white/15 cursor-pointer transition-colors flex-shrink-0 data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
                 aria-label="Copy filename"
               >
@@ -432,7 +628,7 @@ export const PhotoPanel = memo(
                 ) : (
                   <Copy size={11} />
                 )}
-              </button>
+              </TooltipButton>
             </div>
           </div>
         </div>
@@ -456,53 +652,49 @@ export const PhotoPanel = memo(
               ? `${filteredPhotos.length} / ${photos.length}`
               : filteredPhotos.length}
             {hasActiveFilters && (
-              <button
-                onClick={clearAllFilters}
+              <TooltipButton
+                onPress={clearAllFilters}
                 title="Clear all filters (collection, status, search)"
                 aria-label="Clear all filters"
                 className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
               >
                 <X size={11} />
-              </button>
+              </TooltipButton>
             )}
             {/* View mode toggle — cycles squared → justified → masonry */}
-            <button
-              onClick={cycleViewMode}
+            <TooltipButton
+              onPress={cycleViewMode}
               title={`View: ${VIEW_LABEL[viewMode]} — click to switch`}
               aria-label="Switch photo view mode"
               className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
             >
               <ViewIcon size={13} />
-            </button>
+            </TooltipButton>
           </span>
         </div>
 
         {/* Filters */}
         <div className="p-2 flex flex-col gap-1.5 border-b border-border">
           {/* Collection selector first — status filters below are scoped to it */}
-          <div className="relative">
-            <FolderOpen
-              size={14}
-              className="absolute left-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
-            />
-            <select
-              value={collectionFilter}
-              onChange={(e) => setCollectionFilter(e.target.value)}
-              className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-2 py-1.5 rounded cursor-pointer appearance-none"
-              title="Filter by collection"
-            >
-              <option value="">All collections</option>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.used}/{c.count})
-                </option>
-              ))}
-            </select>
-          </div>
+          <TooltipSelect
+            value={collectionFilter}
+            onChange={setCollectionFilter}
+            options={[
+              { id: '', label: 'All collections' },
+              ...collections.map((c) => ({
+                id: c.id,
+                label: `${c.name} (${c.used}/${c.count})`,
+              })),
+            ]}
+            title="Filter by collection"
+            ariaLabel="Filter by collection"
+            icon={<FolderOpen size={14} className="text-text-muted flex-shrink-0" />}
+            className="flex w-full items-center gap-1.5 bg-bg-tertiary border border-border text-text-primary text-xs px-2 py-1.5 rounded cursor-pointer"
+          />
 
           <div className="flex gap-1">
-            <button
-              onClick={() => setFilter('all')}
+            <TooltipButton
+              onPress={() => setFilter('all')}
               className={`flex-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer border transition-colors ${
                 filter === 'all'
                   ? 'bg-accent border-accent text-white'
@@ -511,9 +703,9 @@ export const PhotoPanel = memo(
               title="All photos"
             >
               All ({scopedPhotos.length})
-            </button>
-            <button
-              onClick={() => setFilter('unused')}
+            </TooltipButton>
+            <TooltipButton
+              onPress={() => setFilter('unused')}
               className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer border transition-colors ${
                 filter === 'unused'
                   ? 'bg-accent border-accent text-white'
@@ -523,9 +715,9 @@ export const PhotoPanel = memo(
             >
               <Circle size={12} />
               {unusedCount}
-            </button>
-            <button
-              onClick={() => setFilter('used')}
+            </TooltipButton>
+            <TooltipButton
+              onPress={() => setFilter('used')}
               className={`flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-medium cursor-pointer border transition-colors ${
                 filter === 'used'
                   ? 'bg-accent border-accent text-white'
@@ -535,46 +727,47 @@ export const PhotoPanel = memo(
             >
               <CheckCircle2 size={12} />
               {usedCount}
-            </button>
+            </TooltipButton>
           </div>
 
-          <div className="relative">
+          <SearchField
+            aria-label="Search filename"
+            value={search}
+            onChange={setSearch}
+            className="relative"
+          >
             <Search
               size={14}
               className="absolute left-2 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
             />
-            <input
-              type="text"
+            <Input
               placeholder="Search filename..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-7 py-1.5 rounded placeholder:text-text-muted focus:border-accent focus:outline-none"
+              className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-7 py-1.5 rounded placeholder:text-text-muted"
             />
             {search && (
-              <button
-                onClick={() => setSearch('')}
+              <TooltipButton
+                onPress={() => setSearch('')}
                 title="Clear search"
                 aria-label="Clear search"
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-text-muted hover:text-text-primary cursor-pointer"
               >
                 <X size={11} />
-              </button>
+              </TooltipButton>
             )}
-          </div>
+          </SearchField>
         </div>
 
         {/* Justified row height — slider only shown in justified mode */}
         {viewMode === 'justified' && (
           <div className="px-2 py-1.5 border-b border-border flex items-center gap-2">
             <span className="text-[10px] text-text-muted flex-shrink-0">Row height</span>
-            <input
-              type="range"
-              min={60}
-              max={200}
+            <Slider
+              aria-label="Justified row height"
+              minValue={60}
+              maxValue={200}
               step={5}
               value={rowHeight}
-              onChange={(e) => {
-                const v = Number(e.target.value);
+              onChange={(v) => {
                 setRowHeight(v);
                 try {
                   localStorage.setItem(ROW_H_STORAGE_KEY, String(v));
@@ -582,10 +775,13 @@ export const PhotoPanel = memo(
                   /* ignore */
                 }
               }}
-              className="flex-1 h-1 cursor-pointer"
-              style={{ accentColor: 'var(--color-accent)' }}
-              aria-label="Justified row height"
-            />
+              className="flex-1 flex items-center"
+            >
+              <SliderTrack className="relative h-1 flex-1 rounded-full bg-bg-elevated cursor-pointer">
+                <SliderFill className="absolute left-0 top-0 h-full rounded-full bg-accent" />
+                <SliderThumb className="absolute top-1/2 h-3.5 w-3.5 rounded-full border border-border-light bg-white shadow cursor-grab data-[dragging]:cursor-grabbing data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[focus-visible]:ring-offset-2 data-[focus-visible]:ring-offset-bg-primary" />
+              </SliderTrack>
+            </Slider>
             <span className="text-[10px] text-text-muted w-9 text-right flex-shrink-0">
               {rowHeight}px
             </span>
@@ -595,6 +791,8 @@ export const PhotoPanel = memo(
         {/* Photo grid — layout depends on the view mode */}
         <div
           ref={scrollRef}
+          role="group"
+          aria-label="Photos"
           className="flex-1 min-h-0 overflow-auto p-2"
           onScroll={() => {
             setTooltip(null);
@@ -657,14 +855,14 @@ export const PhotoPanel = memo(
         {/* Floating "jump to current photo" pill — only visible when the
             selected frame's photo card is scrolled out of view */}
         {currentPhotoOutOfView && selectedPhotoId && (
-          <button
-            onClick={scrollToCurrentPhoto}
+          <TooltipButton
+            onPress={scrollToCurrentPhoto}
             title="Scroll the list to the selected frame's photo"
             className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-white text-xs font-medium px-3 py-1.5 rounded-full shadow-lg cursor-pointer"
           >
             <LocateFixed size={13} />
             Current photo
-          </button>
+          </TooltipButton>
         )}
 
         {/* Pinned tooltip — click the bar again, the X, or anywhere outside to close */}

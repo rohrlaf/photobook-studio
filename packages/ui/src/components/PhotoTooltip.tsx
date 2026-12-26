@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { EditorPhoto } from '../editor/useEditorState';
 import { placementsLabel } from '../lib/placements';
+import { TooltipButton } from './TooltipButton';
 import {
   RectangleHorizontal,
   RectangleVertical,
@@ -72,11 +73,14 @@ async function copyText(text: string): Promise<void> {
 export function PhotoTooltip({
   data,
   onClose,
+  onTabOut,
 }: {
   data: TooltipData;
   /** Close request — X button or a click outside the tooltip. Clicks on
       the trigger element are ignored here; the trigger toggles itself. */
   onClose: () => void;
+  /** Tab past the last action returns focus to the triggering pill. */
+  onTabOut?: () => void;
 }) {
   const { photo } = data;
   const captureDate = extractCaptureDate(photo.filename);
@@ -142,34 +146,50 @@ export function PhotoTooltip({
   return (
     <div
       ref={rootRef}
+      data-photo-tooltip
       className="fixed z-[999]"
       style={positionStyle}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        // Tab past the last action (close) returns focus to the trigger
+        // pill — same step-out model as the frame/photo composites.
+        if (e.key === 'Tab' && !e.shiftKey && onTabOut) {
+          const acts = e.currentTarget.querySelectorAll('[data-tooltip-action]');
+          const last = acts[acts.length - 1];
+          if (last && e.target === last) {
+            e.preventDefault();
+            e.stopPropagation();
+            onTabOut();
+          }
+        }
+      }}
     >
       <div className="bg-bg-elevated border border-border-light rounded-lg shadow-2xl p-3">
         {/* Header row: copy button first, then the filename, then the close
           X — all vertically centered on one line so the icons share the
           same horizontal alignment. The name wraps inside its own column. */}
         <div className="flex items-center gap-1 mb-1.5">
-          <button
-            onClick={onCopy}
+          <TooltipButton
+            data-tooltip-action
+            onPress={onCopy}
             title={copied ? 'Copied!' : 'Copy photo name'}
             aria-label="Copy photo name"
             className={`p-1 ${iconButtonChrome}`}
           >
             {copied ? <Check size={12} className="text-success" /> : <Copy size={12} />}
-          </button>
+          </TooltipButton>
           <div className="text-xs font-semibold text-text-primary break-all leading-snug flex-1 min-w-0">
             {photo.filename}
           </div>
-          <button
-            onClick={onClose}
+          <TooltipButton
+            data-tooltip-action
+            onPress={onClose}
             title="Close"
             aria-label="Close"
             className={`p-1 ${iconButtonChrome}`}
           >
             <X size={12} />
-          </button>
+          </TooltipButton>
         </div>
         <div className="space-y-1 text-[11px] text-text-secondary">
           {/* Order mirrors the frame badge: orientation, ratio, print dpi —

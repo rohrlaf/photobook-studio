@@ -29,6 +29,7 @@ import {
 } from './useEditorState';
 import { EditorCanvas } from './EditorCanvas';
 import { PhotoPanel } from './PhotoPanel';
+import type { KeyHint } from './keyHint';
 import { effectivePrintDpi } from './imageGeometry';
 import { PagesPanel } from './PagesPanel';
 import { LayoutPicker } from '../components/LayoutPicker';
@@ -36,6 +37,7 @@ import { PromptDialog, ConfirmDialog } from '../components/Modal';
 import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layouts';
 import { resolveImageUrl } from '../lib/tauri';
 import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
+import { TooltipButton } from '../components/TooltipButton';
 
 // ============================================================================
 // Props — data comes from the parent App (which loads from Tauri/CLI)
@@ -238,9 +240,9 @@ interface TbButtonProps {
 
 function TbButton({ onClick, disabled, active, title, className, children }: TbButtonProps) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
+    <TooltipButton
+      onPress={onClick}
+      isDisabled={disabled}
       title={title}
       className={`
         flex items-center justify-center gap-1.5 h-9 px-3 rounded-md text-sm font-medium
@@ -256,7 +258,7 @@ function TbButton({ onClick, disabled, active, title, className, children }: TbB
       `}
     >
       {children}
-    </button>
+    </TooltipButton>
   );
 }
 
@@ -327,6 +329,9 @@ export function EditorView({
   // Mode state mirrored from EditorCanvas for context-aware status hints
   const [isCropMode, setIsCropMode] = useState(false);
   const [isSwapMode, setIsSwapMode] = useState(false);
+  // Keyboard focus context of keyboard-navigable composites (photo grid,
+  // canvas frames) — drives status-bar hints.
+  const [keyHint, setKeyHint] = useState<KeyHint | null>(null);
 
   // Sidebar panel toggle: photos or pages — restored from localStorage so
   // Reload keeps the user's layout (persisted below)
@@ -380,6 +385,10 @@ export function EditorView({
       )
         return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Arrows nudge the selected frame (EditorCanvas handler) — never also
+      // turn pages while a frame is selected (PowerPoint-style model:
+      // Tab cycles frames, arrows nudge).
+      if (e.key.startsWith('Arrow') && getSelectedFrame()) return;
       const last = state.doc.spreads.length - 1;
       const cur = state.currentSpreadIndex;
       if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
@@ -398,7 +407,7 @@ export function EditorView({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [state.currentSpreadIndex, state.doc.spreads.length, actions]);
+  }, [state.currentSpreadIndex, state.doc.spreads.length, actions, getSelectedFrame]);
 
   // ── Handle photo drop on canvas ──
   const handleDropPhoto = useCallback(
@@ -648,7 +657,7 @@ export function EditorView({
               onBlur={commitJump}
               placeholder="Page # or C"
               title="Enter a page number (or C for cover) and press Enter"
-              className="w-28 bg-bg-tertiary border border-accent rounded-md px-2 py-1 text-sm text-text-primary text-center focus:outline-none"
+              className="w-28 bg-bg-tertiary border border-border rounded-md px-2 py-1 text-sm text-text-primary text-center"
             />
           ) : (
             <span
@@ -716,16 +725,16 @@ export function EditorView({
           >
             <Minus size={16} />
           </TbButton>
-          <span
-            className="text-xs text-text-muted min-w-[44px] text-center tabular-nums cursor-pointer hover:text-text-primary"
-            onClick={() => {
+          <TooltipButton
+            onPress={() => {
               actions.setZoom(1);
               actions.setPan(0, 0);
             }}
             title="Zoom is relative to fit — 100% = fit to view. Click to reset."
+            className="text-xs text-text-muted min-w-[44px] text-center tabular-nums cursor-pointer hover:text-text-primary"
           >
             {Math.round(state.zoom * 100)}%
-          </span>
+          </TooltipButton>
           <TbButton
             onClick={() => {
               const newZoom = Math.max(0.1, Math.min(10, state.zoom * 1.25));
@@ -856,8 +865,8 @@ export function EditorView({
         <div className="relative flex-shrink-0 h-full" style={{ width: sidebarWidth }}>
           {/* Panel toggle */}
           <div className="absolute top-0 left-0 right-0 z-10 flex border-b border-border bg-bg-secondary">
-            <button
-              onClick={() => setSidebarView('photos')}
+            <TooltipButton
+              onPress={() => setSidebarView('photos')}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
                 sidebarView === 'photos'
                   ? 'border-accent text-text-primary bg-bg-tertiary'
@@ -866,9 +875,9 @@ export function EditorView({
             >
               <Images size={14} />
               Photos
-            </button>
-            <button
-              onClick={() => setSidebarView('pages')}
+            </TooltipButton>
+            <TooltipButton
+              onPress={() => setSidebarView('pages')}
               className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
                 sidebarView === 'pages'
                   ? 'border-accent text-text-primary bg-bg-tertiary'
@@ -877,7 +886,7 @@ export function EditorView({
             >
               <LayoutList size={14} />
               Pages
-            </button>
+            </TooltipButton>
           </div>
 
           {/* Panel content — absolute below toggle */}
@@ -890,6 +899,7 @@ export function EditorView({
                 currentPageNumbers={currentPageNumbers}
                 printDpiByPhotoId={printDpiByPhotoId}
                 selectedPhotoId={selectedPhotoId}
+                onKeyHintChange={setKeyHint}
               />
             ) : (
               <PagesPanel
@@ -928,6 +938,7 @@ export function EditorView({
           highlightedFrameId={highlightedFrameId}
           onCropModeChange={setIsCropMode}
           onSwapModeChange={setIsSwapMode}
+          onKeyHintChange={setKeyHint}
         />
       </div>
 
@@ -944,9 +955,15 @@ export function EditorView({
             ? 'Crop mode: drag to reposition · scroll to zoom · ✓ accept · ✕ or Esc cancel'
             : isSwapMode
               ? 'Swap mode: drop on another photo to swap · Esc cancels'
-              : selectedFrame
-                ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
-                : '←→↑↓ turn pages · drag photos from the panel onto pages · click a page badge to jump to it'}
+              : keyHint
+                ? keyHint.mode === 'card'
+                  ? keyHint.source === 'frames'
+                    ? `${keyHint.label} · Tab: next frame · Enter: actions · arrows: nudge`
+                    : `${keyHint.label} · ↑↓←→ browse · Enter: actions · Tab: leave`
+                  : `${keyHint.label} · Tab: next action · Esc: back`
+                : selectedFrame
+                  ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
+                  : '←→↑↓ turn pages · drag photos from the panel onto pages · click a page badge to jump to it'}
         </span>
         <span className="flex items-center gap-3 flex-shrink-0">
           <span className="flex items-center gap-1" title="Placed / total photos">

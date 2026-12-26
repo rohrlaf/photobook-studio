@@ -32,6 +32,8 @@ import {
 } from './components/AppShell';
 import { ProjectsView } from './components/ProjectsView';
 import { Modal, DialogButton, ConfirmDialog, PromptDialog } from './components/Modal';
+import { TooltipButton } from './components/TooltipButton';
+import { TooltipSelect } from './components/TooltipSelect';
 
 // ============================================================================
 // Types
@@ -513,19 +515,19 @@ function App() {
             </span>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              onClick={() => setReloadConfirmOpen(true)}
+            <TooltipButton
+              onPress={() => setReloadConfirmOpen(true)}
               className="px-3 py-1 bg-accent text-white rounded text-xs font-medium cursor-pointer hover:opacity-90"
             >
               Reload
-            </button>
-            <button
-              onClick={() => setExternalChange(null)}
+            </TooltipButton>
+            <TooltipButton
+              onPress={() => setExternalChange(null)}
               className="p-1 text-text-muted hover:text-text-primary cursor-pointer"
               aria-label="Dismiss"
             >
               <X size={16} />
-            </button>
+            </TooltipButton>
           </div>
         </div>
       )}
@@ -621,7 +623,7 @@ function App() {
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
                 placeholder="e.g. summer-2026"
-                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
               />
             </div>
             <div>
@@ -734,76 +736,84 @@ function PhotosView({
   });
 
   return (
-    <div style={styles.viewContainer}>
-      <h2>Photos</h2>
+    <div className="mx-auto w-full max-w-[1200px] overflow-auto p-6">
+      <h2 className="mb-6 text-2xl font-bold text-text-primary">Photos</h2>
 
-      <div style={styles.toolbar}>
-        <select
-          style={styles.select}
+      <div className="mb-4 flex flex-wrap items-center gap-2.5">
+        <TooltipSelect
           value={filter}
-          onChange={(e) => setFilter(e.target.value as typeof filter)}
+          onChange={(v) => setFilter(v as typeof filter)}
+          options={[
+            { id: 'all', label: `All photos (${allPhotos.length})` },
+            {
+              id: 'used',
+              label: `✅ Used (${allPhotos.filter((p) => p.placements.length > 0).length})`,
+            },
+            {
+              id: 'unused',
+              label: `⏳ Unused (${allPhotos.filter((p) => p.placements.length === 0).length})`,
+            },
+          ]}
           title="Filter photos by usage"
-        >
-          <option value="all">All photos ({allPhotos.length})</option>
-          <option value="used">
-            ✅ Used ({allPhotos.filter((p) => p.placements.length > 0).length})
-          </option>
-          <option value="unused">
-            ⏳ Unused ({allPhotos.filter((p) => p.placements.length === 0).length})
-          </option>
-        </select>
+          ariaLabel="Filter photos by usage"
+        />
 
-        <select
-          style={styles.select}
+        <TooltipSelect
           value={selectedCollection ?? ''}
-          onChange={(e) => setSelectedCollection(e.target.value || null)}
+          onChange={(v) => setSelectedCollection(v || null)}
+          options={[
+            { id: '', label: 'All collections' },
+            ...doc.collections.map((c) => ({
+              id: c.id,
+              label: `📁 ${c.name} (${c.photos.length})`,
+            })),
+          ]}
           title="Filter by collection"
-        >
-          <option value="">All collections</option>
-          {doc.collections.map((c) => (
-            <option key={c.id} value={c.id}>
-              📁 {c.name} ({c.photos.length})
-            </option>
-          ))}
-        </select>
+          ariaLabel="Filter by collection"
+        />
       </div>
 
-      <div style={styles.photoList}>
+      <div className="flex flex-col gap-0.5">
         {filteredPhotos.map((photo) => (
-          <div key={photo.id} style={styles.photoRow}>
-            <div style={styles.photoStatus}>{photo.placements.length > 0 ? '✅' : '⏳'}</div>
-            <div style={styles.photoDetails}>
-              <div style={styles.photoFilename}>{photo.filename}</div>
-              <div style={styles.dimText}>
+          <div
+            key={photo.id}
+            className="flex items-center gap-3 rounded-md bg-bg-secondary px-3 py-2"
+          >
+            <div className="w-6 shrink-0 text-center text-base">
+              {photo.placements.length > 0 ? '✅' : '⏳'}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px]">{photo.filename}</div>
+              <div className="text-xs text-text-dim">
                 📁 {photo.collectionName} · {photo.width}×{photo.height} ·{' '}
                 {photo.aspectRatio.toFixed(2)}:1
               </div>
             </div>
-            <div style={styles.photoPages}>
+            <div className="flex shrink-0 items-center gap-1">
               {photo.placements.length > 0 ? (
                 <>
-                  <span style={styles.dimText}>
+                  <span className="text-xs text-text-dim">
                     On page{photo.placements.length > 1 ? 's' : ''}:
                   </span>
                   {photo.placements.map((p, i) => (
-                    <button
+                    <TooltipButton
                       key={i}
-                      style={styles.pageLink}
-                      onClick={() => onJumpToPage(p.pageNumber)}
+                      className="cursor-pointer whitespace-nowrap rounded border-none bg-info-bg px-2 py-0.5 text-[11px] font-semibold text-info-text"
+                      onPress={() => onJumpToPage(p.pageNumber)}
                       title={`Jump to page ${p.pageNumber}`}
                     >
                       {p.pageNumber}
-                    </button>
+                    </TooltipButton>
                   ))}
                 </>
               ) : (
-                <span style={styles.dimText}>Not placed</span>
+                <span className="text-xs text-text-dim">Not placed</span>
               )}
             </div>
           </div>
         ))}
         {filteredPhotos.length === 0 && (
-          <div style={styles.emptyState}>
+          <div className="px-5 py-10 text-center text-text-muted">
             <p>No photos match the current filter.</p>
           </div>
         )}
@@ -906,33 +916,34 @@ function PrintView({
   };
 
   return (
-    <div style={styles.viewContainer}>
-      <h2>🖨️ Print & Cost Estimation</h2>
-      <p style={styles.dimText}>
+    <div className="mx-auto w-full max-w-[1200px] overflow-auto p-6">
+      <h2 className="mb-6 text-2xl font-bold text-text-primary">🖨️ Print & Cost Estimation</h2>
+      <p className="text-xs text-text-dim">
         Configure your print product and see an estimated cost. Export a print-ready PDF that
         matches the service's specifications.
       </p>
 
-      <div style={styles.printLayout}>
+      <div className="grid grid-cols-[1fr_360px] items-start gap-6">
         {/* Configuration panel */}
-        <div style={styles.printConfig}>
+        <div className="flex flex-col gap-5">
           {/* Service selection */}
-          <div style={styles.configSection}>
-            <h3 style={styles.configTitle}>1. Print Service</h3>
-            <div style={styles.serviceGrid}>
+          <div className="rounded-[10px] border border-border bg-bg-secondary p-4">
+            <h3 className="mb-3 text-sm font-semibold text-text-primary">1. Print Service</h3>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2">
               {services.map((s) => (
                 <div
                   key={s.id}
-                  style={{
-                    ...styles.serviceCard,
-                    ...(s.id === selectedServiceId ? styles.serviceCardActive : {}),
-                  }}
+                  className={`relative cursor-pointer rounded-lg border-2 border-border bg-bg-inset p-3 transition-colors${s.id === selectedServiceId ? ' border-error' : ''}`}
                   onClick={() => setSelectedServiceId(s.id)}
                   title={s.description}
                 >
-                  <div style={styles.serviceName}>{s.name}</div>
-                  <div style={styles.dimText}>{s.countries.slice(0, 3).join(', ')}</div>
-                  {s.hasApi && <span style={styles.apiBadge}>API</span>}
+                  <div className="mb-1 text-sm font-semibold">{s.name}</div>
+                  <div className="text-xs text-text-dim">{s.countries.slice(0, 3).join(', ')}</div>
+                  {s.hasApi && (
+                    <span className="absolute right-2 top-2 rounded-[3px] bg-info-bg px-1.5 py-0.5 text-[9px] font-semibold text-info-text">
+                      API
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -940,10 +951,10 @@ function PrintView({
 
           {/* Product selection */}
           {service && (
-            <div style={styles.configSection}>
-              <h3 style={styles.configTitle}>2. Product</h3>
+            <div className="rounded-[10px] border border-border bg-bg-secondary p-4">
+              <h3 className="mb-3 text-sm font-semibold text-text-primary">2. Product</h3>
               <select
-                style={styles.select}
+                className="cursor-pointer rounded-md border border-border-light bg-bg-elevated px-2.5 py-[7px] text-[13px] text-white"
                 value={selectedProductId}
                 onChange={(e) => setSelectedProductId(e.target.value)}
               >
@@ -953,27 +964,30 @@ function PrintView({
                   </option>
                 ))}
               </select>
-              {product && <p style={styles.dimText}>{product.description}</p>}
+              {product && <p className="text-xs text-text-dim">{product.description}</p>}
             </div>
           )}
 
           {/* Size selection */}
           {product && (
-            <div style={styles.configSection}>
-              <h3 style={styles.configTitle}>3. Size</h3>
-              <div style={styles.optionGrid}>
+            <div className="rounded-[10px] border border-border bg-bg-secondary p-4">
+              <h3 className="mb-3 text-sm font-semibold text-text-primary">3. Size</h3>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2">
                 {product.sizes.map((s) => (
                   <div
                     key={s.id}
-                    style={{
-                      ...styles.optionCard,
-                      ...(s.id === selectedSizeId ? styles.optionCardActive : {}),
-                    }}
+                    className={`cursor-pointer rounded-lg border-2 border-border bg-bg-inset px-3 py-2.5 text-[13px] transition-colors${s.id === selectedSizeId ? ' border-error' : ''}`}
                     onClick={() => setSelectedSizeId(s.id)}
                   >
                     <div>{s.name}</div>
                     {s.priceModifier !== 0 && (
-                      <div style={s.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
+                      <div
+                        className={
+                          s.priceModifier > 0
+                            ? 'mt-0.5 text-[11px] text-warning'
+                            : 'mt-0.5 text-[11px] text-success'
+                        }
+                      >
                         {s.priceModifier > 0 ? '+' : ''}
                         {s.priceModifier.toFixed(2)} €
                       </div>
@@ -986,22 +1000,25 @@ function PrintView({
 
           {/* Binding selection */}
           {product && (
-            <div style={styles.configSection}>
-              <h3 style={styles.configTitle}>4. Binding</h3>
-              <div style={styles.optionGrid}>
+            <div className="rounded-[10px] border border-border bg-bg-secondary p-4">
+              <h3 className="mb-3 text-sm font-semibold text-text-primary">4. Binding</h3>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2">
                 {product.bindings.map((b) => (
                   <div
                     key={b.id}
-                    style={{
-                      ...styles.optionCard,
-                      ...(b.id === selectedBindingId ? styles.optionCardActive : {}),
-                    }}
+                    className={`cursor-pointer rounded-lg border-2 border-border bg-bg-inset px-3 py-2.5 text-[13px] transition-colors${b.id === selectedBindingId ? ' border-error' : ''}`}
                     onClick={() => setSelectedBindingId(b.id)}
                     title={b.description}
                   >
                     <div>{b.name}</div>
                     {b.priceModifier !== 0 && (
-                      <div style={b.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
+                      <div
+                        className={
+                          b.priceModifier > 0
+                            ? 'mt-0.5 text-[11px] text-warning'
+                            : 'mt-0.5 text-[11px] text-success'
+                        }
+                      >
                         {b.priceModifier > 0 ? '+' : ''}
                         {b.priceModifier.toFixed(2)} €
                       </div>
@@ -1014,22 +1031,25 @@ function PrintView({
 
           {/* Paper selection */}
           {product && (
-            <div style={styles.configSection}>
-              <h3 style={styles.configTitle}>5. Paper</h3>
-              <div style={styles.optionGrid}>
+            <div className="rounded-[10px] border border-border bg-bg-secondary p-4">
+              <h3 className="mb-3 text-sm font-semibold text-text-primary">5. Paper</h3>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2">
                 {product.paperTypes.map((p) => (
                   <div
                     key={p.id}
-                    style={{
-                      ...styles.optionCard,
-                      ...(p.id === selectedPaperId ? styles.optionCardActive : {}),
-                    }}
+                    className={`cursor-pointer rounded-lg border-2 border-border bg-bg-inset px-3 py-2.5 text-[13px] transition-colors${p.id === selectedPaperId ? ' border-error' : ''}`}
                     onClick={() => setSelectedPaperId(p.id)}
                     title={p.description}
                   >
                     <div>{p.name}</div>
                     {p.priceModifier !== 0 && (
-                      <div style={p.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
+                      <div
+                        className={
+                          p.priceModifier > 0
+                            ? 'mt-0.5 text-[11px] text-warning'
+                            : 'mt-0.5 text-[11px] text-success'
+                        }
+                      >
                         {p.priceModifier > 0 ? '+' : ''}
                         {p.priceModifier.toFixed(2)} €
                       </div>
@@ -1042,22 +1062,25 @@ function PrintView({
 
           {/* Cover selection */}
           {product && (
-            <div style={styles.configSection}>
-              <h3 style={styles.configTitle}>6. Cover</h3>
-              <div style={styles.optionGrid}>
+            <div className="rounded-[10px] border border-border bg-bg-secondary p-4">
+              <h3 className="mb-3 text-sm font-semibold text-text-primary">6. Cover</h3>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2">
                 {product.coverMaterials.map((c) => (
                   <div
                     key={c.id}
-                    style={{
-                      ...styles.optionCard,
-                      ...(c.id === selectedCoverId ? styles.optionCardActive : {}),
-                    }}
+                    className={`cursor-pointer rounded-lg border-2 border-border bg-bg-inset px-3 py-2.5 text-[13px] transition-colors${c.id === selectedCoverId ? ' border-error' : ''}`}
                     onClick={() => setSelectedCoverId(c.id)}
                     title={c.description}
                   >
                     <div>{c.name}</div>
                     {c.priceModifier !== 0 && (
-                      <div style={c.priceModifier > 0 ? styles.priceUp : styles.priceDown}>
+                      <div
+                        className={
+                          c.priceModifier > 0
+                            ? 'mt-0.5 text-[11px] text-warning'
+                            : 'mt-0.5 text-[11px] text-success'
+                        }
+                      >
                         {c.priceModifier > 0 ? '+' : ''}
                         {c.priceModifier.toFixed(2)} €
                       </div>
@@ -1070,40 +1093,42 @@ function PrintView({
         </div>
 
         {/* Cost summary panel */}
-        <div style={styles.costPanel}>
-          <h3 style={styles.configTitle}>📊 Cost Estimate</h3>
+        <div className="sticky top-6 rounded-[10px] border border-border bg-bg-secondary p-5">
+          <h3 className="mb-3 text-sm font-semibold text-text-primary">📊 Cost Estimate</h3>
 
           {estimate ? (
             <>
-              <div style={styles.costBreakdown}>
+              <div className="mb-3 flex flex-col gap-1.5">
                 {estimate.breakdown.map((item, i) => (
-                  <div key={i} style={styles.costRow}>
+                  <div key={i} className="flex justify-between text-[13px] text-[#ccc]">
                     <span>{item.label}</span>
-                    <span style={item.amount < 0 ? styles.priceDown : undefined}>
+                    <span
+                      className={item.amount < 0 ? 'mt-0.5 text-[11px] text-success' : undefined}
+                    >
                       {item.amount >= 0 ? '' : ''}
                       {item.amount.toFixed(2)} {estimate.currency}
                     </span>
                   </div>
                 ))}
               </div>
-              <div style={styles.costTotal}>
-                <span style={styles.costTotalLabel}>Estimated Total</span>
-                <span style={styles.costTotalValue}>
+              <div className="mt-1 flex items-center justify-between border-t border-border-light pt-3">
+                <span className="text-sm font-semibold">Estimated Total</span>
+                <span className="text-[22px] font-bold text-error">
                   {estimate.total.toFixed(2)} {estimate.currency}
                 </span>
               </div>
-              <p style={styles.dimText}>
+              <p className="text-xs text-text-dim">
                 * Estimate only. Final price may vary. Shipping not included.
               </p>
             </>
           ) : (
-            <p style={styles.dimText}>Select a product to see pricing.</p>
+            <p className="text-xs text-text-dim">Select a product to see pricing.</p>
           )}
 
           {/* Validation */}
           {!validation.valid && (
-            <div style={styles.validationErrors}>
-              <h4>⚠️ Issues:</h4>
+            <div className="mt-3 rounded-lg border border-error bg-error-bg p-3 text-xs">
+              <h4 className="mb-1.5 text-xs font-semibold text-text-secondary">⚠️ Issues:</h4>
               <ul>
                 {validation.errors.map((e, i) => (
                   <li key={i}>{e}</li>
@@ -1114,17 +1139,17 @@ function PrintView({
 
           {/* Page count info */}
           {product && (
-            <div style={styles.pageCountInfo}>
-              <h4>📄 Page Count</h4>
+            <div className="mt-4 rounded-lg bg-bg-inset p-3 text-[13px]">
+              <h4 className="mb-1.5 text-xs font-semibold text-text-secondary">📄 Page Count</h4>
               <p>
                 Your book: <strong>{currentPageCount} pages</strong>
               </p>
-              <p style={styles.dimText}>
+              <p className="text-xs text-text-dim">
                 Required: {product.pageCount.min}–{product.pageCount.max} pages (step:{' '}
                 {product.pageCount.step})
               </p>
               {currentPageCount < product.pageCount.min && (
-                <p style={styles.warningText}>
+                <p className="text-warning">
                   ⚠️ Need {product.pageCount.min - currentPageCount} more pages
                 </p>
               )}
@@ -1133,9 +1158,11 @@ function PrintView({
 
           {/* Export spec */}
           {service && (
-            <div style={styles.exportSpec}>
-              <h4>📋 Export Requirements</h4>
-              <table style={styles.specTable}>
+            <div className="mt-4 rounded-lg bg-bg-inset p-3 text-xs">
+              <h4 className="mb-1.5 text-xs font-semibold text-text-secondary">
+                📋 Export Requirements
+              </h4>
+              <table className="w-full border-collapse text-xs">
                 <tbody>
                   <tr>
                     <td>Format</td>
@@ -1160,27 +1187,25 @@ function PrintView({
 
           {/* Page settings */}
           {pageSettings && (
-            <div style={styles.exportSpec}>
-              <h4>📐 Page Settings</h4>
-              <p style={styles.dimText}>
+            <div className="mt-4 rounded-lg bg-bg-inset p-3 text-xs">
+              <h4 className="mb-1.5 text-xs font-semibold text-text-secondary">📐 Page Settings</h4>
+              <p className="text-xs text-text-dim">
                 {pageSettings.width.toFixed(0)} × {pageSettings.height.toFixed(0)} pt (bleed:{' '}
                 {pageSettings.bleed.toFixed(1)} pt)
               </p>
             </div>
           )}
 
-          <button
-            style={{ ...styles.button, ...styles.primaryButton, ...styles.applyButton }}
-            onClick={handleApply}
-            disabled={!validation.valid}
+          <TooltipButton
+            className="mt-4 w-full cursor-pointer whitespace-nowrap rounded-md border border-error bg-error p-3 text-sm text-white"
+            onPress={handleApply}
+            isDisabled={!validation.valid}
             title="Save this print configuration to the project"
           >
             ✓ Apply Print Configuration
-          </button>
+          </TooltipButton>
           {applyFeedback && (
-            <span style={{ ...styles.secondaryText, color: '#5b8def', marginLeft: 12 }}>
-              ✓ Print configuration saved to project
-            </span>
+            <span className="ml-3 text-accent">✓ Print configuration saved to project</span>
           )}
         </div>
       </div>
@@ -1204,52 +1229,55 @@ function SyncView({
   onPull: () => void;
 }) {
   return (
-    <div style={styles.viewContainer}>
-      <h2>🔄 Sync & Version Control</h2>
-      <p style={styles.dimText}>
+    <div className="mx-auto w-full max-w-[1200px] overflow-auto p-6">
+      <h2 className="mb-6 text-2xl font-bold text-text-primary">🔄 Sync & Version Control</h2>
+      <p className="text-xs text-text-dim">
         Projects use Git for syncing between devices. Push from one device, pull on another.
       </p>
 
       {!status?.is_repo ? (
-        <div style={styles.syncCard}>
-          <h3>Initialize Git Sync</h3>
-          <p style={styles.dimText}>
+        <div className="mb-3.5 rounded-[10px] border border-border bg-bg-secondary p-[18px]">
+          <h3 className="mb-2 text-base font-semibold text-text-primary">Initialize Git Sync</h3>
+          <p className="text-xs text-text-dim">
             This project is not yet a Git repository. Initialize it to enable syncing between your
             Mac, iPhone, and iPad.
           </p>
-          <button style={{ ...styles.button, ...styles.primaryButton }} onClick={onInit}>
+          <TooltipButton
+            className="cursor-pointer whitespace-nowrap rounded-md border border-error bg-error px-3.5 py-2 text-[13px] text-white"
+            onPress={onInit}
+          >
             Initialize Git Repository
-          </button>
+          </TooltipButton>
         </div>
       ) : (
         <>
-          <div style={styles.syncCard}>
-            <h3>Repository Status</h3>
-            <table style={styles.statusTable}>
+          <div className="mb-3.5 rounded-[10px] border border-border bg-bg-secondary p-[18px]">
+            <h3 className="mb-2 text-base font-semibold text-text-primary">Repository Status</h3>
+            <table className="w-full border-collapse text-[13px]">
               <tbody>
                 <tr>
-                  <td style={styles.statusLabel}>Branch</td>
+                  <td className="w-[100px] py-1.5 pr-4 align-top text-text-dim">Branch</td>
                   <td>{status.branch}</td>
                 </tr>
                 <tr>
-                  <td style={styles.statusLabel}>Remote</td>
+                  <td className="w-[100px] py-1.5 pr-4 align-top text-text-dim">Remote</td>
                   <td>{status.remote_url ?? <em>Not configured</em>}</td>
                 </tr>
                 <tr>
-                  <td style={styles.statusLabel}>Status</td>
+                  <td className="w-[100px] py-1.5 pr-4 align-top text-text-dim">Status</td>
                   <td>
                     {status.has_changes ? (
-                      <span style={styles.warningText}>
+                      <span className="text-warning">
                         ● {status.changed_files.length} uncommitted changes
                       </span>
                     ) : (
-                      <span style={styles.successText}>✓ Clean</span>
+                      <span className="text-success">✓ Clean</span>
                     )}
                   </td>
                 </tr>
                 {status.has_remote && (
                   <tr>
-                    <td style={styles.statusLabel}>Sync</td>
+                    <td className="w-[100px] py-1.5 pr-4 align-top text-text-dim">Sync</td>
                     <td>
                       {status.ahead > 0 && <span>↑ {status.ahead} ahead </span>}
                       {status.behind > 0 && <span>↓ {status.behind} behind</span>}
@@ -1261,29 +1289,29 @@ function SyncView({
             </table>
           </div>
 
-          <div style={styles.toolbar}>
-            <button
-              style={{ ...styles.button, ...styles.primaryButton }}
-              onClick={onPush}
-              disabled={!status.has_remote}
+          <div className="mb-4 flex flex-wrap items-center gap-2.5">
+            <TooltipButton
+              className="cursor-pointer whitespace-nowrap rounded-md border border-error bg-error px-3.5 py-2 text-[13px] text-white"
+              onPress={onPush}
+              isDisabled={!status.has_remote}
               title="Commit and push changes to remote"
             >
               ↑ Push Changes
-            </button>
-            <button
-              style={styles.button}
-              onClick={onPull}
-              disabled={!status.has_remote}
+            </TooltipButton>
+            <TooltipButton
+              className="cursor-pointer whitespace-nowrap rounded-md border border-border-light bg-bg-elevated px-3.5 py-2 text-[13px] text-white"
+              onPress={onPull}
+              isDisabled={!status.has_remote}
               title="Pull latest changes from remote"
             >
               ↓ Pull Changes
-            </button>
+            </TooltipButton>
           </div>
 
           {status.changed_files.length > 0 && (
-            <div style={styles.syncCard}>
-              <h3>Changed Files</h3>
-              <ul style={styles.fileList}>
+            <div className="mb-3.5 rounded-[10px] border border-border bg-bg-secondary p-[18px]">
+              <h3 className="mb-2 text-base font-semibold text-text-primary">Changed Files</h3>
+              <ul className="my-2 pl-5 text-xs text-text-dim">
                 {status.changed_files.map((f) => (
                   <li key={f}>{f}</li>
                 ))}
@@ -1295,682 +1323,5 @@ function SyncView({
     </div>
   );
 }
-
-// ============================================================================
-// Styles
-// ============================================================================
-
-const styles: Record<string, React.CSSProperties> = {
-  container: {
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    backgroundColor: '#1a1a1a',
-    color: '#e0e0e0',
-    minHeight: '100vh',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  header: {
-    display: 'flex',
-    alignItems: 'center',
-    padding: '0 20px',
-    height: '52px',
-    backgroundColor: '#252525',
-    borderBottom: '1px solid #333',
-    gap: '20px',
-    flexShrink: 0,
-  },
-  logo: {
-    fontSize: '17px',
-    fontWeight: 600,
-    margin: 0,
-    color: '#fff',
-    whiteSpace: 'nowrap',
-  },
-  nav: {
-    display: 'flex',
-    gap: '2px',
-    flex: 1,
-  },
-  navButton: {
-    background: 'transparent',
-    border: 'none',
-    color: '#999',
-    padding: '6px 14px',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '13px',
-    position: 'relative',
-    whiteSpace: 'nowrap',
-  },
-  navButtonActive: {
-    backgroundColor: '#333',
-    color: '#fff',
-  },
-  badge: {
-    color: '#E63946',
-    marginLeft: '4px',
-    fontSize: '10px',
-  },
-  projectInfo: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    fontSize: '13px',
-    color: '#999',
-  },
-  projectTitle: {
-    maxWidth: '200px',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  smallButton: {
-    background: '#333',
-    border: 'none',
-    color: '#fff',
-    padding: '4px 10px',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    fontSize: '12px',
-    whiteSpace: 'nowrap',
-  },
-  main: {
-    flex: 1,
-    overflow: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-  },
-  viewContainer: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '24px',
-    width: '100%',
-    overflow: 'auto',
-  },
-  toolbar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    marginBottom: '16px',
-    flexWrap: 'wrap',
-  },
-  button: {
-    background: '#333',
-    border: '1px solid #444',
-    color: '#fff',
-    padding: '8px 14px',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    fontSize: '13px',
-    whiteSpace: 'nowrap',
-  },
-  primaryButton: {
-    background: '#E63946',
-    borderColor: '#E63946',
-  },
-  dimText: {
-    color: '#888',
-    fontSize: '12px',
-  },
-  emptyState: {
-    textAlign: 'center',
-    padding: '40px 20px',
-    color: '#666',
-  },
-  code: {
-    background: '#333',
-    padding: '2px 6px',
-    borderRadius: '4px',
-    fontSize: '12px',
-    display: 'inline-block',
-    marginTop: '8px',
-  },
-
-  // Projects view
-  projectGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-    gap: '14px',
-    marginTop: '16px',
-  },
-  projectCard: {
-    background: '#252525',
-    border: '1px solid #333',
-    borderRadius: '10px',
-    padding: '18px',
-    cursor: 'pointer',
-    transition: 'border-color 0.2s, transform 0.1s',
-  },
-  projectCardIcon: {
-    fontSize: '28px',
-    marginBottom: '10px',
-  },
-  projectCardTitle: {
-    margin: '0 0 6px 0',
-    fontSize: '15px',
-  },
-
-  // Editor layout
-  editorLayout: {
-    display: 'flex',
-    flex: 1,
-    overflow: 'hidden',
-    height: '100%',
-  },
-  thumbnailSidebar: {
-    width: '200px',
-    backgroundColor: '#202020',
-    borderRight: '1px solid #333',
-    display: 'flex',
-    flexDirection: 'column',
-    flexShrink: 0,
-    overflow: 'hidden',
-  },
-  sidebarHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: '10px 12px',
-    borderBottom: '1px solid #333',
-  },
-  sidebarTitle: {
-    fontSize: '12px',
-    fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.5px',
-    color: '#999',
-  },
-  sidebarSection: {
-    borderTop: '1px solid #333',
-    marginTop: 'auto',
-  },
-  thumbnailList: {
-    flex: 1,
-    overflow: 'auto',
-    padding: '8px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px',
-  },
-  thumbnailItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '6px',
-    borderRadius: '6px',
-    cursor: 'pointer',
-    border: '2px solid transparent',
-    transition: 'border-color 0.15s',
-  },
-  thumbnailItemActive: {
-    borderColor: '#E63946',
-    backgroundColor: '#2a2a2a',
-  },
-  thumbnailNumber: {
-    fontSize: '11px',
-    fontWeight: 600,
-    color: '#888',
-    width: '20px',
-    textAlign: 'center',
-    flexShrink: 0,
-  },
-  thumbnailPreview: {
-    position: 'relative',
-    width: '60px',
-    height: '60px',
-    backgroundColor: '#1a1a1a',
-    borderRadius: '3px',
-    overflow: 'hidden',
-    flexShrink: 0,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  thumbnailEmpty: {
-    fontSize: '9px',
-    color: '#555',
-  },
-  collectionRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '6px 12px',
-    fontSize: '11px',
-  },
-  collectionName: {
-    flex: 1,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  collectionCount: {
-    color: '#666',
-    fontSize: '10px',
-    flexShrink: 0,
-  },
-  progressBar: {
-    width: '40px',
-    height: '4px',
-    background: '#333',
-    borderRadius: '2px',
-    overflow: 'hidden',
-    flexShrink: 0,
-  },
-  progressFill: {
-    height: '100%',
-    background: '#E63946',
-    borderRadius: '2px',
-  },
-
-  // Canvas area
-  canvasArea: {
-    flex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-  },
-  editorToolbar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '8px 12px',
-    backgroundColor: '#252525',
-    borderBottom: '1px solid #333',
-    flexWrap: 'wrap',
-    flexShrink: 0,
-  },
-  toolbarGroup: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-  },
-  toolbarDivider: {
-    width: '1px',
-    height: '24px',
-    backgroundColor: '#444',
-    margin: '0 4px',
-  },
-  toolbarSpacer: {
-    flex: 1,
-  },
-  toolButton: {
-    background: '#333',
-    border: '1px solid #444',
-    color: '#fff',
-    padding: '5px 10px',
-    borderRadius: '5px',
-    cursor: 'pointer',
-    fontSize: '12px',
-    whiteSpace: 'nowrap',
-  },
-  pageIndicator: {
-    fontSize: '12px',
-    color: '#ccc',
-    minWidth: '60px',
-    textAlign: 'center',
-    fontVariantNumeric: 'tabular-nums',
-  },
-  zoomSelect: {
-    background: '#333',
-    border: '1px solid #444',
-    color: '#fff',
-    padding: '5px 8px',
-    borderRadius: '5px',
-    fontSize: '12px',
-    cursor: 'pointer',
-  },
-  statBadge: {
-    fontSize: '11px',
-    color: '#999',
-    background: '#2a2a2a',
-    padding: '3px 8px',
-    borderRadius: '4px',
-    whiteSpace: 'nowrap',
-  },
-  canvas: {
-    flex: 1,
-    overflow: 'auto',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '40px',
-    backgroundColor: '#151515',
-    backgroundImage: 'radial-gradient(circle, #222 1px, transparent 1px)',
-    backgroundSize: '20px 20px',
-  },
-  pageCanvas: {
-    backgroundColor: '#fff',
-    position: 'relative',
-    boxShadow: '0 4px 24px rgba(0,0,0,0.5)',
-    flexShrink: 0,
-    transition: 'width 0.15s, height 0.15s',
-  },
-  emptyPage: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: 'translate(-50%, -50%)',
-    textAlign: 'center',
-    color: '#999',
-  },
-  pageNumberBadge: {
-    position: 'absolute',
-    bottom: '8px',
-    right: '12px',
-    fontSize: '11px',
-    color: '#999',
-    background: 'rgba(255,255,255,0.8)',
-    padding: '2px 6px',
-    borderRadius: '3px',
-  },
-  statusBar: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '6px 12px',
-    backgroundColor: '#252525',
-    borderTop: '1px solid #333',
-    fontSize: '11px',
-    color: '#888',
-    flexShrink: 0,
-  },
-  statusBarSpacer: {
-    flex: 1,
-  },
-
-  // Photos view
-  photoList: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '2px',
-  },
-  photoRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    background: '#252525',
-    padding: '8px 12px',
-    borderRadius: '6px',
-  },
-  photoStatus: {
-    fontSize: '16px',
-    width: '24px',
-    textAlign: 'center',
-    flexShrink: 0,
-  },
-  photoDetails: {
-    flex: 1,
-    minWidth: 0,
-  },
-  photoFilename: {
-    fontSize: '13px',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  photoPages: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-    flexShrink: 0,
-  },
-  pageLink: {
-    background: '#2a4a6a',
-    border: 'none',
-    color: '#8ecbff',
-    padding: '2px 8px',
-    borderRadius: '4px',
-    cursor: 'pointer',
-    fontSize: '11px',
-    fontWeight: 600,
-  },
-  select: {
-    background: '#333',
-    border: '1px solid #444',
-    color: '#fff',
-    padding: '7px 10px',
-    borderRadius: '6px',
-    fontSize: '13px',
-    cursor: 'pointer',
-  },
-
-  // Print view
-  printLayout: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 360px',
-    gap: '24px',
-    alignItems: 'start',
-  },
-  printConfig: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '20px',
-  },
-  configSection: {
-    background: '#252525',
-    border: '1px solid #333',
-    borderRadius: '10px',
-    padding: '16px',
-  },
-  configTitle: {
-    margin: '0 0 12px 0',
-    fontSize: '14px',
-    fontWeight: 600,
-  },
-  serviceGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-    gap: '8px',
-  },
-  serviceCard: {
-    background: '#1e1e1e',
-    border: '2px solid #333',
-    borderRadius: '8px',
-    padding: '12px',
-    cursor: 'pointer',
-    position: 'relative',
-    transition: 'border-color 0.15s',
-  },
-  serviceCardActive: {
-    borderColor: '#E63946',
-  },
-  serviceName: {
-    fontWeight: 600,
-    fontSize: '14px',
-    marginBottom: '4px',
-  },
-  apiBadge: {
-    position: 'absolute',
-    top: '8px',
-    right: '8px',
-    background: '#2a4a6a',
-    color: '#8ecbff',
-    fontSize: '9px',
-    padding: '2px 6px',
-    borderRadius: '3px',
-    fontWeight: 600,
-  },
-  optionGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-    gap: '8px',
-  },
-  optionCard: {
-    background: '#1e1e1e',
-    border: '2px solid #333',
-    borderRadius: '8px',
-    padding: '10px 12px',
-    cursor: 'pointer',
-    fontSize: '13px',
-    transition: 'border-color 0.15s',
-  },
-  optionCardActive: {
-    borderColor: '#E63946',
-  },
-  priceUp: {
-    color: '#FFB74D',
-    fontSize: '11px',
-    marginTop: '2px',
-  },
-  priceDown: {
-    color: '#4CAF50',
-    fontSize: '11px',
-    marginTop: '2px',
-  },
-  costPanel: {
-    background: '#252525',
-    border: '1px solid #333',
-    borderRadius: '10px',
-    padding: '20px',
-    position: 'sticky',
-    top: '24px',
-  },
-  costBreakdown: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px',
-    marginBottom: '12px',
-  },
-  costRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    fontSize: '13px',
-    color: '#ccc',
-  },
-  costTotal: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderTop: '1px solid #444',
-    paddingTop: '12px',
-    marginTop: '4px',
-  },
-  costTotalLabel: {
-    fontWeight: 600,
-    fontSize: '14px',
-  },
-  costTotalValue: {
-    fontWeight: 700,
-    fontSize: '22px',
-    color: '#E63946',
-  },
-  validationErrors: {
-    background: '#3d1a1a',
-    border: '1px solid #E63946',
-    borderRadius: '8px',
-    padding: '12px',
-    marginTop: '12px',
-    fontSize: '12px',
-  },
-  warningText: {
-    color: '#FFB74D',
-  },
-  successText: {
-    color: '#4CAF50',
-  },
-  pageCountInfo: {
-    marginTop: '16px',
-    padding: '12px',
-    background: '#1e1e1e',
-    borderRadius: '8px',
-    fontSize: '13px',
-  },
-  exportSpec: {
-    marginTop: '16px',
-    padding: '12px',
-    background: '#1e1e1e',
-    borderRadius: '8px',
-    fontSize: '12px',
-  },
-  specTable: {
-    width: '100%',
-    fontSize: '12px',
-    borderCollapse: 'collapse',
-  },
-  applyButton: {
-    width: '100%',
-    marginTop: '16px',
-    padding: '12px',
-    fontSize: '14px',
-  },
-
-  // Sync view
-  syncCard: {
-    background: '#252525',
-    border: '1px solid #333',
-    borderRadius: '10px',
-    padding: '18px',
-    marginBottom: '14px',
-  },
-  statusTable: {
-    width: '100%',
-    borderCollapse: 'collapse',
-    fontSize: '13px',
-  },
-  statusLabel: {
-    color: '#888',
-    padding: '6px 16px 6px 0',
-    width: '100px',
-    verticalAlign: 'top',
-  },
-  fileList: {
-    margin: '8px 0',
-    paddingLeft: '20px',
-    fontSize: '12px',
-    color: '#888',
-  },
-
-  // Overlays
-  errorBanner: {
-    background: '#3d1a1a',
-    borderBottom: '1px solid #E63946',
-    color: '#ff8a80',
-    padding: '10px 20px',
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    fontSize: '13px',
-    flexShrink: 0,
-  },
-  errorClose: {
-    background: 'none',
-    border: 'none',
-    color: '#ff8a80',
-    fontSize: '18px',
-    cursor: 'pointer',
-  },
-  loadingOverlay: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    background: 'rgba(0,0,0,0.7)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '12px',
-    color: '#fff',
-    fontSize: '16px',
-    zIndex: 1000,
-  },
-  spinner: {
-    width: '20px',
-    height: '20px',
-    border: '2px solid #444',
-    borderTopColor: '#E63946',
-    borderRadius: '50%',
-    animation: 'spin 0.8s linear infinite',
-  },
-};
-
-// Add keyframe animation for spinner
-const styleSheet = document.createElement('style');
-styleSheet.textContent = `
-  @keyframes spin {
-    to { transform: rotate(360deg); }
-  }
-`;
-document.head.appendChild(styleSheet);
 
 export default App;

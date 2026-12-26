@@ -11,6 +11,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Button } from 'react-aria-components';
+import { TooltipButton } from './TooltipButton';
 
 // ============================================================================
 // Types
@@ -84,6 +85,10 @@ export function AppHeader({
       {/* Navigation Tabs */}
       <nav className="flex items-center gap-1 flex-1" role="tablist" aria-label="Main navigation">
         {navItems.map((item) => (
+          // NOT migrated to TooltipButton: RAC Button filters `role` and
+          // `aria-selected` out of the DOM props (verified against 1.23.0),
+          // which would silently drop this tab's semantics. Needs RAC Tabs
+          // or a TooltipButton extension before it can be migrated.
           <button
             key={item.id}
             role="tab"
@@ -158,7 +163,7 @@ export function AppHeader({
 
 export function BrowserModeBanner() {
   return (
-    <div className="flex items-center gap-2 px-5 py-2 bg-[#3d2e1a] border-b border-accent text-warning text-sm flex-shrink-0">
+    <div className="flex items-center gap-2 px-5 py-2 bg-warning-bg border-b border-accent text-warning text-sm flex-shrink-0">
       <AlertCircle size={16} />
       <span>
         Browser mode — limited functionality. For full features (file dialogs, native export, Git
@@ -179,18 +184,18 @@ interface ErrorBannerProps {
 
 export function ErrorBanner({ message, onDismiss }: ErrorBannerProps) {
   return (
-    <div className="flex items-center justify-between px-5 py-2.5 bg-error-bg border-b border-accent text-[#ff8a80] text-sm flex-shrink-0">
+    <div className="flex items-center justify-between px-5 py-2.5 bg-error-bg border-b border-accent text-error-text text-sm flex-shrink-0">
       <div className="flex items-center gap-2">
         <AlertCircle size={16} />
         <span>{message}</span>
       </div>
-      <button
-        onClick={onDismiss}
-        className="bg-transparent border-none text-[#ff8a80] cursor-pointer p-1 hover:bg-white/10 rounded"
+      <TooltipButton
+        onPress={onDismiss}
+        className="bg-transparent border-none text-error-text cursor-pointer p-1 hover:bg-white/10 rounded"
         aria-label="Dismiss error"
       >
         <X size={18} />
-      </button>
+      </TooltipButton>
     </div>
   );
 }
