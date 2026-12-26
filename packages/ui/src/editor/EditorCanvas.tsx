@@ -2280,7 +2280,7 @@ export function EditorCanvas({
                               (isSelected && hoveredFrameId === null)
                                 ? 'opacity-100 pointer-events-auto'
                                 : 'opacity-0 pointer-events-none'
-                            }`}
+                            } focus-within:opacity-100 focus-within:pointer-events-auto`}
                             style={
                               frame.rotation
                                 ? { transform: `rotate(${-frame.rotation}deg)` }

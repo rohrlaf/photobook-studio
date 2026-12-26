@@ -649,7 +649,7 @@ export function EditorView({
               onBlur={commitJump}
               placeholder="Page # or C"
               title="Enter a page number (or C for cover) and press Enter"
-              className="w-28 bg-bg-tertiary border border-accent rounded-md px-2 py-1 text-sm text-text-primary text-center focus:outline-none"
+              className="w-28 bg-bg-tertiary border border-border rounded-md px-2 py-1 text-sm text-text-primary text-center"
             />
           ) : (
             <span

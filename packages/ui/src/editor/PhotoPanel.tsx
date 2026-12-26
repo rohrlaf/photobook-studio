@@ -405,7 +405,7 @@ export const PhotoPanel = memo(
                   badgeCycleRef.current.set(photo.id, next);
                   onJumpToPage(list[next].pageNumber, photo.id);
                 }}
-                className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto"
+                className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={`Jump to ${placementsLabel(photo.placements)}${photo.placements.length > 1 ? ' — click again to cycle through pages' : ''}`}
               >
                 <FileText size={9} />
@@ -423,7 +423,7 @@ export const PhotoPanel = memo(
                 e.stopPropagation();
                 toggleTooltip(photo, e.currentTarget);
               }}
-              className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-1.5 py-1 bg-black/75 cursor-pointer transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto"
+              className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-1.5 py-1 bg-black/75 cursor-pointer transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
             >
               <Info size={10} className="text-white/60 flex-shrink-0" />
               <span className="text-[10px] text-white/80 truncate flex-1">{photo.filename}</span>
@@ -434,7 +434,7 @@ export const PhotoPanel = memo(
                   copyFilename(photo.filename, photo.id);
                 }}
                 onMouseDown={(e) => e.stopPropagation()}
-                className="p-1 -my-1 rounded text-white/60 hover:text-white hover:bg-white/15 cursor-pointer transition-colors flex-shrink-0"
+                className="p-1 -my-1 rounded text-white/60 hover:text-white hover:bg-white/15 cursor-pointer transition-colors flex-shrink-0 data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={copiedId === photo.id ? 'Copied!' : 'Copy filename'}
                 aria-label="Copy filename"
               >
@@ -557,7 +557,7 @@ export const PhotoPanel = memo(
             />
             <Input
               placeholder="Search filename..."
-              className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-7 py-1.5 rounded placeholder:text-text-muted focus:border-accent focus:outline-none"
+              className="w-full bg-bg-tertiary border border-border text-text-primary text-xs pl-8 pr-7 py-1.5 rounded placeholder:text-text-muted"
             />
             {search && (
               <TooltipButton

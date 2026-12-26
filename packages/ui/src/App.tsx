@@ -623,7 +623,7 @@ function App() {
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
                 placeholder="e.g. summer-2026"
-                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
               />
             </div>
             <div>

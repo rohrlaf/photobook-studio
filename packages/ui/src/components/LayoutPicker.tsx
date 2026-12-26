@@ -205,7 +205,7 @@ export function LayoutPicker({ isOpen, onClose, onSelect }: LayoutPickerProps) {
                         deleteCustomLayout(template.id);
                         setRefreshKey((k) => k + 1);
                       }}
-                      className="absolute top-1 right-1 p-1 bg-black/60 text-white/60 hover:text-error rounded opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      className="absolute top-1 right-1 p-1 bg-black/60 text-white/60 hover:text-error rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity cursor-pointer data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                       title="Delete custom layout"
                     >
                       <Trash2 size={12} />

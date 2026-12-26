@@ -157,7 +157,7 @@ export function PromptDialog({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={placeholder}
-          className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+          className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
         />
         {warning && <div className="mt-2 text-xs text-warning">{warning}</div>}
       </form>
