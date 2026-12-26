@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   LayoutPanelTop,
   LayoutDashboard,
+  LocateFixed,
 } from 'lucide-react';
 import type { EditorPhoto } from './useEditorState';
 import { placementsBadge, placementsLabel } from '../lib/placements';
@@ -26,6 +27,9 @@ interface PhotoPanelProps {
   currentPageNumbers?: number[];
   /** Effective print DPI per photo id (for the tooltip's Print row) */
   printDpiByPhotoId?: ReadonlyMap<string, number>;
+  /** Photo of the currently selected frame — drives the "Current photo"
+   *  jump pill when its card is scrolled out of view (Robert). */
+  selectedPhotoId?: string | null;
 }
 
 /** Clipboard fallback for environments without navigator.clipboard (WKWebView). */
@@ -82,6 +86,7 @@ export const PhotoPanel = memo(
     onJumpToPage,
     currentPageNumbers = [],
     printDpiByPhotoId,
+    selectedPhotoId = null,
   }: PhotoPanelProps) {
     const [filter, setFilter] = useState<'all' | 'unused' | 'used'>('all');
     const [collectionFilter, setCollectionFilter] = useState<string>('');
@@ -129,6 +134,47 @@ export const PhotoPanel = memo(
       ro.observe(el);
       return () => ro.disconnect();
     }, []);
+
+    // "Current photo" jump pill — mirrors the Pages panel's "Current spread"
+    // pill: shown only when the selected frame's photo card is fully out of
+    // view, click scrolls it back (Robert's missing-feature feedback).
+    const [currentPhotoOutOfView, setCurrentPhotoOutOfView] = useState(false);
+    const checkCurrentPhotoVisibility = useCallback(() => {
+      const container = scrollRef.current;
+      if (!container || !selectedPhotoId) {
+        setCurrentPhotoOutOfView(false);
+        return;
+      }
+      const el = container.querySelector(`[data-photo-id="${selectedPhotoId}"]`);
+      if (!el) {
+        // Filtered out of the list — nothing to scroll to.
+        setCurrentPhotoOutOfView(false);
+        return;
+      }
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      const margin = 4;
+      setCurrentPhotoOutOfView(
+        eRect.bottom < cRect.top + margin || eRect.top > cRect.bottom - margin,
+      );
+    }, [selectedPhotoId]);
+    useEffect(() => {
+      checkCurrentPhotoVisibility();
+    }, [checkCurrentPhotoVisibility]);
+    const scrollToCurrentPhoto = useCallback(() => {
+      const container = scrollRef.current;
+      if (!container || !selectedPhotoId) return;
+      const el = container.querySelector(`[data-photo-id="${selectedPhotoId}"]`);
+      if (!el) return;
+      const cRect = container.getBoundingClientRect();
+      const eRect = el.getBoundingClientRect();
+      const margin = 8;
+      if (eRect.top < cRect.top + margin) {
+        container.scrollTop -= cRect.top + margin - eRect.top;
+      } else if (eRect.bottom > cRect.bottom - margin) {
+        container.scrollTop += eRect.bottom - (cRect.bottom - margin);
+      }
+    }, [selectedPhotoId]);
 
     const copyFilename = useCallback((filename: string, photoId?: string) => {
       const done = () => {
@@ -259,6 +305,7 @@ export const PhotoPanel = memo(
       return (
         <div
           key={photo.id}
+          data-photo-id={photo.id}
           className={`group relative rounded-md bg-bg-tertiary border cursor-grab active:cursor-grabbing transition-all ${
             isOnCurrentPage
               ? 'border-accent ring-1 ring-accent'
@@ -397,7 +444,7 @@ export const PhotoPanel = memo(
     return (
       <div
         data-photo-panel
-        className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden"
+        className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative"
       >
         {/* Header */}
         <div className="flex justify-between items-center px-3 py-2.5 border-b border-border">
@@ -549,7 +596,10 @@ export const PhotoPanel = memo(
         <div
           ref={scrollRef}
           className="flex-1 min-h-0 overflow-auto p-2"
-          onScroll={() => setTooltip(null)}
+          onScroll={() => {
+            setTooltip(null);
+            checkCurrentPhotoVisibility();
+          }}
           style={
             viewMode === 'squared'
               ? {
@@ -604,6 +654,19 @@ export const PhotoPanel = memo(
           )}
         </div>
 
+        {/* Floating "jump to current photo" pill — only visible when the
+            selected frame's photo card is scrolled out of view */}
+        {currentPhotoOutOfView && selectedPhotoId && (
+          <button
+            onClick={scrollToCurrentPhoto}
+            title="Scroll the list to the selected frame's photo"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-white text-xs font-medium px-3 py-1.5 rounded-full shadow-lg cursor-pointer"
+          >
+            <LocateFixed size={13} />
+            Current photo
+          </button>
+        )}
+
         {/* Pinned tooltip — click the bar again, the X, or anywhere outside to close */}
         {tooltip && <PhotoTooltip data={tooltip} onClose={() => setTooltip(null)} />}
       </div>
@@ -616,7 +679,8 @@ export const PhotoPanel = memo(
     return (
       prev.photos === next.photos &&
       prev.onJumpToPage === next.onJumpToPage &&
-      prev.printDpiByPhotoId === next.printDpiByPhotoId
+      prev.printDpiByPhotoId === next.printDpiByPhotoId &&
+      prev.selectedPhotoId === next.selectedPhotoId
     );
   },
 );

@@ -606,7 +606,6 @@ export function useEditorState(
   const dragSelection = useCallback(
     (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => {
       const lines: SnapLine[] = [];
-      const movedPage = new Map<string, number>(); // frameId -> new pageIndex
       mutateDoc((next) => {
         const spread = next.spreads[currentSpreadIndex];
         if (!spread || !origin.length) return;
@@ -786,10 +785,13 @@ export function useEditorState(
         fdx = Math.max(-oMinX, Math.min(spreadW - oMaxX, fdx));
         fdy = Math.max(-oMinY, Math.min(pageH - oMaxY, fdy));
 
-        // Cross-page moving (content spreads only): a frame whose center
-        // crosses the gutter is re-homed to the other page. Pano halves
-        // (offset/contentScale frames = two halves of one spread-spanning
-        // photo) are page-locked and keep their per-page clamp.
+        // Cross-page moving (content spreads only): during the drag the frame
+        // stays on its current page and may overhang the gutter — the canvas
+        // unclips the page and lifts the dragged frame above the sibling page
+        // while dragging, so it glides across smoothly. Re-homing to the other
+        // page happens ONCE on mouse-up in finalizeDrag; mid-drag re-homing
+        // unmounted/remounted the frame in the other page's DOM (visible jump
+        // + lost focus — Robert's feedback).
         const isContentSpread =
           spread.pages.length === 2 && spread.pages.every((p) => p.number !== -1);
         for (const m of moving) {
@@ -805,56 +807,15 @@ export function useEditorState(
             m.f.y = Math.max(0, Math.min(pageH - m.f.height, spreadY));
             continue;
           }
-          // Target page by frame center in spread coords. No per-page clamp
-          // during the drag (the frame may transiently overhang the gutter,
-          // clipped by the page) — finalizeDrag() clamps on mouse-up.
-          const centerX2 = spreadX + m.f.width / 2;
-          let target = m.curPage;
-          for (let i = 0; i < spread.pages.length; i++) {
-            const w = panelWidth(spread.pages[i]);
-            if (centerX2 >= offsets[i] && centerX2 < offsets[i] + w) {
-              target = i;
-              break;
-            }
-          }
-          if (target !== m.curPage) {
-            const from = spread.pages[m.curPage];
-            const to = spread.pages[target];
-            from.frames = from.frames.filter((fr) => fr.id !== m.f.id);
-            to.frames.push(m.f);
-            movedPage.set(m.f.id, target);
-            // Keep photo placement metadata in sync (photo panel state)
-            if (m.f.content.type === 'image') {
-              const pid = (m.f.content as any).photoId;
-              for (const col of (next as any).collections ?? []) {
-                const ph = (col.photos ?? []).find((p: any) => p.id === pid);
-                const pl = ph?.placements?.find((x: any) => x.frameId === m.f.id);
-                if (pl) {
-                  pl.pageId = to.id;
-                  pl.pageNumber = to.number;
-                }
-              }
-            }
-          }
-          m.f.x = spreadX - offsets[target];
+          // No clamp and no re-home during the drag: position in spread
+          // coordinates relative to the CURRENT page (may overhang the gutter).
+          m.f.x = spreadX - offsets[m.curPage];
           m.f.y = spreadY;
         }
       });
-      // Selection refs must follow frames that crossed the gutter, otherwise
-      // the next drag/nudge would look them up on the wrong page.
-      if (movedPage.size) {
-        setSelectedFrames((prev) =>
-          prev.map((r) =>
-            movedPage.has(r.frameId) ? { ...r, pageIndex: movedPage.get(r.frameId)! } : r,
-          ),
-        );
-        if (selectedFrameId && movedPage.has(selectedFrameId)) {
-          setSelectedPageIndex(movedPage.get(selectedFrameId)!);
-        }
-      }
       setSnapLines(lines);
     },
-    [currentSpreadIndex, snapToGrid, gridSize, mutateDoc, selectedFrameId],
+    [currentSpreadIndex, snapToGrid, gridSize, mutateDoc],
   );
 
   // finalizeDrag: on mouse-up, clamp every selected frame into its current
@@ -862,21 +823,89 @@ export function useEditorState(
   // crossing). Called by the canvas after a move drag ends.
   const finalizeDrag = useCallback(() => {
     if (!selectedFrames.length) return;
+    const movedPage = new Map<string, number>(); // frameId -> new pageIndex
     mutateDoc((next) => {
       const spread = next.spreads[currentSpreadIndex];
       if (!spread) return;
       const pageW = next.pageWidth;
       const pageH = next.pageHeight;
+      const panelWidth = (p: EditorPage) => (p.number === -1 ? next.spineWidth || 20 : pageW);
+      const offsets: number[] = [];
+      let acc = 0;
+      for (const p of spread.pages) {
+        offsets.push(acc);
+        acc += panelWidth(p);
+      }
+      const isContentSpread =
+        spread.pages.length === 2 && spread.pages.every((p) => p.number !== -1);
       for (const r of selectedFrames) {
-        const page = spread.pages[r.pageIndex];
-        const f = page?.frames.find((fr) => fr.id === r.frameId);
-        if (!f) continue;
-        const w = page.number === -1 ? next.spineWidth || 20 : pageW;
+        // Find the frame on whichever page it currently lives on.
+        let curPage = -1;
+        let f: EditorFrame | undefined;
+        for (let i = 0; i < spread.pages.length; i++) {
+          const found = spread.pages[i].frames.find((fr) => fr.id === r.frameId);
+          if (found) {
+            curPage = i;
+            f = found;
+            break;
+          }
+        }
+        if (!f || curPage < 0) continue;
+        const c = f.content as any;
+        const panoLocked =
+          f.content.type === 'image' && (c.offsetX !== undefined || c.contentScale !== undefined);
+        // Re-home once, by frame center in spread coordinates (pano halves and
+        // cover panels stay page-locked).
+        let target = curPage;
+        if (isContentSpread && !panoLocked) {
+          const centerX = offsets[curPage] + f.x + f.width / 2;
+          for (let i = 0; i < spread.pages.length; i++) {
+            const w = panelWidth(spread.pages[i]);
+            if (centerX >= offsets[i] && centerX < offsets[i] + w) {
+              target = i;
+              break;
+            }
+          }
+        }
+        if (target !== curPage) {
+          const from = spread.pages[curPage];
+          const to = spread.pages[target];
+          from.frames = from.frames.filter((fr) => fr.id !== f.id);
+          f.x -= offsets[target] - offsets[curPage]; // re-base into the new page
+          to.frames.push(f);
+          movedPage.set(f.id, target);
+          // Keep photo placement metadata in sync (photo panel state)
+          if (f.content.type === 'image') {
+            const pid = (f.content as any).photoId;
+            for (const col of (next as any).collections ?? []) {
+              const ph = (col.photos ?? []).find((p: any) => p.id === pid);
+              const pl = ph?.placements?.find((x: any) => x.frameId === f.id);
+              if (pl) {
+                pl.pageId = to.id;
+                pl.pageNumber = to.number;
+              }
+            }
+          }
+        }
+        const page = spread.pages[target];
+        const w = panelWidth(page);
         f.x = Math.max(0, Math.min(w - f.width, f.x));
         f.y = Math.max(0, Math.min(pageH - f.height, f.y));
       }
     });
-  }, [selectedFrames, currentSpreadIndex, mutateDoc]);
+    // Selection refs must follow frames that crossed the gutter, otherwise
+    // the next drag/nudge would look them up on the wrong page.
+    if (movedPage.size) {
+      setSelectedFrames((prev) =>
+        prev.map((r) =>
+          movedPage.has(r.frameId) ? { ...r, pageIndex: movedPage.get(r.frameId)! } : r,
+        ),
+      );
+      if (selectedFrameId && movedPage.has(selectedFrameId)) {
+        setSelectedPageIndex(movedPage.get(selectedFrameId)!);
+      }
+    }
+  }, [selectedFrames, selectedFrameId, currentSpreadIndex, mutateDoc]);
 
   // nudgeSelection: keyboard fine-positioning (arrow keys). No snapping —
   // free 1pt (or 10pt with Shift) steps; history coalescing is handled by

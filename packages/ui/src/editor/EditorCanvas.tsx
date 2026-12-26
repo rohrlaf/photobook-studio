@@ -1,6 +1,7 @@
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { flushSync } from 'react-dom';
 import {
+  type LucideIcon,
   ImageIcon,
   Crop,
   Check,
@@ -12,6 +13,10 @@ import {
   FlipHorizontal,
   FlipVertical,
   Layers,
+  ChevronsUp,
+  ChevronUp,
+  ChevronDown,
+  ChevronsDown,
   Trash2,
   AlignLeft,
   AlignCenter,
@@ -86,6 +91,160 @@ interface EditorCanvasProps {
   onSwapModeChange?: (active: boolean) => void;
 }
 
+/** Menu state shared by the frame toolbar and the text format bubble. */
+type OpenMenu = { frameId: string; kind: 'settings' | 'rotate' | 'layers' } | null;
+
+/**
+ * Frame-level action buttons — rotate (text frames; image rotation lives in
+ * the settings menu), layer order, delete. Defined ONCE and shared by the
+ * in-frame hover toolbar and the text format bubble so a selected text frame
+ * never shows two control bars (Robert's "duplicated controls" feedback) and
+ * both chromes offer the same actions.
+ */
+function FrameActionButtons({
+  frame,
+  pageIndex,
+  openMenu,
+  setOpenMenu,
+  actions,
+}: {
+  frame: EditorFrame;
+  pageIndex: number;
+  openMenu: OpenMenu;
+  setOpenMenu: (m: OpenMenu) => void;
+  actions: EditorActions;
+}) {
+  const menuOpen = (kind: 'rotate' | 'layers') =>
+    openMenu?.frameId === frame.id && openMenu.kind === kind;
+  const toggleMenu = (kind: 'rotate' | 'layers') => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    actions.selectFrame(frame.id, pageIndex);
+    setOpenMenu(menuOpen(kind) ? null : { frameId: frame.id, kind });
+  };
+  return (
+    <>
+      {/* Rotate menu — text frames only (rotates the frame).
+          Image rotation lives in the settings menu. */}
+      {frame.content.type === 'text' && (
+        <div className="relative">
+          <button
+            className={`${overlayButtonChrome} ${menuOpen('rotate') ? overlayButtonActiveChrome : ''}`}
+            onMouseDown={toggleMenu('rotate')}
+            aria-label="Rotate"
+          >
+            <RotateCw size={14} />
+          </button>
+          {menuOpen('rotate') && (
+            <div
+              className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              {[
+                { label: '0°', deg: 0 },
+                { label: '90° clockwise', deg: 90 },
+                { label: '180°', deg: 180 },
+                { label: '90° counter-clockwise', deg: 270 },
+              ].map((opt) => {
+                const current = (((frame.rotation ?? 0) % 360) + 360) % 360;
+                const active = current === opt.deg;
+                return (
+                  <button
+                    key={opt.deg}
+                    className={`w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${active ? 'text-accent font-medium' : ''}`}
+                    onClick={() => {
+                      actions.updateFrame(pageIndex, frame.id, { rotation: opt.deg });
+                      setOpenMenu(null);
+                    }}
+                  >
+                    {opt.label}
+                    {active ? ' ✓' : ''}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+      {/* Layers menu — natural order with icons and a divider (Robert):
+          front-most actions first, then a divider, then back-most. */}
+      <div className="relative">
+        <button
+          className={`${overlayButtonChrome} ${menuOpen('layers') ? overlayButtonActiveChrome : ''}`}
+          onMouseDown={toggleMenu('layers')}
+          aria-label="Layer order"
+        >
+          <Layers size={14} />
+        </button>
+        {menuOpen('layers') && (
+          <div
+            className="absolute top-7 right-0 z-[250] w-48 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            {(
+              [
+                {
+                  label: 'Bring to front',
+                  Icon: ChevronsUp,
+                  fn: () => actions.bringToFront(pageIndex, frame.id),
+                },
+                {
+                  label: 'Bring forward',
+                  Icon: ChevronUp,
+                  fn: () => actions.bringForward(pageIndex, frame.id),
+                },
+                { divider: true },
+                {
+                  label: 'Send backward',
+                  Icon: ChevronDown,
+                  fn: () => actions.sendBackward(pageIndex, frame.id),
+                },
+                {
+                  label: 'Send to back',
+                  Icon: ChevronsDown,
+                  fn: () => actions.sendToBack(pageIndex, frame.id),
+                },
+              ] as Array<{ label: string; Icon: LucideIcon; fn: () => void } | { divider: true }>
+            ).map((item, i) =>
+              'divider' in item ? (
+                <div key={`div-${i}`} className="mx-2 my-1 border-t border-border" />
+              ) : (
+                <button
+                  key={item.label}
+                  className="w-full flex items-center gap-2 text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer"
+                  onClick={() => {
+                    item.fn();
+                    setOpenMenu(null);
+                  }}
+                >
+                  <item.Icon size={13} />
+                  {item.label}
+                </button>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+      {/* Two-stage delete: first clears the photo, second removes the frame */}
+      <button
+        className={overlayButtonDangerChrome}
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (frame.content.type === 'image' && (frame.content as any).photoId) {
+            actions.clearFramePhoto(pageIndex, frame.id);
+          } else {
+            actions.removeFrame(pageIndex, frame.id);
+          }
+        }}
+        aria-label="Delete — first clears the photo, press again to delete the frame"
+      >
+        <Trash2 size={14} />
+      </button>
+    </>
+  );
+}
+
 export function EditorCanvas({
   state,
   actions,
@@ -139,10 +298,11 @@ export function EditorCanvas({
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null);
   // Frame-attached menus + inline text editing state (declared early: used by
   // handleFrameMouseDown below)
-  const [openMenu, setOpenMenu] = useState<{
-    frameId: string;
-    kind: 'settings' | 'rotate' | 'layers';
-  } | null>(null);
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  // Frame under the cursor — drives the "one chrome at a time" rule so a
+  // selected frame's persistent toolbar and a hovered frame's toolbar never
+  // show together (Robert's "duplicated controls" feedback).
+  const [hoveredFrameId, setHoveredFrameId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   // Snapshot of the photo transform when edit mode was entered (for Cancel)
   const editSnapshotRef = useRef<{
@@ -1192,6 +1352,15 @@ export function EditorCanvas({
   const showFoldGuides =
     showGuides && !openMenu && spineIdx >= 0 && foldPx > 0 && spineW > 2 * foldPx + 2;
 
+  // Move-drag lift: while a frame is being move-dragged it may overhang the
+  // gutter; the page unclips (see page overflow above) and the frame is
+  // lifted above the sibling page so it glides across instead of jumping.
+  const moveDragActive = isDragging && !!dragOriginRef.current?.frames?.length;
+  const draggedFrameIds = new Set<string>();
+  if (moveDragActive) {
+    for (const f of dragOriginRef.current?.frames ?? []) draggedFrameIds.add(f.frameId);
+  }
+
   return (
     <div
       ref={viewportRef}
@@ -1300,7 +1469,10 @@ export function EditorCanvas({
               <div
                 className="page-bg bg-white relative w-full"
                 style={{
-                  overflow: pageMenuOpen ? 'visible' : 'hidden',
+                  // While a frame is being move-dragged, unclip the pages so
+                  // it glides across the gutter instead of being cut in half
+                  // (re-homing happens once on mouse-up, in finalizeDrag).
+                  overflow: pageMenuOpen || moveDragActive ? 'visible' : 'hidden',
                   height: pageH,
                   marginTop: ohPx,
                   outline:
@@ -1386,6 +1558,10 @@ export function EditorCanvas({
                         key={frame.id}
                         data-frame-id={frame.id}
                         data-page-index={pageIndex}
+                        onMouseEnter={() => setHoveredFrameId(frame.id)}
+                        onMouseLeave={() =>
+                          setHoveredFrameId((cur) => (cur === frame.id ? null : cur))
+                        }
                         className={`absolute box-border group`}
                         style={{
                           left: frame.x * PT_TO_PX * scale,
@@ -1394,9 +1570,11 @@ export function EditorCanvas({
                           height: frame.height * PT_TO_PX * scale,
                           zIndex: menuOpenHere
                             ? 999
-                            : showOverflow
-                              ? 100 + frame.zIndex
-                              : frame.zIndex,
+                            : draggedFrameIds.has(frame.id)
+                              ? 300
+                              : showOverflow
+                                ? 100 + frame.zIndex
+                                : frame.zIndex,
                           // Selected text frames also need visible overflow: the
                           // resize handles sit half outside the frame and were
                           // clipped by overflow:hidden (showOverflow is image-only).
@@ -1404,6 +1582,7 @@ export function EditorCanvas({
                           overflow:
                             showOverflow ||
                             menuOpenHere ||
+                            draggedFrameIds.has(frame.id) ||
                             (isSelected && frame.content.type === 'text')
                               ? 'visible'
                               : 'hidden',
@@ -1725,12 +1904,20 @@ export function EditorCanvas({
                         they collide with the photo tooltip. */}
                         {!isEditing &&
                           !isMulti &&
-                          (frame.content.type === 'image' || frame.content.type === 'text') && (
+                          (frame.content.type === 'image' || frame.content.type === 'text') &&
+                          // Selected or inline-edited text frames use the format
+                          // bubble as their single chrome — never two bars.
+                          !(
+                            frame.content.type === 'text' &&
+                            (isSelected || editingTextId === frame.id)
+                          ) && (
                             <div
                               className={`absolute top-1 right-1 z-[200] ${overlayBarChrome} transition-opacity ${
-                                isSelected
+                                menuOpenHere ||
+                                hoveredFrameId === frame.id ||
+                                (isSelected && hoveredFrameId === null)
                                   ? 'opacity-100 pointer-events-auto'
-                                  : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'
+                                  : 'opacity-0 pointer-events-none'
                               }`}
                               style={
                                 frame.rotation
@@ -1939,153 +2126,13 @@ export function EditorCanvas({
                                     </button>
                                   </>
                                 )}
-                              {/* Rotate menu — text frames only (rotates the frame).
-                            Image rotation lives in the settings menu. */}
-                              {frame.content.type === 'text' && (
-                                <div className="relative">
-                                  <button
-                                    className={`${overlayButtonChrome} ${
-                                      openMenu?.frameId === frame.id && openMenu.kind === 'rotate'
-                                        ? overlayButtonActiveChrome
-                                        : ''
-                                    }`}
-                                    onMouseDown={(e) => {
-                                      e.stopPropagation();
-                                      e.preventDefault();
-                                      actions.selectFrame(frame.id, pageIndex);
-                                      setOpenMenu(
-                                        openMenu?.frameId === frame.id && openMenu.kind === 'rotate'
-                                          ? null
-                                          : { frameId: frame.id, kind: 'rotate' },
-                                      );
-                                    }}
-                                    aria-label="Rotate"
-                                  >
-                                    <RotateCw size={14} />
-                                  </button>
-                                  {openMenu?.frameId === frame.id && openMenu.kind === 'rotate' && (
-                                    <div
-                                      className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
-                                      onMouseDown={(e) => e.stopPropagation()}
-                                    >
-                                      {[
-                                        { label: '0°', deg: 0 },
-                                        { label: '90° clockwise', deg: 90 },
-                                        { label: '180°', deg: 180 },
-                                        { label: '90° counter-clockwise', deg: 270 },
-                                      ].map((opt) => {
-                                        const current =
-                                          frame.content.type === 'image'
-                                            ? getContentRotation(frame)
-                                            : (((frame.rotation ?? 0) % 360) + 360) % 360;
-                                        const active = current === opt.deg;
-                                        return (
-                                          <button
-                                            key={opt.deg}
-                                            className={`w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer ${active ? 'text-accent font-medium' : ''}`}
-                                            onClick={() => {
-                                              if (frame.content.type === 'image') {
-                                                actions.updateFrame(pageIndex, frame.id, {
-                                                  content: {
-                                                    ...frame.content,
-                                                    rotation: opt.deg,
-                                                  } as any,
-                                                });
-                                              } else {
-                                                actions.updateFrame(pageIndex, frame.id, {
-                                                  rotation: opt.deg,
-                                                });
-                                              }
-                                              setOpenMenu(null);
-                                            }}
-                                          >
-                                            {opt.label}
-                                            {active ? ' ✓' : ''}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                              {/* Layers menu — arrange order only */}
-                              <div className="relative">
-                                <button
-                                  className={`${overlayButtonChrome} ${
-                                    openMenu?.frameId === frame.id && openMenu.kind === 'layers'
-                                      ? overlayButtonActiveChrome
-                                      : ''
-                                  }`}
-                                  onMouseDown={(e) => {
-                                    e.stopPropagation();
-                                    e.preventDefault();
-                                    actions.selectFrame(frame.id, pageIndex);
-                                    setOpenMenu(
-                                      openMenu?.frameId === frame.id && openMenu.kind === 'layers'
-                                        ? null
-                                        : { frameId: frame.id, kind: 'layers' },
-                                    );
-                                  }}
-                                  aria-label="Layer order"
-                                >
-                                  <Layers size={14} />
-                                </button>
-                                {openMenu?.frameId === frame.id && openMenu.kind === 'layers' && (
-                                  <div
-                                    className="absolute top-7 right-0 z-[250] w-44 bg-bg-elevated border border-border-light rounded-md shadow-xl py-1 text-xs text-text-primary"
-                                    onMouseDown={(e) => e.stopPropagation()}
-                                  >
-                                    {[
-                                      {
-                                        label: 'Bring Forward',
-                                        fn: () => actions.bringForward(pageIndex, frame.id),
-                                      },
-                                      {
-                                        label: 'Send Backward',
-                                        fn: () => actions.sendBackward(pageIndex, frame.id),
-                                      },
-                                      {
-                                        label: 'Bring to Front',
-                                        fn: () => actions.bringToFront(pageIndex, frame.id),
-                                      },
-                                      {
-                                        label: 'Send to Back',
-                                        fn: () => actions.sendToBack(pageIndex, frame.id),
-                                      },
-                                    ].map((item) => (
-                                      <button
-                                        key={item.label}
-                                        className="w-full text-left px-3 py-1.5 hover:bg-bg-tertiary cursor-pointer"
-                                        onClick={() => {
-                                          item.fn();
-                                          setOpenMenu(null);
-                                        }}
-                                      >
-                                        {item.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                              {/* Two-stage delete: first clears the photo, second removes the frame */}
-                              <button
-                                className={overlayButtonDangerChrome}
-                                onMouseDown={(e) => {
-                                  e.stopPropagation();
-                                  e.preventDefault();
-                                  if (
-                                    frame.content.type === 'image' &&
-                                    (frame.content as any).photoId
-                                  ) {
-                                    actions.clearFramePhoto(pageIndex, frame.id);
-                                  } else {
-                                    actions.removeFrame(pageIndex, frame.id);
-                                  }
-                                }}
-                                aria-label="Delete — first clears the photo, press again to delete the frame"
-                              >
-                                <Trash2 size={14} />
-                              </button>
+                              <FrameActionButtons
+                                frame={frame}
+                                pageIndex={pageIndex}
+                                openMenu={openMenu}
+                                setOpenMenu={setOpenMenu}
+                                actions={actions}
+                              />
                             </div>
                           )}
                         {isEditing && (
@@ -2093,12 +2140,16 @@ export function EditorCanvas({
                           // distinct accent pill with a label, so the mode is obvious
                           // vs. the regular frame controls. Context hints live in the
                           // bottom status bar.
-                          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1 py-1 shadow-lg">
+                          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1.5 py-1 shadow-lg">
                             <span className="text-[10px] font-bold text-white uppercase tracking-wider select-none">
                               Crop
                             </span>
+                            {/* Accept = solid white primary; Cancel = bright
+                                white ghost. The old shared button chrome was
+                                near-invisible on the accent pill (Robert:
+                                "cancel crop button is not really visible"). */}
                             <button
-                              className={`${overlayButtonChrome} ${overlayButtonActiveChrome}`}
+                              className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
                               onMouseDown={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
@@ -2109,7 +2160,7 @@ export function EditorCanvas({
                               <Check size={14} />
                             </button>
                             <button
-                              className={overlayButtonChrome}
+                              className="p-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
                               onMouseDown={(e) => {
                                 e.stopPropagation();
                                 e.preventDefault();
@@ -2418,13 +2469,24 @@ export function EditorCanvas({
                     f.content.type === 'text',
                 );
                 if (!sel) return null;
+                // One chrome at a time (same rule as the in-frame toolbar):
+                // the bubble yields while another frame is hovered.
+                const menuHere = openMenu?.frameId === sel.id;
+                if (!menuHere && hoveredFrameId !== null && hoveredFrameId !== sel.id) {
+                  return null;
+                }
                 const c = sel.content as any;
                 const u = PT_TO_PX * scale;
                 const btn = `${overlayButtonChrome} text-[11px]`;
+                // Above the frame when there is room, otherwise below it —
+                // never clamped over the frame itself (overlapping chrome
+                // read as duplicated controls).
+                const above = sel.y * u - 38;
+                const top = (above >= 2 ? above : sel.y * u + sel.height * u + 6) + ohPx;
                 return (
                   <div
                     className={`absolute z-[140] items-center ${overlayBarChrome}`}
-                    style={{ left: sel.x * u, top: Math.max(2, sel.y * u - 38) + ohPx }}
+                    style={{ left: sel.x * u, top }}
                     onMouseDown={(e) => e.stopPropagation()}
                   >
                     <select
@@ -2531,6 +2593,16 @@ export function EditorCanvas({
                         <Icon size={12} />
                       </button>
                     ))}
+                    {/* Same frame actions as the in-frame toolbar — the bubble
+                        is the single chrome for a selected text frame. */}
+                    <div className="mx-1 self-stretch border-l border-border" />
+                    <FrameActionButtons
+                      frame={sel}
+                      pageIndex={pageIndex}
+                      openMenu={openMenu}
+                      setOpenMenu={setOpenMenu}
+                      actions={actions}
+                    />
                   </div>
                 );
               })()}
