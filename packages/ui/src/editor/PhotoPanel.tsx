@@ -30,6 +30,12 @@ import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
 import { TooltipButton } from '../components/TooltipButton';
 import { TooltipSelect } from '../components/TooltipSelect';
 
+/** Keyboard focus context of the photo grid, reported to the status bar. */
+export interface PhotoKeyHint {
+  mode: 'card' | 'inside';
+  filename: string;
+}
+
 interface PhotoPanelProps {
   photos: EditorPhoto[];
   onPhotoDragStart: (photoId: string) => void;
@@ -40,6 +46,8 @@ interface PhotoPanelProps {
   /** Photo of the currently selected frame — drives the "Current photo"
    *  jump pill when its card is scrolled out of view (Robert). */
   selectedPhotoId?: string | null;
+  /** Reports the grid's keyboard focus context for status-bar hints. */
+  onKeyHintChange?: (hint: PhotoKeyHint | null) => void;
 }
 
 /** Clipboard fallback for environments without navigator.clipboard (WKWebView). */
@@ -97,6 +105,7 @@ export const PhotoPanel = memo(
     currentPageNumbers = [],
     printDpiByPhotoId,
     selectedPhotoId = null,
+    onKeyHintChange,
   }: PhotoPanelProps) {
     const [filter, setFilter] = useState<'all' | 'unused' | 'used'>('all');
     const [collectionFilter, setCollectionFilter] = useState<string>('');
@@ -313,6 +322,14 @@ export const PhotoPanel = memo(
     const [insidePhotoId, setInsidePhotoId] = useState<string | null>(null);
     const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
+    // Keyboard focus context for the status bar (card focused vs. stepped
+    // inside its actions). Reported via onKeyHintChange; cleared on unmount.
+    const [keyHint, setKeyHint] = useState<PhotoKeyHint | null>(null);
+    useEffect(() => {
+      onKeyHintChange?.(keyHint);
+    }, [keyHint, onKeyHintChange]);
+    useEffect(() => () => onKeyHintChange?.(null), [onKeyHintChange]);
+
     // Fall back to the first visible card when the active one is filtered out.
     const activeId =
       activePhotoId && filteredPhotos.some((p) => p.id === activePhotoId)
@@ -424,11 +441,22 @@ export const PhotoPanel = memo(
               : 'not placed on any page'
           }`}
           tabIndex={activeId === photo.id ? 0 : -1}
-          onFocus={() => setActivePhotoId(photo.id)}
+          onFocus={(e) => {
+            setActivePhotoId(photo.id);
+            // focusin bubbles up from the action buttons too — distinguish
+            // card focus from stepped-inside focus for the status hint.
+            setKeyHint(
+              e.target === e.currentTarget
+                ? { mode: 'card', filename: photo.filename }
+                : { mode: 'inside', filename: photo.filename },
+            );
+          }}
           onBlur={(e) => {
-            // Leaving the card entirely ends "stepped inside" mode.
+            // Leaving the card entirely ends "stepped inside" mode and
+            // clears the status-bar hint.
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
               setInsidePhotoId((cur) => (cur === photo.id ? null : cur));
+              setKeyHint(null);
             }
           }}
           onKeyDown={(e) => {

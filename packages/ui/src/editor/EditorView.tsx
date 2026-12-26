@@ -28,7 +28,7 @@ import {
   type EditorFrame,
 } from './useEditorState';
 import { EditorCanvas } from './EditorCanvas';
-import { PhotoPanel } from './PhotoPanel';
+import { PhotoPanel, type PhotoKeyHint } from './PhotoPanel';
 import { effectivePrintDpi } from './imageGeometry';
 import { PagesPanel } from './PagesPanel';
 import { LayoutPicker } from '../components/LayoutPicker';
@@ -328,6 +328,8 @@ export function EditorView({
   // Mode state mirrored from EditorCanvas for context-aware status hints
   const [isCropMode, setIsCropMode] = useState(false);
   const [isSwapMode, setIsSwapMode] = useState(false);
+  // Keyboard focus context of the photo grid — drives status-bar hints.
+  const [photoKeyHint, setPhotoKeyHint] = useState<PhotoKeyHint | null>(null);
 
   // Sidebar panel toggle: photos or pages — restored from localStorage so
   // Reload keeps the user's layout (persisted below)
@@ -891,6 +893,7 @@ export function EditorView({
                 currentPageNumbers={currentPageNumbers}
                 printDpiByPhotoId={printDpiByPhotoId}
                 selectedPhotoId={selectedPhotoId}
+                onKeyHintChange={setPhotoKeyHint}
               />
             ) : (
               <PagesPanel
@@ -945,9 +948,13 @@ export function EditorView({
             ? 'Crop mode: drag to reposition · scroll to zoom · ✓ accept · ✕ or Esc cancel'
             : isSwapMode
               ? 'Swap mode: drop on another photo to swap · Esc cancels'
-              : selectedFrame
-                ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
-                : '←→↑↓ turn pages · drag photos from the panel onto pages · click a page badge to jump to it'}
+              : photoKeyHint
+                ? photoKeyHint.mode === 'card'
+                  ? `${photoKeyHint.filename} · ↑↓←→ browse · Enter: page actions · Tab: leave photos`
+                  : `${photoKeyHint.filename} · Tab: next action · Esc: back to photo`
+                : selectedFrame
+                  ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
+                  : '←→↑↓ turn pages · drag photos from the panel onto pages · click a page badge to jump to it'}
         </span>
         <span className="flex items-center gap-3 flex-shrink-0">
           <span className="flex items-center gap-1" title="Placed / total photos">
