@@ -84,6 +84,16 @@ body {
   outline-offset: 2px;
 }
 
+/* RAC collection widgets (Select listbox options) move real DOM focus onto
+   items and draw their own focus indicator via data-[focused] styles (accent
+   background). Suppress the global ring there — unlayered rules beat Tailwind
+   utilities in the cascade, so outline-none alone cannot override this, and
+   the two together double-frame the focused option. */
+[role='listbox']:focus-visible,
+[role='option']:focus-visible {
+  outline: none;
+}
+
 /* Scrollbar styling for dark theme */
 ::-webkit-scrollbar {
   width: 8px;
