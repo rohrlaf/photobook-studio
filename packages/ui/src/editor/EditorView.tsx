@@ -94,6 +94,8 @@ interface EditorViewProps {
   onImportPhotos: () => void;
   /** Lets the parent register the editor's save handler (top-bar Save button) */
   onRegisterSave?: (fn: (() => void | Promise<void>) | null) => void;
+  /** Reports whether the internal doc differs from the last saved state (drives the top-bar Save highlight) */
+  onDirtyChange?: (dirty: boolean) => void;
   /** Restored spread/page position (Reload persistence) — clamped by useEditorState */
   initialPosition?: { spreadIndex: number; pageIndex: number };
 }
@@ -282,6 +284,7 @@ export function EditorView({
   onSave,
   onImportPhotos,
   onRegisterSave,
+  onDirtyChange,
   initialPosition,
 }: EditorViewProps) {
   const editorDoc = useMemo(() => toEditorDoc(doc), [doc]);
@@ -475,11 +478,41 @@ export function EditorView({
       }),
     );
 
+  // ── Toast — transient feedback (layout saved, save failures, etc.) ──
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  // ── Dirty tracking + shared save path ──
+  // lastSavedRef holds the serialized internal doc as of the last successful
+  // save (initially the loaded document). Any internal edit that differs
+  // reports dirty=true so the top-bar Save button can highlight; review
+  // actions auto-save through saveDoc, which refreshes the snapshot.
+  const lastSavedRef = useRef(JSON.stringify(editorDoc));
+  useEffect(() => {
+    onDirtyChange?.(JSON.stringify(state.doc) !== lastSavedRef.current);
+  }, [state.doc, onDirtyChange]);
+
+  const saveDoc = useCallback(
+    async (newDoc: EditorDoc) => {
+      await onSave(toAppDoc(newDoc, doc));
+      lastSavedRef.current = JSON.stringify(newDoc);
+      onDirtyChange?.(false);
+    },
+    [doc, onSave, onDirtyChange],
+  );
+
   /**
    * Set (or clear, status=null) review metadata on a spread. Hashes are
    * computed async via WebCrypto; when crypto.subtle is unavailable
    * (non-secure context) the review still works — hash-based verification
    * just skips. Re-applying a status refreshes hashes and clears conflict.
+   * Review actions auto-save to the project file (lightweight metadata);
+   * photo/spread editing keeps the explicit top-bar Save.
    */
   const setReview = useCallback(
     async (index: number, status: SpreadReview['status'] | null, note?: string) => {
@@ -492,7 +525,9 @@ export function EditorView({
           const { review: _removed, ...rest } = s;
           return rest;
         });
-        actions.setDoc({ ...state.doc, spreads: newSpreads });
+        const newDoc = { ...state.doc, spreads: newSpreads };
+        actions.setDoc(newDoc);
+        void saveDoc(newDoc).catch(() => showToast('Review cleared in memory — file save failed'));
         return;
       }
       let gh: string | undefined;
@@ -511,12 +546,14 @@ export function EditorView({
         ...(bh ? { buildHash: bh } : {}),
         ...(status === 'locked' ? { pinnedFrames: capturePinnedFrames(spread) } : {}),
       };
-      actions.setDoc({
+      const newDoc = {
         ...state.doc,
         spreads: state.doc.spreads.map((s, i) => (i === index ? { ...s, review } : s)),
-      });
+      };
+      actions.setDoc(newDoc);
+      void saveDoc(newDoc).catch(() => showToast('Review applied in memory — file save failed'));
     },
-    [state.doc, doc, actions],
+    [state.doc, doc, actions, saveDoc, showToast],
   );
 
   // App-load verification (proposal #57): recompute geometryHash for every
@@ -540,14 +577,18 @@ export function EditorView({
         }
       }
       if (conflicted.length === 0) return;
-      actions.setDoc({
+      const flaggedDoc = {
         ...state.doc,
         spreads: state.doc.spreads.map((s, i) =>
           conflicted.includes(i) && s.review
             ? { ...s, review: { ...s.review, conflict: true } }
             : s,
         ),
-      });
+      };
+      actions.setDoc(flaggedDoc);
+      // Conflict flags are ephemeral (recomputed on every mount) — fold them
+      // into the saved baseline so they don't light up the Save button.
+      lastSavedRef.current = JSON.stringify(flaggedDoc);
     })();
     // Mount-only verification.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -581,10 +622,7 @@ export function EditorView({
   }, [state.currentSpreadIndex, state.doc.spreads, setReview]);
 
   // ── Save ──
-  const handleSave = useCallback(() => {
-    const appDoc = toAppDoc(state.doc, doc);
-    return onSave(appDoc);
-  }, [state.doc, doc, onSave]);
+  const handleSave = useCallback(() => saveDoc(state.doc), [state.doc, saveDoc]);
 
   // Register the save handler with the parent so the top-bar Save button
   // (next to the project title) saves the editor's current internal state
@@ -593,15 +631,6 @@ export function EditorView({
     onRegisterSave?.(handleSave);
     return () => onRegisterSave?.(null);
   }, [handleSave, onRegisterSave]);
-
-  // ── Toast — transient feedback (layout saved, etc.) ──
-  const [toast, setToast] = useState<string | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 3500);
-  }, []);
 
   // ── Save current page arrangement as a reusable layout ──
   // (window.prompt/confirm don't work in WKWebView — use an in-app dialog)
