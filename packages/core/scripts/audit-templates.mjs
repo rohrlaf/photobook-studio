@@ -35,14 +35,20 @@ for (const t of LAYOUT_TEMPLATES) {
     const fullPage = imgs.some((f) => f.width >= 0.999 && f.height >= 0.999);
 
     const tiny = imgs.filter((f) => f.width * f.height < TINY_AREA);
-    if (tiny.length) issues.push(`page${pi}: ${tiny.length} tiny slot(s) < ${TINY_AREA * 100}% of page`);
+    if (tiny.length)
+      issues.push(`page${pi}: ${tiny.length} tiny slot(s) < ${TINY_AREA * 100}% of page`);
 
     if (!fullPage) {
       const minX = Math.min(...imgs.map((f) => f.x * PW));
       const minY = Math.min(...imgs.map((f) => f.y * PH));
       const maxR = Math.max(...imgs.map((f) => (f.x + f.width) * PW));
       const maxB = Math.max(...imgs.map((f) => (f.y + f.height) * PH));
-      if (minX < THIN_MARGIN_PT || minY < THIN_MARGIN_PT || PW - maxR < THIN_MARGIN_PT || PH - maxB < THIN_MARGIN_PT) {
+      if (
+        minX < THIN_MARGIN_PT ||
+        minY < THIN_MARGIN_PT ||
+        PW - maxR < THIN_MARGIN_PT ||
+        PH - maxB < THIN_MARGIN_PT
+      ) {
         issues.push(
           `page${pi}: thin margin (L${minX.toFixed(0)} T${minY.toFixed(0)} R${(PW - maxR).toFixed(0)} B${(PH - maxB).toFixed(0)}pt)`,
         );
