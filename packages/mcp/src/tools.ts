@@ -337,6 +337,12 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           .describe(
             'Flip vertically within each page (default: false); composes with mirror for 180° rotation',
           ),
+        gapSize: z
+          .enum(['small', 'medium', 'large'])
+          .optional()
+          .describe(
+            "Gap size preset (default: 'medium'). 'small' tightens gaps between photos, 'large' adds breathing room",
+          ),
         maxCrop: z
           .number()
           .optional()
@@ -351,7 +357,17 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           ),
       },
     },
-    async ({ spread, collection, template, maxPhotos, mirror, mirrorY, minDpi, maxCrop }) => {
+    async ({
+      spread,
+      collection,
+      template,
+      maxPhotos,
+      mirror,
+      mirrorY,
+      gapSize,
+      minDpi,
+      maxCrop,
+    }) => {
       try {
         const { doc } = await ensureProject();
         let photos = doc.collections.flatMap((c) => c.photos);
@@ -366,6 +382,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           maxPhotos,
           mirror,
           mirrorY,
+          gapSize,
           minDpi,
           maxCrop,
         });
@@ -551,6 +568,12 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           .boolean()
           .optional()
           .describe('Flip the template vertically within the page (default: false)'),
+        gapSize: z
+          .enum(['small', 'medium', 'large'])
+          .optional()
+          .describe(
+            "Gap size preset (default: 'medium'). 'small' tightens gaps, 'large' adds breathing room",
+          ),
         maxCrop: z
           .number()
           .optional()
@@ -563,7 +586,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           ),
       },
     },
-    async ({ template, collection, includeUsed, mirror, mirrorY, minDpi, maxCrop }) => {
+    async ({ template, collection, includeUsed, mirror, mirrorY, gapSize, minDpi, maxCrop }) => {
       try {
         const { doc } = await ensureProject();
         const tmpl = getTemplate(template);
@@ -585,6 +608,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           skipUsed: !includeUsed,
           mirror,
           mirrorY,
+          gapSize,
           minDpi,
           maxCrop,
         });
@@ -619,6 +643,12 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           .boolean()
           .optional()
           .describe('Flip every applied template vertically (default: false)'),
+        gapSize: z
+          .enum(['small', 'medium', 'large'])
+          .optional()
+          .describe(
+            "Gap size preset for all templates (default: 'medium'). 'small' tightens gaps, 'large' adds breathing room",
+          ),
         maxCrop: z
           .number()
           .optional()
@@ -631,7 +661,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           ),
       },
     },
-    async ({ collection, mirror, mirrorY, minDpi, maxCrop }) => {
+    async ({ collection, mirror, mirrorY, gapSize, minDpi, maxCrop }) => {
       try {
         const { doc } = await ensureProject();
         const result = autoLayout(doc, {
@@ -641,6 +671,7 @@ export function registerTools(server: McpServer, ctx: McpContext) {
             : undefined,
           mirror,
           mirrorY,
+          gapSize,
           minDpi,
           maxCrop,
         });

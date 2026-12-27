@@ -10,6 +10,99 @@ import { effectivePrintDpi } from './printDpi.js';
 import { createPage, createSpread, addFrameToPage, trackPlacement } from '../document/index.js';
 
 // ============================================================================
+// Gap size presets — scale the white space between frames and page edges.
+// 'small' tightens gaps, 'large' gives photos more breathing room.
+// Implemented as a uniform inset/outset of each slot; slots touching a page
+// edge (full-bleed) are not adjusted on that edge.
+// ============================================================================
+
+export type GapSize = 'small' | 'medium' | 'large';
+
+// Deltas are in normalized (0-1) coordinates. X and Y deltas differ because
+// the page is not square (~604×782pt, ratio ~0.772) — using the same normalized
+// delta for both axes would produce uneven absolute gaps. Y delta is scaled by
+// the page aspect ratio so absolute gaps are visually even.
+const PAGE_ASPECT = 604 / 782; // ≈ 0.772
+
+const GAP_DELTA_X: Record<GapSize, number> = {
+  small: -0.006, // subtle tightening — conservative to avoid slot overlap
+  medium: 0,
+  large: 0.02, // noticeable breathing room
+};
+
+const GAP_DELTA_Y: Record<GapSize, number> = {
+  small: -0.006 * PAGE_ASPECT, // ≈ -0.0046
+  medium: 0,
+  large: 0.02 * PAGE_ASPECT, // ≈ 0.0154
+};
+
+/** Maps a continuous gap scale to X/Y deltas. gapScale 1.0 = template default,
+ *  <1.0 = tighter gaps, >1.0 = larger gaps. Used by the UI slider for
+ *  fine-grained control beyond the S/M/L presets. */
+function deltasForScale(gapScale: number): { dx: number; dy: number } {
+  const dx = (gapScale - 1.0) * 0.02;
+  return { dx, dy: dx * PAGE_ASPECT };
+}
+
+/** Adjust slot geometry for a gap size preset or continuous scale. Slots
+ *  touching a page edge keep that edge fixed (full-bleed frames stay
+ *  full-bleed). Uses separate X/Y deltas scaled by page aspect ratio so
+ *  absolute gaps stay even. After adjustment, any slots that would overlap
+ *  are reverted to their original geometry — better to keep the default gap
+ *  than produce a broken layout.
+ *
+ *  @param gapSize - Preset: 'small' | 'medium' | 'large'
+ *  @param gapScale - Optional continuous override (1.0 = default). When
+ *    provided, takes precedence over gapSize. */
+export function adjustGapSlots<T extends SlotLike>(
+  slots: T[],
+  gapSize: GapSize,
+  gapScale?: number,
+): T[] {
+  const { dx, dy } =
+    gapScale !== undefined
+      ? deltasForScale(gapScale)
+      : { dx: GAP_DELTA_X[gapSize], dy: GAP_DELTA_Y[gapSize] };
+  if (dx === 0 && dy === 0) return slots;
+
+  const adjusted = slots.map((s) => {
+    const touchL = s.x < 0.01;
+    const touchT = s.y < 0.01;
+    const touchR = s.x + s.width > 0.99;
+    const touchB = s.y + s.height > 0.99;
+    const dL = touchL ? 0 : dx;
+    const dT = touchT ? 0 : dy;
+    const dR = touchR ? 0 : dx;
+    const dB = touchB ? 0 : dy;
+    return {
+      ...s,
+      x: Math.max(0, s.x + dL),
+      y: Math.max(0, s.y + dT),
+      width: Math.max(0.05, Math.min(1, s.width - dL - dR)),
+      height: Math.max(0.05, Math.min(1, s.height - dT - dB)),
+    };
+  });
+
+  // Overlap guard: if any two adjusted slots overlap (negative gap), revert
+  // both to their original geometry. Catches templates with unusually tight
+  // built-in gaps where even the conservative 'small' delta is too much.
+  for (let i = 0; i < adjusted.length; i++) {
+    for (let j = i + 1; j < adjusted.length; j++) {
+      const a = adjusted[i];
+      const b = adjusted[j];
+      const overlapX = a.x < b.x + b.width && b.x < a.x + a.width;
+      const overlapY = a.y < b.y + b.height && b.y < a.y + a.height;
+      if (overlapX && overlapY) {
+        adjusted[i] = { ...slots[i] };
+        adjusted[j] = { ...slots[j] };
+      }
+    }
+  }
+
+  return adjusted;
+}
+
+// ============================================================================
 // Layout Templates
 // ============================================================================
 
@@ -290,6 +383,14 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
   // Spread-level templates — both facing pages designed as one unit.
   // fillSpread uses `pages` (per-page geometry); per-page tools fall back to
   // `frames` (the first page). All are mirrorable via the mirror option.
+  //
+  // Alignment invariant: on non-full-bleed spreads, both pages' image blocks
+  // must span the SAME y-range (or share an exact center). Flip/mirror/gap
+  // transforms then preserve cross-gutter alignment — a block that is a few
+  // points off the facing page's edge reads as accidental (near-miss), and
+  // per-page flipping moves the mismatch from one edge to the other.
+  // spread-hero-stack: stack frames are h=0.415 at y=0.07/0.515 so the stack
+  // block spans exactly [0.07, 0.93], identical to the hero frame.
   {
     id: 'spread-hero-stack',
     name: 'Hero + Stack (Spread)',
@@ -300,8 +401,8 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     pages: [
       [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.86 }],
       [
-        { type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.425 },
-        { type: 'image', x: 0.07, y: 0.525, width: 0.86, height: 0.425 },
+        { type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.415 },
+        { type: 'image', x: 0.07, y: 0.515, width: 0.86, height: 0.415 },
       ],
     ],
     margin: 0,
@@ -425,6 +526,314 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     pages: [
       [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.5 }],
       [{ type: 'image', x: 0.07, y: 0.07, width: 0.86, height: 0.5 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // ── Japan 2025 spread designs ─────────────────────────────────────────
+  // Geometries extracted from the Japan 2025 variant book (604×782pt pages,
+  // ~42pt margin, ~17pt gaps). All mirrorable (mirror swaps page sides).
+
+  // p5-6: full-bleed left + asymmetric 4-grid right (large-small / small-large)
+  {
+    id: 'spread-fullbleed-mosaic4',
+    name: 'Full Bleed + Mosaic 4 (Spread)',
+    description:
+      'Edge-to-edge photo on one page, asymmetric 4-photo mosaic on the facing page — mirror swaps sides',
+    category: 'spread',
+    photoCount: 5,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+      [
+        { type: 'image', x: 0.07, y: 0.193, width: 0.575, height: 0.296 },
+        { type: 'image', x: 0.674, y: 0.193, width: 0.256, height: 0.296 },
+        { type: 'image', x: 0.07, y: 0.511, width: 0.256, height: 0.296 },
+        { type: 'image', x: 0.354, y: 0.511, width: 0.575, height: 0.296 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p13-14: two verticals side-by-side left + single large hero right
+  {
+    id: 'spread-duo-hero',
+    name: 'Duo + Hero (Spread)',
+    description:
+      'Two portrait photos side by side on one page, one large hero on the facing page — mirror swaps sides',
+    category: 'spread',
+    photoCount: 3,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.215, width: 0.416, height: 0.57 },
+      { type: 'image', x: 0.514, y: 0.215, width: 0.416, height: 0.57 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.07, y: 0.215, width: 0.416, height: 0.57 },
+        { type: 'image', x: 0.514, y: 0.215, width: 0.416, height: 0.57 },
+      ],
+      [{ type: 'image', x: 0.224, y: 0.121, width: 0.552, height: 0.758 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p27-28: two matted full-page portraits (same geometry both pages)
+  {
+    id: 'spread-matted-pair',
+    name: 'Matted Pair (Spread)',
+    description:
+      'One matted portrait photo per page, identical geometry — mirror has no visible effect (symmetric)',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0.146, y: 0.09, width: 0.708, height: 0.82 }],
+    pages: [
+      [{ type: 'image', x: 0.146, y: 0.09, width: 0.708, height: 0.82 }],
+      [{ type: 'image', x: 0.146, y: 0.09, width: 0.708, height: 0.82 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p51-52: two centered squares (same geometry both pages)
+  {
+    id: 'spread-centered-pair',
+    name: 'Centered Pair (Spread)',
+    description:
+      'One centered photo per page with generous white space — ideal for square or detail shots',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0.242, y: 0.235, width: 0.516, height: 0.53 }],
+    pages: [
+      [{ type: 'image', x: 0.242, y: 0.235, width: 0.516, height: 0.53 }],
+      [{ type: 'image', x: 0.242, y: 0.235, width: 0.516, height: 0.53 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p61-62: two stacked full-width landscapes per page (4 photos total)
+  {
+    id: 'spread-dual-stack',
+    name: 'Dual Stack (Spread)',
+    description:
+      'Two full-width stacked landscapes on each facing page — 4 photos total, mirror swaps sides',
+    category: 'spread',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.116, width: 0.859, height: 0.373 },
+      { type: 'image', x: 0.07, y: 0.511, width: 0.859, height: 0.373 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.07, y: 0.116, width: 0.859, height: 0.373 },
+        { type: 'image', x: 0.07, y: 0.511, width: 0.859, height: 0.373 },
+      ],
+      [
+        { type: 'image', x: 0.07, y: 0.116, width: 0.859, height: 0.373 },
+        { type: 'image', x: 0.07, y: 0.511, width: 0.859, height: 0.373 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p85-86: hero + 2 below left, duo side-by-side right (5 photos total)
+  {
+    id: 'spread-hero-trio-duo',
+    name: 'Hero Trio + Duo (Spread)',
+    description:
+      'Large landscape + two below on one page, two side-by-side on the facing page — mirror swaps sides',
+    category: 'spread',
+    photoCount: 5,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.155, width: 0.859, height: 0.373 },
+      { type: 'image', x: 0.07, y: 0.549, width: 0.256, height: 0.296 },
+      { type: 'image', x: 0.354, y: 0.549, width: 0.575, height: 0.296 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.07, y: 0.155, width: 0.859, height: 0.373 },
+        { type: 'image', x: 0.07, y: 0.549, width: 0.256, height: 0.296 },
+        { type: 'image', x: 0.354, y: 0.549, width: 0.575, height: 0.296 },
+      ],
+      [
+        { type: 'image', x: 0.07, y: 0.352, width: 0.256, height: 0.296 },
+        { type: 'image', x: 0.354, y: 0.352, width: 0.575, height: 0.296 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p95-96: filmstrip — single aligned row, even spacing, same height across spread
+  {
+    id: 'spread-filmstrip',
+    name: 'Filmstrip Row (Spread)',
+    description:
+      'Photos in a single horizontal row at the same height across both pages, even gaps — mirror swaps sides',
+    category: 'spread',
+    photoCount: 3,
+    frames: [
+      { type: 'image', x: 0.056, y: 0.322, width: 0.319, height: 0.356 },
+      { type: 'image', x: 0.432, y: 0.322, width: 0.568, height: 0.356 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.056, y: 0.322, width: 0.319, height: 0.356 },
+        { type: 'image', x: 0.432, y: 0.322, width: 0.568, height: 0.356 },
+      ],
+      [{ type: 'image', x: 0.056, y: 0.322, width: 0.887, height: 0.356 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p101-102: duo verticals left + asymmetric 4-grid right (6 photos total)
+  {
+    id: 'spread-duo-mosaic4',
+    name: 'Duo + Mosaic 4 (Spread)',
+    description:
+      'Two verticals side by side on one page, asymmetric 4-photo mosaic on the facing page — mirror swaps sides',
+    category: 'spread',
+    photoCount: 6,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.215, width: 0.416, height: 0.57 },
+      { type: 'image', x: 0.514, y: 0.215, width: 0.416, height: 0.57 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.07, y: 0.215, width: 0.416, height: 0.57 },
+        { type: 'image', x: 0.514, y: 0.215, width: 0.416, height: 0.57 },
+      ],
+      [
+        { type: 'image', x: 0.07, y: 0.142, width: 0.475, height: 0.489 },
+        { type: 'image', x: 0.573, y: 0.142, width: 0.356, height: 0.489 },
+        { type: 'image', x: 0.07, y: 0.652, width: 0.356, height: 0.206 },
+        { type: 'image', x: 0.455, y: 0.652, width: 0.475, height: 0.206 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // ── Japan 2025 page-level adaptive grids ──────────────────────────────
+  // Rows alternate wide/narrow frame widths. Mirror (mirrorX) flips the
+  // alternation pattern left-right; mirrorY flips top-bottom.
+
+  // p24/p37: 4 photos, 2 rows — row 1 narrow+wide, row 2 medium+medium
+  {
+    id: 'grid-4-adaptive',
+    name: 'Adaptive Grid 4',
+    description:
+      'Four photos in 2 rows with alternating widths — mirror flips the pattern left-right',
+    category: 'grid',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.211, width: 0.247, height: 0.338 },
+      { type: 'image', x: 0.345, y: 0.211, width: 0.584, height: 0.338 },
+      { type: 'image', x: 0.07, y: 0.571, width: 0.391, height: 0.226 },
+      { type: 'image', x: 0.49, y: 0.571, width: 0.44, height: 0.226 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p7: 6 photos, 3 rows — narrow+wide / wide+narrow / medium+medium
+  {
+    id: 'grid-6-adaptive-a',
+    name: 'Adaptive Grid 6 (A)',
+    description:
+      'Six photos in 3 rows with alternating widths — mirror flips the pattern left-right',
+    category: 'grid',
+    photoCount: 6,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.245, width: 0.256, height: 0.296 },
+      { type: 'image', x: 0.355, y: 0.245, width: 0.575, height: 0.296 },
+      { type: 'image', x: 0.07, y: 0.563, width: 0.509, height: 0.166 },
+      { type: 'image', x: 0.608, y: 0.563, width: 0.322, height: 0.166 },
+      { type: 'image', x: 0.07, y: 0.75, width: 0.38, height: 0.196 },
+      { type: 'image', x: 0.479, y: 0.75, width: 0.451, height: 0.196 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p39: 6 photos, 3 rows — medium+medium / wide+narrow / medium+medium
+  {
+    id: 'grid-6-adaptive-b',
+    name: 'Adaptive Grid 6 (B)',
+    description:
+      'Six photos in 3 rows, varied widths per row — mirror flips the pattern left-right',
+    category: 'grid',
+    photoCount: 6,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.119, width: 0.38, height: 0.196 },
+      { type: 'image', x: 0.478, y: 0.119, width: 0.451, height: 0.196 },
+      { type: 'image', x: 0.07, y: 0.337, width: 0.575, height: 0.296 },
+      { type: 'image', x: 0.674, y: 0.337, width: 0.256, height: 0.296 },
+      { type: 'image', x: 0.07, y: 0.655, width: 0.391, height: 0.226 },
+      { type: 'image', x: 0.49, y: 0.655, width: 0.44, height: 0.226 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p65: 6 photos, 3 rows — equal+equal / narrow+wide / wide+narrow
+  {
+    id: 'grid-6-adaptive-c',
+    name: 'Adaptive Grid 6 (C)',
+    description:
+      'Six photos in 3 rows, equal pair then alternating widths — mirror flips the pattern',
+    category: 'grid',
+    photoCount: 6,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.096, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.514, y: 0.096, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.07, y: 0.332, width: 0.256, height: 0.296 },
+      { type: 'image', x: 0.354, y: 0.332, width: 0.575, height: 0.296 },
+      { type: 'image', x: 0.07, y: 0.65, width: 0.575, height: 0.296 },
+      { type: 'image', x: 0.674, y: 0.65, width: 0.256, height: 0.296 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p77: 6 photos, 3 rows — narrow+wide / wide+narrow / equal+equal
+  {
+    id: 'grid-6-rows',
+    name: 'Grid 6 Rows',
+    description:
+      'Six photos in 3 rows with varied width ratios — mirror flips the pattern left-right',
+    category: 'grid',
+    photoCount: 6,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.115, width: 0.3, height: 0.307 },
+      { type: 'image', x: 0.399, y: 0.115, width: 0.531, height: 0.307 },
+      { type: 'image', x: 0.07, y: 0.444, width: 0.475, height: 0.206 },
+      { type: 'image', x: 0.573, y: 0.444, width: 0.356, height: 0.206 },
+      { type: 'image', x: 0.07, y: 0.672, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.514, y: 0.672, width: 0.416, height: 0.214 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // p78: 5 photos — 2+2+1 rows (two equal pairs, then one wide)
+  {
+    id: 'grid-5-rows',
+    name: 'Grid 5 Rows',
+    description: 'Five photos: two equal pairs stacked, then one full-width photo below',
+    category: 'grid',
+    photoCount: 5,
+    frames: [
+      { type: 'image', x: 0.07, y: 0.054, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.514, y: 0.054, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.07, y: 0.29, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.514, y: 0.29, width: 0.416, height: 0.214 },
+      { type: 'image', x: 0.07, y: 0.525, width: 0.859, height: 0.42 },
     ],
     margin: 0,
     spacing: 0,
@@ -585,6 +994,12 @@ export interface LayoutOptions {
    *  with mirror for a 180° rotation — grids/clouds with 4+ photos can be
    *  mirrored along both axes. */
   mirrorY?: boolean;
+  /** Gap size preset: 'small' tightens gaps, 'large' adds breathing room.
+   *  Default: 'medium' (template's built-in spacing). */
+  gapSize?: GapSize;
+  /** Continuous gap scale override (1.0 = default, <1.0 = tighter, >1.0 = larger).
+   *  Takes precedence over gapSize when provided. Used by the UI slider. */
+  gapScale?: number;
   /**
    * Minimum effective print dpi per placement (default: 300, the Saal Digital
    * target). Photos that would print below this are SKIPPED (not placed) and
@@ -690,6 +1105,8 @@ export function applyLayout(
     // placed large and blurry.
     let slots = options.mirror ? mirrorSlots(template.frames) : template.frames;
     if (options.mirrorY) slots = flipSlotsY(slots);
+    if (options.gapSize || options.gapScale !== undefined)
+      slots = adjustGapSlots(slots, options.gapSize ?? 'medium', options.gapScale);
     const assignment = assignPhotosToSlots(pagePhotos, slots, pageWidth, pageHeight);
     const minDpi = options.minDpi ?? 300;
     const maxCrop = options.maxCrop ?? 0;
@@ -818,6 +1235,10 @@ export interface AutoLayoutOptions {
   mirror?: boolean;
   /** Flip every applied template vertically (default: false) */
   mirrorY?: boolean;
+  /** Gap size preset for all applied templates (default: 'medium') */
+  gapSize?: GapSize;
+  /** Continuous gap scale override (1.0 = default). Takes precedence over gapSize. */
+  gapScale?: number;
   /** Minimum effective print dpi per placement (default: 300; 0 disables) */
   minDpi?: number;
   /** Maximum fill-crop per placement (default: 0 = disabled) */
@@ -890,6 +1311,8 @@ export function autoLayout(doc: PhotobookDocument, options: AutoLayoutOptions = 
       skipUsed: false,
       mirror: options.mirror,
       mirrorY: options.mirrorY,
+      gapSize: options.gapSize,
+      gapScale: options.gapScale,
       minDpi: options.minDpi,
       maxCrop: options.maxCrop,
     });
@@ -979,6 +1402,11 @@ export interface FillSpreadOptions {
   mirror?: boolean;
   /** Flip the template vertically within each page (default: false) */
   mirrorY?: boolean;
+  /** Gap size preset: 'small' tightens gaps, 'large' adds breathing room.
+   *  Default: 'medium' (template's built-in spacing). */
+  gapSize?: GapSize;
+  /** Continuous gap scale override (1.0 = default). Takes precedence over gapSize. */
+  gapScale?: number;
   /**
    * Minimum effective print dpi per placement (default: 300, the Saal Digital
    * target). Photos that would print below this are SKIPPED (not placed) and
@@ -1050,6 +1478,8 @@ export function fillSpread(
     const pageFrames = framesForPage(pageIndex);
     let slots = options.mirror ? mirrorSlots(pageFrames) : pageFrames;
     if (options.mirrorY) slots = flipSlotsY(slots);
+    if (options.gapSize || options.gapScale !== undefined)
+      slots = adjustGapSlots(slots, options.gapSize ?? 'medium', options.gapScale);
     // Only image slots receive photos (the old positional loop could land a
     // photo on a text-frame slot of editorial templates).
     const imageSlots = slots.filter((f) => f.type === 'image');

@@ -226,6 +226,9 @@ program
   .option('-c, --collection <name>', 'Only layout photos from this collection')
   .option('--list', 'List available templates')
   .option('--all', 'Include already-placed photos')
+  .option('--mirror', 'Mirror horizontally (spread templates swap page sides)')
+  .option('--mirror-y', 'Flip vertically within each page')
+  .option('--gap-size <size>', 'Gap size: small, medium (default), or large')
   .action(async (options) => {
     try {
       const projectDir = process.cwd();
@@ -236,16 +239,25 @@ program
 
       if (options.list) {
         console.log(chalk.bold('\nAvailable layout templates:\n'));
-        const categories = ['grid', 'editorial'];
+        const categories = ['grid', 'editorial', 'spread'];
         for (const cat of categories) {
           const templates = listTemplates(cat);
+          if (templates.length === 0) continue;
           console.log(chalk.bold(`  ${cat.toUpperCase()}`));
           for (const t of templates) {
-            console.log(`    ${chalk.cyan(t.id.padEnd(24))} ${t.description}`);
+            console.log(`    ${chalk.cyan(t.id.padEnd(28))} ${t.description ?? ''}`);
           }
           console.log();
         }
         return;
+      }
+
+      const gapSize = (options.gapSize ?? 'medium') as 'small' | 'medium' | 'large';
+      if (!['small', 'medium', 'large'].includes(gapSize)) {
+        console.error(
+          chalk.red(`Error: Invalid gap size "${options.gapSize}". Use: small, medium, large`),
+        );
+        process.exit(1);
       }
 
       const doc = await loadProject(projectDir);
@@ -282,6 +294,9 @@ program
                 c.name.toLowerCase().includes(options.collection.toLowerCase()),
               )?.id
             : undefined,
+          mirror: options.mirror,
+          mirrorY: options.mirrorY,
+          gapSize,
         });
       } else {
         const template = getTemplate(options.template);
@@ -293,6 +308,9 @@ program
         result = applyLayout(doc, photos, {
           templateId: options.template,
           skipUsed: !options.all,
+          mirror: options.mirror,
+          mirrorY: options.mirrorY,
+          gapSize,
         });
       }
 
