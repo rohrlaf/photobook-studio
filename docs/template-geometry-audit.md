@@ -1,7 +1,7 @@
 # Template geometry audit — findings (draft)
 
 Found while building the Japan 2025 book with the template engine. Run
-`node packages/core/scripts/audit-templates.mjs` to reproduce (16 findings
+`node packages/core/scripts/audit-templates.mjs` to reproduce (33 findings
 at the time of writing).
 
 ## Tiny slots (< 4.5% of page area)
@@ -25,6 +25,26 @@ decision before merging.
   cuts on print.
 - `spread-filmstrip`, `spread-top-band`, `spread-top-band-bleed` — one or
   more edges at 0pt. Same question: intentional bleed or accident?
+
+## Gutter-flush slots (photo disappears into the fold)
+
+New check added after the second Japan 2025 review round (proof pages
+33-34 showed a photo glued to the fold while its neighbor kept a margin):
+
+- `spread-filmstrip` — page-0 slot at x0.432 w0.568 ends exactly at the
+  page edge; mirrored, it lands at x0 on the right page. Either way one
+  photo touches the gutter fold while the rest of the row keeps margins.
+  Fix: pull the slot in to end at ~0.944 (matching the facing page's
+  margin) so the row is margin-aligned on both pages.
+- `grid-2-horizontal`, `grid-2-vertical`, `grid-2x2`, `grid-3x3`,
+  `grid-masonry-2` (page templates) — slots flush to side edges. Paired as
+  facing pages (a common generator pattern) they put photos into the fold
+  with zero gaps and bypass full-bleed pacing rules. If these are
+  deliberate edge-to-edge bleed grids, say so in their descriptions and
+  mark them `fullBleed: true` so pacing logic can treat them as such.
+
+Full-width bands (`spread-top-band`, `spread-top-band-bleed`) are exempt
+from this check — edge-to-edge bands are a deliberate design.
 
 ## Masonry near-misses (2–40pt same-side edge misses between rows)
 

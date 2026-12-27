@@ -8,6 +8,10 @@
  *                  (unless the template is a deliberate full-page bleed)
  *   3. MASONRY       adjacent rows whose column edges miss each other by
  *      NEAR-MISSES   2–40pt (reads as accidental, not as intentional offset)
+ *   4. GUTTER-FLUSH  spread slots flush to the gutter fold (the photo
+ *      disappears into the fold while neighbors keep margins — found in the
+ *      Japan 2025 book, proof pages 33-34); page-template slots flush to a
+ *      side edge land on the gutter when the template is paired facing pages.
  *
  * Usage: node packages/core/scripts/audit-templates.mjs
  * Exit code 0 = clean, 1 = findings (prints a report either way).
@@ -41,6 +45,24 @@ for (const t of LAYOUT_TEMPLATES) {
       if (minX < THIN_MARGIN_PT || minY < THIN_MARGIN_PT || PW - maxR < THIN_MARGIN_PT || PH - maxB < THIN_MARGIN_PT) {
         issues.push(
           `page${pi}: thin margin (L${minX.toFixed(0)} T${minY.toFixed(0)} R${(PW - maxR).toFixed(0)} B${(PH - maxB).toFixed(0)}pt)`,
+        );
+      }
+    }
+
+    // 4. gutter-flush slots. Full-width bands (w >= 0.999) are deliberate
+    // edge-to-edge designs — exempt. Full-page frames are exempt (fullPage).
+    for (const f of imgs) {
+      if (f.width >= 0.999) continue; // deliberate full-width band
+      if (t.pages) {
+        const gutterFlush = pi === 0 ? f.x + f.width >= 0.999 : f.x <= 0.001;
+        if (gutterFlush) {
+          issues.push(
+            `page${pi}: GUTTER-FLUSH slot (x${f.x.toFixed(3)} w${f.width.toFixed(3)}) — photo disappears into the fold`,
+          );
+        }
+      } else if (f.x <= 0.001 || f.x + f.width >= 0.999) {
+        issues.push(
+          `edge-flush slot (x${f.x.toFixed(3)} w${f.width.toFixed(3)}) — lands on the gutter fold when paired as facing pages`,
         );
       }
     }
