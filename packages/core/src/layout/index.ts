@@ -355,12 +355,12 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     photoCount: 6,
     frames: Array.from({ length: 6 }, (_, i) => ({
       type: 'image' as const,
-      x: 0.05 + (i % 3) * 0.32,
+      x: 0.04 + (i % 3) * 0.32,
       y: 0.05 + Math.floor(i / 3) * 0.47,
       width: 0.28,
       height: 0.43,
     })),
-    margin: 28.35,
+    margin: 24.15,
     spacing: 14.17,
   },
   {
