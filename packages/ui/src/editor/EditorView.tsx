@@ -795,7 +795,12 @@ export function EditorView({
           <div className="flex items-center">
             <TbButton
               onClick={() => setLayoutPickerOpen(true)}
-              title="Browse layout templates"
+              disabled={currentSpreadIsCover}
+              title={
+                currentSpreadIsCover
+                  ? 'Layout templates apply to content pages, not the cover panels'
+                  : 'Browse layout templates'
+              }
               className="rounded-r-none border-r-0"
             >
               <LayoutGrid size={16} />
@@ -979,8 +984,10 @@ export function EditorView({
       <LayoutPicker
         isOpen={layoutPickerOpen}
         onClose={() => setLayoutPickerOpen(false)}
-        onSelect={(template) => {
-          const result = actions.applyLayoutTemplate(0, template);
+        pageCount={currentSpread?.pages.length ?? 1}
+        initialPage={state.selectedPageIndex}
+        onSelect={(template, pageIndex) => {
+          const result = actions.applyLayoutTemplate(pageIndex, template);
           if (result.skippedLowDpi > 0) {
             showToast(`${result.skippedLowDpi} photo(s) skipped — below 300 dpi at this size`);
           }

@@ -7,10 +7,12 @@ import {
   applyLayout,
   mirrorSlots,
   flipSlotsY,
+  adjustGapSlots,
   assignPhotosToSlots,
   dpiForSlot,
   getTemplate,
   listTemplates,
+  LAYOUT_TEMPLATES,
 } from './index.js';
 
 function makePhoto(id: string, w: number, h: number): Photo {
@@ -319,5 +321,56 @@ describe('spread mirroring, vertical flips, crop guards', () => {
     });
     expect(doc2.spreads[idx2].pages[0].frames).toHaveLength(0); // hero moved right
     expect(doc2.spreads[idx2].pages[1].frames).toHaveLength(1);
+  });
+});
+
+describe('spread template cross-gutter alignment', () => {
+  // Doctrine: facing pages must share edges EXACTLY or stay clearly
+  // different — never a near-miss (3–60pt apart reads as accidental).
+  // Flip/mirror/gap transforms act per page, so the invariant must hold in
+  // every variant, not just the original geometry. Full-bleed spreads are
+  // exempt (edge-to-edge by design); empty facing pages have no block.
+  const EPS_EXACT = 0.005;
+  const EPS_CLEAR = 0.04; // ≈ 30pt on a 782pt page
+
+  function blockRange(frames: { type: string; y: number; height: number }[]) {
+    const imgs = frames.filter((f) => f.type === 'image');
+    if (imgs.length === 0) return null;
+    const top = Math.min(...imgs.map((f) => f.y));
+    const bottom = Math.max(...imgs.map((f) => f.y + f.height));
+    return { top, bottom, center: (top + bottom) / 2 };
+  }
+
+  it('no near-miss axes between facing pages in any transform variant', () => {
+    const spreads = LAYOUT_TEMPLATES.filter((t) => t.pages && t.pages.length >= 2);
+    expect(spreads.length).toBeGreaterThan(0);
+    for (const t of spreads) {
+      const pages = t.pages!;
+      const ranges = pages.map((p) => blockRange(p));
+      const fullBleed = ranges.some((r) => r && r.top < 0.01 && r.bottom > 0.99);
+      if (fullBleed) continue; // exempt by design
+      if (ranges.some((r) => r === null)) continue; // empty facing page
+
+      const variants: [string, typeof pages][] = [
+        ['orig', pages],
+        ['flip', pages.map((p) => flipSlotsY(p))],
+        ['mirror', pages.map((p) => mirrorSlots(p))],
+        ['gapS', pages.map((p) => adjustGapSlots(p, 'small'))],
+        ['gapL', pages.map((p) => adjustGapSlots(p, 'large'))],
+        ['flip+gapS', pages.map((p) => adjustGapSlots(flipSlotsY(p), 'small'))],
+        ['flip+gapL', pages.map((p) => adjustGapSlots(flipSlotsY(p), 'large'))],
+      ];
+      for (const [variant, variantPages] of variants) {
+        const [a, b] = variantPages.map((p) => blockRange(p));
+        if (!a || !b) continue;
+        for (const key of ['top', 'bottom', 'center'] as const) {
+          const diff = Math.abs(a[key] - b[key]);
+          const nearMiss = diff >= EPS_EXACT && diff <= EPS_CLEAR;
+          expect(nearMiss, `${t.id} [${variant}]: ${key} near-miss diff=${diff.toFixed(4)}`).toBe(
+            false,
+          );
+        }
+      }
+    }
   });
 });

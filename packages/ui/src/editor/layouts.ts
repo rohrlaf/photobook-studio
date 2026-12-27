@@ -17,6 +17,8 @@ import {
   LAYOUT_TEMPLATES as CORE_TEMPLATES,
   mirrorSlots,
   flipSlotsY,
+  adjustGapSlots,
+  type GapSize,
 } from '@photobook/core/layout';
 
 export interface LayoutSlot {
@@ -25,6 +27,8 @@ export interface LayoutSlot {
   width: number; // 0-1 fraction of page width
   height: number; // 0-1 fraction of page height
 }
+
+export type { GapSize };
 
 export interface LayoutTemplate {
   id: string;
@@ -91,21 +95,28 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = CORE_TEMPLATES.map((t) => ({
 }));
 
 /**
- * Mirror a template for application:
+ * Transform a template for preview and application:
  * - page templates mirror WITHIN the page (mirrorX) and/or flip vertically
  *   (mirrorY) — grids and clouds with 4+ photos can be mirrored along both
  *   axes, composing to a 180° rotation;
  * - spread templates SWAP the page sides (a hero that was left moves right)
- *   and mirror within each page.
+ *   and mirror within each page;
+ * - gapSize/gapScale adjust the white space between frames ('small' tightens,
+ *   'large' adds breathing room; gapScale is a continuous override where
+ *   1.0 = default).
  */
-export function mirroredTemplate(
+export function transformTemplate(
   t: LayoutTemplate,
   mirrorX: boolean,
   mirrorY: boolean,
+  gapSize: GapSize = 'medium',
+  gapScale?: number,
 ): LayoutTemplate {
   const xform = (slots: LayoutSlot[]): LayoutSlot[] => {
     let out = mirrorX ? mirrorSlots(slots) : slots;
     if (mirrorY) out = flipSlotsY(out);
+    if (gapSize !== 'medium' || gapScale !== undefined)
+      out = adjustGapSlots(out, gapSize, gapScale);
     return out;
   };
   if (t.pages) {
@@ -116,6 +127,9 @@ export function mirroredTemplate(
   }
   return { ...t, slots: xform(t.slots) };
 }
+
+/** @deprecated Use transformTemplate instead. */
+export const mirroredTemplate = transformTemplate;
 
 // ============================================================================
 // Layout matching — pick the best template for a given photo count
