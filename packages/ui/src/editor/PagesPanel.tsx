@@ -5,6 +5,7 @@ import {
   Copy,
   ChevronUp,
   ChevronDown,
+  File,
   ImageIcon,
   Lock,
   LocateFixed,
@@ -342,12 +343,17 @@ function SpreadCard({
                     zIndex: frame.zIndex,
                   };
                   if (frame.content.type === 'text') {
-                    // Render actual text, scaled to the thumbnail panel width
+                    // Render actual text, scaled to the thumbnail panel width.
+                    // The cqw container is the PANEL (pw pt wide), not a full
+                    // page — using pageW here shrank spine text ~5x (spine
+                    // panel is spineW wide). Frame rotation (e.g. 270° spine
+                    // text) rotates about the frame center, matching the
+                    // editor canvas and the PDF export.
                     const c = frame.content;
                     const fs = c.fontSize ?? 14;
                     const fontSize = SUPPORTS_CQW
-                      ? `${(fs / pageW) * 100}cqw`
-                      : `${(fs * 280 * (pw / totalW)) / pageW}px`;
+                      ? `${(fs / pw) * 100}cqw`
+                      : `${(fs * 280 * (pw / totalW)) / pw}px`;
                     return (
                       <div
                         key={frame.id}
@@ -363,6 +369,7 @@ function SpreadCard({
                           color: c.color ?? '#1a1a1a',
                           whiteSpace: 'pre-wrap',
                           wordBreak: 'break-word',
+                          transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
                         }}
                       >
                         {c.text}
@@ -427,8 +434,11 @@ function SpreadCard({
                   );
                 })}
                 {page.frames.length === 0 && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <ImageIcon size={16} className="text-gray-300" />
+                  <div
+                    className="absolute inset-0 flex items-center justify-center"
+                    title="Blank page — intentional (e.g. back cover, or page 1 which some print services cannot print)"
+                  >
+                    <File size={16} className="text-gray-300" />
                   </div>
                 )}
               </div>
