@@ -10,6 +10,8 @@ import {
   Lock,
   LocateFixed,
   FileText,
+  Check,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   renumberContentPages,
@@ -21,6 +23,7 @@ import {
 import {
   overlayBarChrome,
   overlayButtonChrome,
+  overlayButtonActiveChrome,
   overlayButtonDangerChrome,
 } from '../components/overlayChrome';
 import { TooltipButton } from '../components/TooltipButton';
@@ -51,6 +54,7 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
   const spineW = doc.spineWidth || 20;
   const hasCover = doc.spreads[0]?.type === 'cover';
   const contentSpreads = doc.spreads.filter((s) => s.type !== 'cover').length;
+  const approvedCount = doc.spreads.filter((s) => s.review?.status === 'approved').length;
 
   // Keep the current spread visible in the list when navigating the book
   // (arrow keys, photo-panel jumps, spread moves) and when the panel mounts
@@ -125,6 +129,28 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
     actions.setCurrentSpread(newIndex);
   };
 
+  // Approval lock-in (proposal #57): toggle review metadata on the spread.
+  // Immutable update like moveSpread — setDoc flows through the normal save
+  // path (toAppDoc preserves `review`), so photobook.json carries it and the
+  // generator carries it across rebuilds.
+  const toggleApprove = (index: number) => {
+    const spread = doc.spreads[index];
+    if (!spread || spread.type === 'cover') return;
+    const approved = spread.review?.status === 'approved';
+    const newSpreads = doc.spreads.map((s, i) => {
+      if (i !== index) return s;
+      if (approved) {
+        const { review: _removed, ...rest } = s;
+        return rest;
+      }
+      return {
+        ...s,
+        review: { status: 'approved' as const, reviewedAt: new Date().toISOString() },
+      };
+    });
+    actions.setDoc({ ...doc, spreads: newSpreads });
+  };
+
   return (
     <div className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative">
       {/* Header */}
@@ -135,6 +161,9 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
         <div className="flex items-center gap-2">
           <span className="text-xs text-text-muted">
             {contentSpreads} spreads{hasCover ? ' + cover' : ''}
+            {approvedCount > 0 && (
+              <span className="text-green-500"> · {approvedCount} approved</span>
+            )}
           </span>
         </div>
       </div>
@@ -173,6 +202,7 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
                 onDuplicate={() => handleDuplicateSpread(index)}
                 onMoveUp={() => moveSpread(index, 'up')}
                 onMoveDown={() => moveSpread(index, 'down')}
+                onToggleApprove={() => toggleApprove(index)}
               />
               {/* Insert zone after each spread */}
               <InsertZone
@@ -252,6 +282,7 @@ interface SpreadCardProps {
   onDuplicate: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  onToggleApprove: () => void;
 }
 
 function SpreadCard({
@@ -271,9 +302,12 @@ function SpreadCard({
   onDuplicate,
   onMoveUp,
   onMoveDown,
+  onToggleApprove,
 }: SpreadCardProps) {
   const [showActions, setShowActions] = useState(false);
   const isCover = spread.type === 'cover';
+  const approved = spread.review?.status === 'approved';
+  const reviewConflict = !!spread.review?.conflict;
   const pageNumbers = spread.pages.map((p) => p.number).join('–');
   // Photos actually placed vs image frames — empty IMAGE frames mean
   // unfinished. Text frames always have content and are never "empty".
@@ -307,6 +341,24 @@ function SpreadCard({
       onMouseLeave={() => setShowActions(false)}
       title={isCover ? 'Wrap-around cover (mandatory): back · spine · front' : undefined}
     >
+      {/* Approval badge — always visible when approved (corner-positioned,
+          like the orange unused marker). Orange = geometry changed since
+          approval (generator conflict flag); re-approve to accept. */}
+      {approved && !isCover && (
+        <div
+          className={`absolute top-1 left-1 z-[100] flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white ${
+            reviewConflict ? 'bg-orange-500' : 'bg-green-600'
+          }`}
+          title={
+            reviewConflict
+              ? 'Geometry changed since approval (rebuild) — use the check button to re-approve'
+              : `Approved ${new Date(spread.review?.reviewedAt ?? '').toLocaleString()}`
+          }
+        >
+          {reviewConflict ? <AlertTriangle size={10} /> : <Check size={10} />}
+          {reviewConflict ? 'Changed' : 'Approved'}
+        </div>
+      )}
       {/* Spread thumbnail — panels sized proportionally (spine is narrow) */}
       <div className="p-1.5">
         <div className="flex gap-0.5 w-full" style={{ aspectRatio: `${totalW} / ${panelH}` }}>
@@ -482,6 +534,13 @@ function SpreadCard({
           frames carry their own zIndex from the document). */}
       {showActions && !isCover && (
         <div className={`absolute top-1 right-1 z-[100] ${overlayBarChrome}`}>
+          <TooltipButton
+            onPress={onToggleApprove}
+            className={approved ? overlayButtonActiveChrome : overlayButtonChrome}
+            title={approved ? 'Remove approval' : 'Approve spread (carried across rebuilds)'}
+          >
+            <Check size={14} />
+          </TooltipButton>
           <TooltipButton
             onPress={() => {
               // RAC press events stop propagation to parents by default,

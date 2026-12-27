@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useMemo } from 'react';
 // Browser-safe subpath import — see layouts.ts for why the core barrel must
 // not be imported from UI code (it drags sharp/pdf-lib into the browser bundle).
 import { assignPhotosToSlots, dpiForSlot } from '@photobook/core/layout';
+import type { SpreadReview } from '@photobook/types';
 import { getNextTemplate, type LayoutTemplate, type LayoutSlot } from './layouts';
 
 // Minimum effective print dpi for auto-placed photos (Saal Digital target).
@@ -83,6 +84,8 @@ export interface EditorSpread {
   id: string;
   type?: 'cover' | 'content'; // cover spreads have 3 panels, content spreads have 2 pages
   pages: EditorPage[];
+  /** Editorial review metadata (approval lock-in) — preserved through load/save */
+  review?: SpreadReview;
 }
 
 export interface EditorDoc {

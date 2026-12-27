@@ -144,6 +144,23 @@ export interface Spread {
   pages: Page[];
   /** Optional background color or image */
   background?: Background;
+  /** Editorial review metadata (approval lock-in) — travels with the file */
+  review?: SpreadReview;
+}
+
+/**
+ * Editorial review metadata for a spread (lock-in list, proposal #57).
+ * Lives inside the document so the app is the source of truth and the
+ * generator can carry approvals across rebuilds (matched by photo-id
+ * signature; geometry drift raises `conflict` instead of silent drift).
+ */
+export interface SpreadReview {
+  /** 'approved' = liked — reproduce on regeneration; absent = unreviewed */
+  status: 'approved';
+  /** ISO timestamp of the approval */
+  reviewedAt: string;
+  /** Set by the generator when a rebuild reproduced the spread with different geometry */
+  conflict?: boolean;
 }
 
 export interface Page {

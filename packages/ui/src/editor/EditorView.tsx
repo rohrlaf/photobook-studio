@@ -38,6 +38,7 @@ import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layou
 import { resolveImageUrl } from '../lib/tauri';
 import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
 import { TooltipButton } from '../components/TooltipButton';
+import type { SpreadReview } from '@photobook/types';
 
 // ============================================================================
 // Props — data comes from the parent App (which loads from Tauri/CLI)
@@ -64,6 +65,7 @@ interface PhotobookDocLike {
   spreads: {
     id: string;
     type?: 'cover' | 'content';
+    review?: SpreadReview;
     pages: {
       id: string;
       number: number;
@@ -111,6 +113,7 @@ function toEditorDoc(doc: PhotobookDocLike): EditorDoc {
     spreads: doc.spreads.map((s) => ({
       id: s.id,
       type: (s as any).type,
+      review: s.review,
       pages: s.pages.map((p) => ({
         id: p.id,
         number: p.number,
@@ -186,6 +189,7 @@ function toAppDoc(editorDoc: EditorDoc, original: PhotobookDocLike): PhotobookDo
     spreads: editorDoc.spreads.map((s, _si) => ({
       id: s.id,
       type: s.type,
+      review: s.review,
       pages: s.pages.map((p, _pi) => {
         return {
           id: p.id,
