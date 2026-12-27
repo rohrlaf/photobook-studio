@@ -138,6 +138,9 @@ export interface SnapLine {
 
 export interface EditorActions {
   setDoc: (doc: EditorDoc) => void;
+  /** Replace the whole doc AND push a history entry (one undo step). Use for
+   *  discrete non-frame actions (e.g. review metadata) that bypass mutateDoc. */
+  setDocWithHistory: (doc: EditorDoc) => void;
   setCurrentSpread: (index: number) => void;
   selectFrame: (frameId: string | null, pageIndex?: number, additive?: boolean) => void;
   addFrame: (pageIndex: number, frame: Omit<EditorFrame, 'id'>) => string;
@@ -424,6 +427,16 @@ export function useEditorState(
         pushHistory(next);
         return next;
       });
+    },
+    [pushHistory],
+  );
+
+  // Whole-doc replacement with a history entry — for discrete actions that
+  // construct the next doc directly instead of mutating a draft.
+  const setDocWithHistory = useCallback(
+    (newDoc: EditorDoc) => {
+      setDoc(newDoc);
+      pushHistory(newDoc);
     },
     [pushHistory],
   );
@@ -1766,6 +1779,7 @@ export function useEditorState(
 
   const actions: EditorActions = {
     setDoc,
+    setDocWithHistory,
     setCurrentSpread,
     selectFrame,
     addFrame,

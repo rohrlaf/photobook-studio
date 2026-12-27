@@ -526,7 +526,7 @@ export function EditorView({
           return rest;
         });
         const newDoc = { ...state.doc, spreads: newSpreads };
-        actions.setDoc(newDoc);
+        actions.setDocWithHistory(newDoc);
         void saveDoc(newDoc).catch(() => showToast('Review cleared in memory — file save failed'));
         return;
       }
@@ -550,7 +550,7 @@ export function EditorView({
         ...state.doc,
         spreads: state.doc.spreads.map((s, i) => (i === index ? { ...s, review } : s)),
       };
-      actions.setDoc(newDoc);
+      actions.setDocWithHistory(newDoc);
       void saveDoc(newDoc).catch(() => showToast('Review applied in memory — file save failed'));
     },
     [state.doc, doc, actions, saveDoc, showToast],

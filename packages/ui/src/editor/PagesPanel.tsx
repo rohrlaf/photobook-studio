@@ -157,7 +157,7 @@ export function PagesPanel({
     newSpreads.splice(newIndex, 0, moved);
     const newDoc: EditorDoc = { ...doc, spreads: newSpreads };
     renumberContentPages(newDoc);
-    actions.setDoc(newDoc);
+    actions.setDocWithHistory(newDoc);
     actions.setCurrentSpread(newIndex);
   };
 
