@@ -12,7 +12,11 @@ import {
   FileText,
   Check,
   AlertTriangle,
+  Eye,
+  X,
+  ClipboardCheck,
 } from 'lucide-react';
+import type { SpreadReview } from '@photobook/types';
 import {
   renumberContentPages,
   type EditorState,
@@ -38,6 +42,8 @@ interface PagesPanelProps {
   state: EditorState;
   actions: EditorActions;
   onRequestDeleteSpread: (index: number) => void;
+  /** Set/clear review metadata on a spread (owned by EditorView: hashing). */
+  onSetReview: (index: number, status: SpreadReview['status'] | null, note?: string) => void;
 }
 
 // Container query units (cqw) let thumbnail text scale with the panel width.
@@ -47,14 +53,40 @@ const SUPPORTS_CQW =
   typeof CSS.supports === 'function' &&
   CSS.supports('font-size', '1cqw');
 
-export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanelProps) {
+// Review status presentation (proposal #57). Green = approved (success),
+// sky = seen (informational), violet = locked (frozen), orange = conflict.
+const REVIEW_STATUS = {
+  seen: { label: 'Seen', icon: Eye, badge: 'bg-sky-600' },
+  approved: { label: 'Approved', icon: Check, badge: 'bg-green-600' },
+  locked: { label: 'Locked', icon: Lock, badge: 'bg-violet-600' },
+} as const;
+
+export function PagesPanel({
+  state,
+  actions,
+  onRequestDeleteSpread,
+  onSetReview,
+}: PagesPanelProps) {
   const { doc, currentSpreadIndex } = state;
   const pageW = doc.pageWidth;
   const pageH = doc.pageHeight;
   const spineW = doc.spineWidth || 20;
   const hasCover = doc.spreads[0]?.type === 'cover';
   const contentSpreads = doc.spreads.filter((s) => s.type !== 'cover').length;
-  const approvedCount = doc.spreads.filter((s) => s.review?.status === 'approved').length;
+  const reviewedCount = doc.spreads.filter((s) => s.review).length;
+  // "Approved only" filter (proposal #57): approved + locked spreads (the
+  // cover always stays visible). Insert zones hide while filtering.
+  const [approvedOnly, setApprovedOnly] = useState(false);
+  const visibleIndexes = doc.spreads
+    .map((_, i) => i)
+    .filter((i) => {
+      if (!approvedOnly) return true;
+      const s = doc.spreads[i];
+      return s.type === 'cover' || s.review?.status === 'approved' || s.review?.status === 'locked';
+    });
+  // Conflict list (proposal #57): geometry changed since review.
+  const conflicts = doc.spreads.map((s, i) => ({ s, i })).filter(({ s }) => s.review?.conflict);
+  const [showConflicts, setShowConflicts] = useState(false);
 
   // Keep the current spread visible in the list when navigating the book
   // (arrow keys, photo-panel jumps, spread moves) and when the panel mounts
@@ -129,28 +161,6 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
     actions.setCurrentSpread(newIndex);
   };
 
-  // Approval lock-in (proposal #57): toggle review metadata on the spread.
-  // Immutable update like moveSpread — setDoc flows through the normal save
-  // path (toAppDoc preserves `review`), so photobook.json carries it and the
-  // generator carries it across rebuilds.
-  const toggleApprove = (index: number) => {
-    const spread = doc.spreads[index];
-    if (!spread || spread.type === 'cover') return;
-    const approved = spread.review?.status === 'approved';
-    const newSpreads = doc.spreads.map((s, i) => {
-      if (i !== index) return s;
-      if (approved) {
-        const { review: _removed, ...rest } = s;
-        return rest;
-      }
-      return {
-        ...s,
-        review: { status: 'approved' as const, reviewedAt: new Date().toISOString() },
-      };
-    });
-    actions.setDoc({ ...doc, spreads: newSpreads });
-  };
-
   return (
     <div className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative">
       {/* Header */}
@@ -161,12 +171,55 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
         <div className="flex items-center gap-2">
           <span className="text-xs text-text-muted">
             {contentSpreads} spreads{hasCover ? ' + cover' : ''}
-            {approvedCount > 0 && (
-              <span className="text-green-500"> · {approvedCount} approved</span>
+            {reviewedCount > 0 && (
+              <span className="text-green-500"> · {reviewedCount} reviewed</span>
             )}
           </span>
+          {conflicts.length > 0 && (
+            <button
+              onClick={() => setShowConflicts((v) => !v)}
+              className="text-[10px] font-medium text-orange-400 hover:text-orange-300 cursor-pointer"
+              title="Spreads whose geometry changed since review — click to list"
+            >
+              {conflicts.length} changed
+            </button>
+          )}
+          <button
+            onClick={() => setApprovedOnly((v) => !v)}
+            className={`text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer ${
+              approvedOnly ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
+            }`}
+            title="Show only approved/locked spreads"
+          >
+            Approved only
+          </button>
         </div>
       </div>
+
+      {/* Conflict list (proposal #57): geometry changed since review */}
+      {showConflicts && conflicts.length > 0 && (
+        <div className="border-b border-border px-3 py-2 flex flex-col gap-1 max-h-40 overflow-auto">
+          {conflicts.map(({ s, i }) => (
+            <div key={s.id} className="flex items-center justify-between gap-2 text-[11px]">
+              <button
+                className="text-text-secondary hover:text-text-primary cursor-pointer truncate text-left"
+                title="Jump to spread"
+                onClick={() => actions.setCurrentSpread(i)}
+              >
+                Pages {s.pages.map((p) => p.number).join('–')} · {s.review?.status}
+                {s.review?.note ? ` · ${s.review.note}` : ''}
+              </button>
+              <button
+                className="text-green-500 hover:text-green-400 cursor-pointer flex-shrink-0"
+                title="Re-approve: accept current geometry, refresh hashes, clear conflict"
+                onClick={() => void onSetReview(i, s.review?.status ?? 'approved')}
+              >
+                Re-approve
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Spreads list with hover insert zones */}
       <div
@@ -175,12 +228,15 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
         onScroll={checkCurrentVisibility}
       >
         {/* Insert zone at the very top (after the mandatory cover, if present) */}
-        <InsertZone
-          onInsert={() => actions.addSpread(hasCover ? 0 : -1)}
-          label={hasCover ? 'Insert first content spread' : 'Insert at beginning'}
-        />
+        {!approvedOnly && (
+          <InsertZone
+            onInsert={() => actions.addSpread(hasCover ? 0 : -1)}
+            label={hasCover ? 'Insert first content spread' : 'Insert at beginning'}
+          />
+        )}
 
-        {doc.spreads.map((spread, index) => {
+        {visibleIndexes.map((index) => {
+          const spread = doc.spreads[index];
           // Numbering counts content spreads only — the cover is unnumbered
           const contentIndex = index - (hasCover ? 1 : 0) + 1;
           return (
@@ -202,13 +258,15 @@ export function PagesPanel({ state, actions, onRequestDeleteSpread }: PagesPanel
                 onDuplicate={() => handleDuplicateSpread(index)}
                 onMoveUp={() => moveSpread(index, 'up')}
                 onMoveDown={() => moveSpread(index, 'down')}
-                onToggleApprove={() => toggleApprove(index)}
+                onSetReview={onSetReview}
               />
               {/* Insert zone after each spread */}
-              <InsertZone
-                onInsert={() => actions.addSpread(index)}
-                label={`Insert after spread ${index + 1}`}
-              />
+              {!approvedOnly && (
+                <InsertZone
+                  onInsert={() => actions.addSpread(index)}
+                  label={`Insert after spread ${index + 1}`}
+                />
+              )}
             </div>
           );
         })}
@@ -282,7 +340,7 @@ interface SpreadCardProps {
   onDuplicate: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
-  onToggleApprove: () => void;
+  onSetReview: PagesPanelProps['onSetReview'];
 }
 
 function SpreadCard({
@@ -302,12 +360,15 @@ function SpreadCard({
   onDuplicate,
   onMoveUp,
   onMoveDown,
-  onToggleApprove,
+  onSetReview,
 }: SpreadCardProps) {
   const [showActions, setShowActions] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewTriggerRef = useRef<HTMLSpanElement | null>(null);
   const isCover = spread.type === 'cover';
-  const approved = spread.review?.status === 'approved';
-  const reviewConflict = !!spread.review?.conflict;
+  const review = spread.review;
+  const reviewConflict = !!review?.conflict;
+  const statusMeta = review ? REVIEW_STATUS[review.status] : null;
   const pageNumbers = spread.pages.map((p) => p.number).join('–');
   // Photos actually placed vs image frames — empty IMAGE frames mean
   // unfinished. Text frames always have content and are never "empty".
@@ -341,22 +402,28 @@ function SpreadCard({
       onMouseLeave={() => setShowActions(false)}
       title={isCover ? 'Wrap-around cover (mandatory): back · spine · front' : undefined}
     >
-      {/* Approval badge — always visible when approved (corner-positioned,
+      {/* Review status badge — always visible when reviewed (corner-positioned,
           like the orange unused marker). Orange = geometry changed since
-          approval (generator conflict flag); re-approve to accept. */}
-      {approved && !isCover && (
+          review (conflict flag); click opens the review popover. */}
+      {review && statusMeta && !isCover && (
         <div
-          className={`absolute top-1 left-1 z-[100] flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white ${
-            reviewConflict ? 'bg-orange-500' : 'bg-green-600'
+          className={`absolute top-1 left-1 z-[100] flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white cursor-pointer ${
+            reviewConflict ? 'bg-orange-500' : statusMeta.badge
           }`}
           title={
             reviewConflict
-              ? 'Geometry changed since approval (rebuild) — use the check button to re-approve'
-              : `Approved ${new Date(spread.review?.reviewedAt ?? '').toLocaleString()}`
+              ? 'Geometry changed since review — open the review popover to re-approve'
+              : `${statusMeta.label} ${new Date(review.reviewedAt).toLocaleString()}${
+                  review.note ? ` — ${review.note}` : ''
+                }`
           }
+          onClick={(e) => {
+            e.stopPropagation();
+            setReviewOpen((v) => !v);
+          }}
         >
-          {reviewConflict ? <AlertTriangle size={10} /> : <Check size={10} />}
-          {reviewConflict ? 'Changed' : 'Approved'}
+          {reviewConflict ? <AlertTriangle size={10} /> : <statusMeta.icon size={10} />}
+          {reviewConflict ? 'Changed' : statusMeta.label}
         </div>
       )}
       {/* Spread thumbnail — panels sized proportionally (spine is narrow) */}
@@ -534,13 +601,15 @@ function SpreadCard({
           frames carry their own zIndex from the document). */}
       {showActions && !isCover && (
         <div className={`absolute top-1 right-1 z-[100] ${overlayBarChrome}`}>
-          <TooltipButton
-            onPress={onToggleApprove}
-            className={`${overlayButtonChrome} ${approved ? overlayButtonActiveChrome : ''}`}
-            title={approved ? 'Remove approval' : 'Approve spread (carried across rebuilds)'}
-          >
-            <Check size={14} />
-          </TooltipButton>
+          <span ref={reviewTriggerRef} className="flex">
+            <TooltipButton
+              onPress={() => setReviewOpen((v) => !v)}
+              className={`${overlayButtonChrome} ${review ? overlayButtonActiveChrome : ''}`}
+              title="Review spread: status, note, hashes (Alt+A approve · Alt+L lock · Alt+S seen)"
+            >
+              <ClipboardCheck size={14} />
+            </TooltipButton>
+          </span>
           <TooltipButton
             onPress={() => {
               // RAC press events stop propagation to parents by default,
@@ -581,6 +650,148 @@ function SpreadCard({
           >
             <FileMinus2 size={14} />
           </TooltipButton>
+        </div>
+      )}
+
+      {/* Review popover (proposal #57) */}
+      {reviewOpen && !isCover && (
+        <ReviewPopover
+          spread={spread}
+          index={index}
+          onSetReview={onSetReview}
+          onClose={() => setReviewOpen(false)}
+          triggerRef={reviewTriggerRef}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// Review Popover — status, note, hashes, conflict state (proposal #57).
+// Click-triggered, positioned next to its trigger, closes on outside click
+// (capture phase, per the ui-ux skill) or the X button.
+// ============================================================================
+
+function ReviewPopover({
+  spread,
+  index,
+  onSetReview,
+  onClose,
+  triggerRef,
+}: {
+  spread: EditorSpread;
+  index: number;
+  onSetReview: PagesPanelProps['onSetReview'];
+  onClose: () => void;
+  triggerRef: React.RefObject<HTMLSpanElement | null>;
+}) {
+  const review = spread.review;
+  const [note, setNote] = useState(review?.note ?? '');
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (popRef.current?.contains(t)) return;
+      if (triggerRef.current?.contains(t)) return; // trigger toggles itself
+      onClose();
+    };
+    window.addEventListener('mousedown', handler, true);
+    return () => window.removeEventListener('mousedown', handler, true);
+  }, [onClose, triggerRef]);
+
+  const status = review?.status;
+  const conflict = !!review?.conflict;
+
+  return (
+    <div
+      ref={popRef}
+      className="absolute top-9 right-1 z-[101] w-60 rounded-md border border-border-light bg-bg-elevated shadow-lg p-2 flex flex-col gap-2"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold text-text-primary">
+          Review · pages {spread.pages.map((p) => p.number).join('–')}
+        </span>
+        <button
+          onClick={onClose}
+          className="text-text-muted hover:text-text-primary cursor-pointer"
+          title="Close"
+        >
+          <X size={12} />
+        </button>
+      </div>
+
+      {/* Status segmented control */}
+      <div className="flex gap-1">
+        {([null, 'seen', 'approved', 'locked'] as const).map((st) => (
+          <button
+            key={String(st)}
+            onClick={() => void onSetReview(index, st)}
+            className={`flex-1 text-[10px] py-1 rounded cursor-pointer ${
+              (st === null ? !status : status === st)
+                ? 'bg-accent text-white'
+                : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+            }`}
+            title={
+              st === null
+                ? 'Clear review metadata'
+                : st === 'seen'
+                  ? 'Mark as seen (Alt+S)'
+                  : st === 'approved'
+                    ? 'Approve — carried across rebuilds (Alt+A)'
+                    : 'Lock — reproduced verbatim on rebuild (Alt+L)'
+            }
+          >
+            {st === null ? 'None' : st[0].toUpperCase() + st.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      {/* Note */}
+      <div className="flex gap-1">
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Note (optional)"
+          className="flex-1 min-w-0 text-[11px] bg-bg-tertiary border border-border rounded px-1.5 py-1 text-text-primary placeholder:text-text-muted outline-none focus:border-accent"
+        />
+        <button
+          onClick={() => void onSetReview(index, status ?? 'seen', note)}
+          className="text-green-500 hover:text-green-400 cursor-pointer px-1"
+          title={status ? 'Save note' : 'Save note (marks as seen)'}
+        >
+          <Check size={13} />
+        </button>
+      </div>
+
+      {/* Meta: timestamps, hashes, conflict state */}
+      {review && (
+        <div className="text-[10px] text-text-muted flex flex-col gap-0.5">
+          <span>Reviewed {new Date(review.reviewedAt).toLocaleString()}</span>
+          {review.buildHash && (
+            <span className="truncate" title={review.buildHash}>
+              build {review.buildHash.slice(0, 12)}…
+            </span>
+          )}
+          {review.geometryHash && (
+            <span className="truncate" title={review.geometryHash}>
+              geometry {review.geometryHash.slice(0, 12)}…
+            </span>
+          )}
+          {conflict && (
+            <button
+              onClick={() => void onSetReview(index, review.status)}
+              className="text-orange-400 hover:text-orange-300 cursor-pointer text-left"
+              title="Accept current geometry: refresh hashes and clear the conflict"
+            >
+              Changed since review — click to re-approve
+            </button>
+          )}
+          {review.status === 'locked' && (
+            <span className="text-violet-400">Locked: reproduced verbatim on rebuild</span>
+          )}
         </div>
       )}
     </div>

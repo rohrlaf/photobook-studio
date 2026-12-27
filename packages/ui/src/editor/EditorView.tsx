@@ -26,6 +26,7 @@ import {
   type EditorDoc,
   type EditorPhoto,
   type EditorFrame,
+  type EditorSpread,
 } from './useEditorState';
 import { EditorCanvas } from './EditorCanvas';
 import { PhotoPanel } from './PhotoPanel';
@@ -38,7 +39,8 @@ import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layou
 import { resolveImageUrl } from '../lib/tauri';
 import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
 import { TooltipButton } from '../components/TooltipButton';
-import type { SpreadReview } from '@photobook/types';
+import type { PinnedFrame, SpreadReview } from '@photobook/types';
+import { buildHash, geometryHash } from '@photobook/core/review';
 
 // ============================================================================
 // Props — data comes from the parent App (which loads from Tauri/CLI)
@@ -462,6 +464,121 @@ export function EditorView({
     },
     [state.photos, state.doc, projectPath, actions],
   );
+
+  // ── Spread review (lock-in, proposal #57) ──
+  // Captures the current frames as pinned geometry for locked spreads.
+  const capturePinnedFrames = (spread: EditorSpread): PinnedFrame[] =>
+    spread.pages.flatMap((p, pi) =>
+      p.frames.map((f) => {
+        const { id: _id, ...rest } = f;
+        return { ...rest, pageIndex: pi } as PinnedFrame;
+      }),
+    );
+
+  /**
+   * Set (or clear, status=null) review metadata on a spread. Hashes are
+   * computed async via WebCrypto; when crypto.subtle is unavailable
+   * (non-secure context) the review still works — hash-based verification
+   * just skips. Re-applying a status refreshes hashes and clears conflict.
+   */
+  const setReview = useCallback(
+    async (index: number, status: SpreadReview['status'] | null, note?: string) => {
+      const spread = state.doc.spreads[index];
+      if (!spread || spread.type === 'cover') return;
+      const existing = spread.review;
+      if (!status) {
+        const newSpreads = state.doc.spreads.map((s, i) => {
+          if (i !== index) return s;
+          const { review: _removed, ...rest } = s;
+          return rest;
+        });
+        actions.setDoc({ ...state.doc, spreads: newSpreads });
+        return;
+      }
+      let gh: string | undefined;
+      let bh: string | undefined;
+      try {
+        gh = await geometryHash(spread);
+        bh = await buildHash(toAppDoc(state.doc, doc));
+      } catch {
+        // crypto.subtle unavailable — review metadata still works.
+      }
+      const review: SpreadReview = {
+        status,
+        reviewedAt: new Date().toISOString(),
+        ...(note !== undefined ? { note } : existing?.note ? { note: existing.note } : {}),
+        ...(gh ? { geometryHash: gh } : {}),
+        ...(bh ? { buildHash: bh } : {}),
+        ...(status === 'locked' ? { pinnedFrames: capturePinnedFrames(spread) } : {}),
+      };
+      actions.setDoc({
+        ...state.doc,
+        spreads: state.doc.spreads.map((s, i) => (i === index ? { ...s, review } : s)),
+      });
+    },
+    [state.doc, doc, actions],
+  );
+
+  // App-load verification (proposal #57): recompute geometryHash for every
+  // reviewed spread once on mount; drift on approved/locked spreads raises
+  // the conflict flag (orange badge + conflict list) instead of silent drift.
+  const verifiedRef = useRef(false);
+  useEffect(() => {
+    if (verifiedRef.current) return;
+    verifiedRef.current = true;
+    (async () => {
+      const conflicted: number[] = [];
+      for (let i = 0; i < state.doc.spreads.length; i++) {
+        const s = state.doc.spreads[i];
+        if (!s.review?.geometryHash || s.review.conflict || s.review.status === 'seen') continue;
+        try {
+          const h = await geometryHash(s);
+          if (h !== s.review.geometryHash) conflicted.push(i);
+        } catch {
+          // crypto.subtle unavailable — skip verification.
+          return;
+        }
+      }
+      if (conflicted.length === 0) return;
+      actions.setDoc({
+        ...state.doc,
+        spreads: state.doc.spreads.map((s, i) =>
+          conflicted.includes(i) && s.review
+            ? { ...s, review: { ...s.review, conflict: true } }
+            : s,
+        ),
+      });
+    })();
+    // Mount-only verification.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Review keyboard shortcuts (Alt+A approve toggle, Alt+L lock toggle,
+  // Alt+S seen toggle) on the current spread. e.code (not e.key) because
+  // Alt+letter produces different characters on macOS.
+  useEffect(() => {
+    const handleReviewKeys = (e: KeyboardEvent) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const idx = state.currentSpreadIndex;
+      const spread = state.doc.spreads[idx];
+      if (!spread || spread.type === 'cover') return;
+      const cur = spread.review?.status;
+      if (e.code === 'KeyA') {
+        e.preventDefault();
+        void setReview(idx, cur === 'approved' ? null : 'approved');
+      } else if (e.code === 'KeyL') {
+        e.preventDefault();
+        void setReview(idx, cur === 'locked' ? null : 'locked');
+      } else if (e.code === 'KeyS') {
+        e.preventDefault();
+        void setReview(idx, cur === 'seen' ? null : 'seen');
+      }
+    };
+    window.addEventListener('keydown', handleReviewKeys);
+    return () => window.removeEventListener('keydown', handleReviewKeys);
+  }, [state.currentSpreadIndex, state.doc.spreads, setReview]);
 
   // ── Save ──
   const handleSave = useCallback(() => {
@@ -915,6 +1032,7 @@ export function EditorView({
                 state={state}
                 actions={actions}
                 onRequestDeleteSpread={setPendingDeleteSpreadIndex}
+                onSetReview={setReview}
               />
             )}
           </div>

@@ -155,13 +155,24 @@ export interface Spread {
  * signature; geometry drift raises `conflict` instead of silent drift).
  */
 export interface SpreadReview {
-  /** 'approved' = liked — reproduce on regeneration; absent = unreviewed */
-  status: 'approved';
-  /** ISO timestamp of the approval */
+  /** absent = unreviewed · 'seen' = looked at · 'approved' = liked · 'locked' = must not change */
+  status: 'seen' | 'approved' | 'locked';
+  /** Free-form note (shown in the review popover) */
+  note?: string;
+  /** ISO timestamp of the last review action */
   reviewedAt: string;
-  /** Set by the generator when a rebuild reproduced the spread with different geometry */
+  /** Hash of the document build at review time — cites an exact build */
+  buildHash?: string;
+  /** Hash of the spread's frame geometry — the conflict-detection input */
+  geometryHash?: string;
+  /** Set when current geometry differs from geometryHash (app load / rebuild) */
   conflict?: boolean;
+  /** Locked spreads only: exact frame geometry to reproduce verbatim on rebuild */
+  pinnedFrames?: PinnedFrame[];
 }
+
+/** A frame snapshot for locked-spread verbatim reproduction (proposal #57). */
+export type PinnedFrame = Omit<Frame, 'id'> & { pageIndex: number };
 
 export interface Page {
   id: string;
