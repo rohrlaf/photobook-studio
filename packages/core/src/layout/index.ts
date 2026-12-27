@@ -838,6 +838,336 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
     margin: 0,
     spacing: 0,
   },
+  // ── Hand-crafted reference book designs ───────────────────────────────
+  // Geometry extracted from a hand-crafted source project (spread
+  // coordinate space, normalized to page-local 0-1) and regularized:
+  // symmetric margins, even gaps, exact shared axes across the gutter.
+  // The staggered grid keeps its signature right-column offset (a
+  // deliberate design, consistent across all source instances).
+  // Canonical metrics: margin 0.075 x / 0.06 y, grid4 block y [0.06, 0.94]
+  // (vertically centered), stack block centered at y 0.5.
+
+  // Staggered 4-grid page — the most-used hand-crafted design. Right
+  // column offset down by 0.1; both columns use even 0.04 gaps; the page
+  // block spans exactly [0.06, 0.94] so it aligns with hero pages.
+  {
+    id: 'grid-4-staggered',
+    name: 'Staggered Grid 4',
+    description:
+      'Four photos in a 2×2 grid with the right column offset down — mirror flips the stagger',
+    category: 'grid',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'duo-top',
+    name: 'Duo Top',
+    description: 'Two portraits side by side, top-aligned with even margins and gap',
+    category: 'grid',
+    photoCount: 2,
+    frames: [
+      { type: 'image', x: 0.075, y: 0.06, width: 0.41, height: 0.467 },
+      { type: 'image', x: 0.515, y: 0.06, width: 0.41, height: 0.467 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'stack-duo',
+    name: 'Stacked Duo',
+    description: 'Two stacked landscapes, centered horizontally and vertically',
+    category: 'grid',
+    photoCount: 2,
+    frames: [
+      { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+      { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'single-large',
+    name: 'Large Single',
+    description: 'One large photo with even margins on all sides',
+    category: 'editorial',
+    photoCount: 1,
+    frames: [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.88 }],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'columns-asymmetric',
+    name: 'Columns Asymmetric',
+    description:
+      'Small photo stack beside one large photo, both spanning the same centered band — mirror swaps the columns',
+    category: 'editorial',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.15, y: 0.24, width: 0.25, height: 0.15 },
+      { type: 'image', x: 0.15, y: 0.425, width: 0.25, height: 0.15 },
+      { type: 'image', x: 0.15, y: 0.61, width: 0.25, height: 0.15 },
+      { type: 'image', x: 0.45, y: 0.24, width: 0.4, height: 0.52 },
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+
+  // Spread designs from the same hand-crafted source. Mirror swaps the
+  // page sides; flip moves top-aligned elements to the bottom.
+  {
+    id: 'spread-duo-top-hero',
+    name: 'Duo Top + Hero (Spread)',
+    description:
+      'Two top-aligned portraits on one page, one large photo on the facing page — shared top edge',
+    category: 'spread',
+    photoCount: 3,
+    frames: [
+      { type: 'image', x: 0.075, y: 0.06, width: 0.41, height: 0.467 },
+      { type: 'image', x: 0.515, y: 0.06, width: 0.41, height: 0.467 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.075, y: 0.06, width: 0.41, height: 0.467 },
+        { type: 'image', x: 0.515, y: 0.06, width: 0.41, height: 0.467 },
+      ],
+      [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.88 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-large-half',
+    name: 'Large + Half (Spread)',
+    description:
+      'One large photo on one page, a half-height band on the facing page — shared top edge; flip moves the band to the bottom',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.88 }],
+    pages: [
+      [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.88 }],
+      [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.43 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-fullbleed-centered',
+    name: 'Full Bleed + Centered (Spread)',
+    description:
+      'Edge-to-edge photo on one page, one centered photo with white space on the facing page',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+      [{ type: 'image', x: 0.255, y: 0.222, width: 0.49, height: 0.556 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-fullbleed-large',
+    name: 'Full Bleed + Large (Spread)',
+    description:
+      'Edge-to-edge photo on one page, one large top-aligned photo on the facing page — shared top edge',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+      [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.64 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-stack-fullbleed',
+    name: 'Stack + Full Bleed (Spread)',
+    description:
+      'Two stacked landscapes on one page, edge-to-edge photo on the facing page — mirror swaps sides',
+    category: 'spread',
+    photoCount: 3,
+    frames: [
+      { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+      { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+        { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+      ],
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-stack-pair',
+    name: 'Stack Pair (Spread)',
+    description: 'Two stacked landscapes on each facing page, both vertically centered',
+    category: 'spread',
+    photoCount: 4,
+    frames: [
+      { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+      { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+        { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+      ],
+      [
+        { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+        { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-hero-grid4',
+    name: 'Hero + Staggered Grid (Spread)',
+    description:
+      'One large photo on one page, staggered 4-grid on the facing page — blocks share top and bottom edges',
+    category: 'spread',
+    photoCount: 5,
+    frames: [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.88 }],
+    pages: [
+      [{ type: 'image', x: 0.075, y: 0.06, width: 0.85, height: 0.88 }],
+      [
+        { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-grid4-pair',
+    name: 'Staggered Grid Pair (Spread)',
+    description: 'Staggered 4-grid on each facing page — 8 photos, identical geometry',
+    category: 'spread',
+    photoCount: 8,
+    frames: [
+      { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+      ],
+      [
+        { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-grid4-stack',
+    name: 'Staggered Grid + Stack (Spread)',
+    description:
+      'Staggered 4-grid on one page, two stacked landscapes on the facing page — both vertically centered',
+    category: 'spread',
+    photoCount: 6,
+    frames: [
+      { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+      { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.065, y: 0.06, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.16, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.065, y: 0.47, width: 0.405, height: 0.37 },
+        { type: 'image', x: 0.53, y: 0.57, width: 0.405, height: 0.37 },
+      ],
+      [
+        { type: 'image', x: 0.205, y: 0.17, width: 0.59, height: 0.3 },
+        { type: 'image', x: 0.205, y: 0.53, width: 0.59, height: 0.3 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-top-band',
+    name: 'Top Band Pair (Spread)',
+    description:
+      'One full-width landscape band at the top of each page, white below — flip moves the bands to the bottom',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0, y: 0.06, width: 1, height: 0.51 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0.06, width: 1, height: 0.51 }],
+      [{ type: 'image', x: 0, y: 0.06, width: 1, height: 0.51 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-top-band-bleed',
+    name: 'Top Band Bleed (Spread)',
+    description:
+      'One full-bleed landscape band at the top of each page (bleeds off the top edge), white below',
+    category: 'spread',
+    photoCount: 2,
+    frames: [{ type: 'image', x: 0, y: 0, width: 1, height: 0.63 }],
+    pages: [
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 0.63 }],
+      [{ type: 'image', x: 0, y: 0, width: 1, height: 0.63 }],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-columns-mirrored',
+    name: 'Mirrored Columns (Spread)',
+    description:
+      'Small photo stack beside one large photo on each page, mirrored across the gutter — both span the same centered band',
+    category: 'spread',
+    photoCount: 8,
+    frames: [
+      { type: 'image', x: 0.15, y: 0.24, width: 0.25, height: 0.15 },
+      { type: 'image', x: 0.15, y: 0.425, width: 0.25, height: 0.15 },
+      { type: 'image', x: 0.15, y: 0.61, width: 0.25, height: 0.15 },
+      { type: 'image', x: 0.45, y: 0.24, width: 0.4, height: 0.52 },
+    ],
+    pages: [
+      [
+        { type: 'image', x: 0.15, y: 0.24, width: 0.25, height: 0.15 },
+        { type: 'image', x: 0.15, y: 0.425, width: 0.25, height: 0.15 },
+        { type: 'image', x: 0.15, y: 0.61, width: 0.25, height: 0.15 },
+        { type: 'image', x: 0.45, y: 0.24, width: 0.4, height: 0.52 },
+      ],
+      [
+        { type: 'image', x: 0.15, y: 0.24, width: 0.4, height: 0.52 },
+        { type: 'image', x: 0.6, y: 0.24, width: 0.25, height: 0.15 },
+        { type: 'image', x: 0.6, y: 0.425, width: 0.25, height: 0.15 },
+        { type: 'image', x: 0.6, y: 0.61, width: 0.25, height: 0.15 },
+      ],
+    ],
+    margin: 0,
+    spacing: 0,
+  },
 ];
 
 export function getTemplate(id: string): LayoutTemplate | undefined {
