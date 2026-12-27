@@ -536,7 +536,7 @@ function SpreadCard({
         <div className={`absolute top-1 right-1 z-[100] ${overlayBarChrome}`}>
           <TooltipButton
             onPress={onToggleApprove}
-            className={approved ? overlayButtonActiveChrome : overlayButtonChrome}
+            className={`${overlayButtonChrome} ${approved ? overlayButtonActiveChrome : ''}`}
             title={approved ? 'Remove approval' : 'Approve spread (carried across rebuilds)'}
           >
             <Check size={14} />
