@@ -176,23 +176,23 @@ export function PagesPanel({
             )}
           </span>
           {conflicts.length > 0 && (
-            <button
-              onClick={() => setShowConflicts((v) => !v)}
+            <TooltipButton
+              onPress={() => setShowConflicts((v) => !v)}
               className="text-[10px] font-medium text-orange-400 hover:text-orange-300 cursor-pointer"
               title="Spreads whose geometry changed since review — click to list"
             >
               {conflicts.length} changed
-            </button>
+            </TooltipButton>
           )}
-          <button
-            onClick={() => setApprovedOnly((v) => !v)}
+          <TooltipButton
+            onPress={() => setApprovedOnly((v) => !v)}
             className={`text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer ${
               approvedOnly ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
             }`}
             title="Show only approved/locked spreads"
           >
             Approved only
-          </button>
+          </TooltipButton>
         </div>
       </div>
 
@@ -201,21 +201,21 @@ export function PagesPanel({
         <div className="border-b border-border px-3 py-2 flex flex-col gap-1 max-h-40 overflow-auto">
           {conflicts.map(({ s, i }) => (
             <div key={s.id} className="flex items-center justify-between gap-2 text-[11px]">
-              <button
+              <TooltipButton
                 className="text-text-secondary hover:text-text-primary cursor-pointer truncate text-left"
                 title="Jump to spread"
-                onClick={() => actions.setCurrentSpread(i)}
+                onPress={() => actions.setCurrentSpread(i)}
               >
                 Pages {s.pages.map((p) => p.number).join('–')} · {s.review?.status}
                 {s.review?.note ? ` · ${s.review.note}` : ''}
-              </button>
-              <button
+              </TooltipButton>
+              <TooltipButton
                 className="text-green-500 hover:text-green-400 cursor-pointer flex-shrink-0"
                 title="Re-approve: accept current geometry, refresh hashes, clear conflict"
-                onClick={() => void onSetReview(i, s.review?.status ?? 'approved')}
+                onPress={() => void onSetReview(i, s.review?.status ?? 'approved')}
               >
                 Re-approve
-              </button>
+              </TooltipButton>
             </div>
           ))}
         </div>
@@ -714,21 +714,21 @@ function ReviewPopover({
         <span className="text-[11px] font-semibold text-text-primary">
           Review · pages {spread.pages.map((p) => p.number).join('–')}
         </span>
-        <button
-          onClick={onClose}
+        <TooltipButton
+          onPress={onClose}
           className="text-text-muted hover:text-text-primary cursor-pointer"
           title="Close"
         >
           <X size={12} />
-        </button>
+        </TooltipButton>
       </div>
 
       {/* Status segmented control */}
       <div className="flex gap-1">
         {([null, 'seen', 'approved', 'locked'] as const).map((st) => (
-          <button
+          <TooltipButton
             key={String(st)}
-            onClick={() => void onSetReview(index, st)}
+            onPress={() => void onSetReview(index, st)}
             className={`flex-1 text-[10px] py-1 rounded cursor-pointer ${
               (st === null ? !status : status === st)
                 ? 'bg-accent text-white'
@@ -745,7 +745,7 @@ function ReviewPopover({
             }
           >
             {st === null ? 'None' : st[0].toUpperCase() + st.slice(1)}
-          </button>
+          </TooltipButton>
         ))}
       </div>
 
@@ -757,13 +757,13 @@ function ReviewPopover({
           placeholder="Note (optional)"
           className="flex-1 min-w-0 text-[11px] bg-bg-tertiary border border-border rounded px-1.5 py-1 text-text-primary placeholder:text-text-muted outline-none focus:border-accent"
         />
-        <button
-          onClick={() => void onSetReview(index, status ?? 'seen', note)}
+        <TooltipButton
+          onPress={() => void onSetReview(index, status ?? 'seen', note)}
           className="text-green-500 hover:text-green-400 cursor-pointer px-1"
           title={status ? 'Save note' : 'Save note (marks as seen)'}
         >
           <Check size={13} />
-        </button>
+        </TooltipButton>
       </div>
 
       {/* Meta: timestamps, hashes, conflict state */}
@@ -781,13 +781,13 @@ function ReviewPopover({
             </span>
           )}
           {conflict && (
-            <button
-              onClick={() => void onSetReview(index, review.status)}
+            <TooltipButton
+              onPress={() => void onSetReview(index, review.status)}
               className="text-orange-400 hover:text-orange-300 cursor-pointer text-left"
               title="Accept current geometry: refresh hashes and clear the conflict"
             >
               Changed since review — click to re-approve
-            </button>
+            </TooltipButton>
           )}
           {review.status === 'locked' && (
             <span className="text-violet-400">Locked: reproduced verbatim on rebuild</span>
