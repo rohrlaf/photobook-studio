@@ -25,6 +25,7 @@ import {
   type EditorActions,
   type EditorSpread,
   type EditorDoc,
+  type EditorFrame,
 } from './useEditorState';
 import {
   overlayBarChrome,
@@ -78,6 +79,11 @@ function buildThumbnailData(
   const ohPt = isCover ? COVER_OVERHANG_PT : 0;
   const panelH = pageH + 2 * ohPt;
   const panelWidth = (pageNumber: number) => (isCover && pageNumber === -1 ? spineW : pageW);
+  // Spread-level frames normalize x/w against the FULL ROW width (their
+  // geometry is in spread coordinates) — unlike page frames, which are
+  // panel-local. The shared SpreadCard renders them in a row-spanning
+  // overlay so a cross-gutter frame stays one continuous image.
+  const rowW = spread.pages.reduce((n, p) => n + panelWidth(p.number), 0);
   return {
     pageWidth: pageW,
     pageHeight: pageH,
@@ -87,67 +93,77 @@ function buildThumbnailData(
       return {
         number: page.number,
         widthPt: pw,
-        frames: page.frames.map((frame): SpreadViewFrame => {
-          // Cover board overhang: edge-touching image frames extend through
-          // it, exactly like the PDF export extends them (no white slivers on
-          // the wrapped board edges). Text frames never extend.
-          let extT = 0;
-          let extB = 0;
-          if (isCover && frame.content.type === 'image') {
-            if (frame.y <= 0.5) extT = ohPt;
-            if (frame.y + frame.height >= pageH - 0.5) extB = ohPt;
-          }
-          const base = {
-            x: (frame.x / pw) * 100,
-            y: ((frame.y + ohPt - extT) / panelH) * 100,
-            w: (frame.width / pw) * 100,
-            h: ((frame.height + extT + extB) / panelH) * 100,
-            rotation: frame.rotation ?? 0,
-            zIndex: frame.zIndex,
-          };
-          if (frame.content.type === 'text') {
-            const c = frame.content;
-            return {
-              ...base,
-              type: 'text',
-              text: c.text,
-              fontSize: c.fontSize ?? 14,
-              fontFamily: c.fontFamily,
-              fontWeight: c.fontWeight,
-              fontStyle: c.fontStyle,
-              color: c.color,
-              textAlign: c.textAlign,
-              // Editor text frames are top-aligned (canvas + PDF export
-              // semantics); the shared TextFrame defaults to middle.
-              verticalAlign: 'top',
-            };
-          }
-          // Image frames (and any other content type, which the panel always
-          // showed as an empty placeholder box).
-          const c = frame.content as {
-            photoId?: string;
-            fit?: string;
-            mirrorX?: boolean;
-            mirrorY?: boolean;
-          };
-          const photo = c.photoId ? photos.find((p) => p.id === c.photoId) : undefined;
-          // Geometry is computed against the extended box so the re-crop
-          // matches the export's re-crop semantics.
-          const geoFrame = extT || extB ? { ...frame, height: frame.height + extT + extB } : frame;
-          return {
-            ...base,
-            type: 'image',
-            src: photo?.thumbnailUrl,
-            geo: photo ? getImageGeometry(geoFrame, photo) : null,
-            contentRotation: getContentRotation(frame),
-            mirrorX: !!c.mirrorX,
-            mirrorY: !!c.mirrorY,
-            fit: c.fit ?? 'fill',
-          };
-        }),
+        frames: page.frames.map((frame) => toThumbFrame(frame, pw)),
       };
     }),
+    ...((spread.frames ?? []).length > 0
+      ? {
+          spreadFrames: (spread.frames ?? []).map((frame) => toThumbFrame(frame, rowW)),
+        }
+      : {}),
   };
+
+  /** Map one frame (page-local or spread-level) to its thumbnail payload.
+   *  `baseW` normalizes x/w: the panel width for page frames, the full row
+   *  width for spread-level frames. */
+  function toThumbFrame(frame: EditorFrame, baseW: number): SpreadViewFrame {
+    // Cover board overhang: edge-touching image frames extend through
+    // it, exactly like the PDF export extends them (no white slivers on
+    // the wrapped board edges). Text frames never extend.
+    let extT = 0;
+    let extB = 0;
+    if (isCover && frame.content.type === 'image') {
+      if (frame.y <= 0.5) extT = ohPt;
+      if (frame.y + frame.height >= pageH - 0.5) extB = ohPt;
+    }
+    const base = {
+      x: (frame.x / baseW) * 100,
+      y: ((frame.y + ohPt - extT) / panelH) * 100,
+      w: (frame.width / baseW) * 100,
+      h: ((frame.height + extT + extB) / panelH) * 100,
+      rotation: frame.rotation ?? 0,
+      zIndex: frame.zIndex,
+    };
+    if (frame.content.type === 'text') {
+      const c = frame.content;
+      return {
+        ...base,
+        type: 'text',
+        text: c.text,
+        fontSize: c.fontSize ?? 14,
+        fontFamily: c.fontFamily,
+        fontWeight: c.fontWeight,
+        fontStyle: c.fontStyle,
+        color: c.color,
+        textAlign: c.textAlign,
+        // Editor text frames are top-aligned (canvas + PDF export
+        // semantics); the shared TextFrame defaults to middle.
+        verticalAlign: 'top',
+      };
+    }
+    // Image frames (and any other content type, which the panel always
+    // showed as an empty placeholder box).
+    const c = frame.content as {
+      photoId?: string;
+      fit?: string;
+      mirrorX?: boolean;
+      mirrorY?: boolean;
+    };
+    const photo = c.photoId ? photos.find((p) => p.id === c.photoId) : undefined;
+    // Geometry is computed against the extended box so the re-crop
+    // matches the export's re-crop semantics.
+    const geoFrame = extT || extB ? { ...frame, height: frame.height + extT + extB } : frame;
+    return {
+      ...base,
+      type: 'image',
+      src: photo?.thumbnailUrl,
+      geo: photo ? getImageGeometry(geoFrame, photo) : null,
+      contentRotation: getContentRotation(frame),
+      mirrorX: !!c.mirrorX,
+      mirrorY: !!c.mirrorY,
+      fit: c.fit ?? 'fill',
+    };
+  }
 }
 
 export function PagesPanel({

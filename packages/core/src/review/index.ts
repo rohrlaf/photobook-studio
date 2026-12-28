@@ -19,26 +19,33 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
  * Canonical geometry string for a spread: every frame's identity + rect +
  * content-relevant fields, in page order. Text frames include their text;
  * image frames include photoId, fit, and pan/zoom content transform.
+ *
+ * Spread-level frames (Spread.frames) are appended under a `spreadFrames`
+ * key ONLY when present — the output for spreads without them is byte-identical
+ * to the pre-spread-frames format, so existing geometryHash values stored in
+ * reviewed documents stay valid (no false conflict flags after upgrading).
  */
-export function canonicalGeometryString(spread: { pages: { frames: any[] }[] }): string {
-  return JSON.stringify(
-    spread.pages.map((p) =>
-      p.frames.map((f: any) => [
-        f.type,
-        f.content?.photoId ?? f.content?.text ?? null,
-        r2(f.x),
-        r2(f.y),
-        r2(f.width),
-        r2(f.height),
-        f.rotation ?? 0,
-        f.zIndex ?? 0,
-        f.content?.fit ?? null,
-        f.content?.contentScale ?? null,
-        f.content?.offsetX ?? null,
-        f.content?.offsetY ?? null,
-      ]),
-    ),
-  );
+export function canonicalGeometryString(spread: {
+  pages: { frames: any[] }[];
+  frames?: any[];
+}): string {
+  const entry = (f: any) => [
+    f.type,
+    f.content?.photoId ?? f.content?.text ?? null,
+    r2(f.x),
+    r2(f.y),
+    r2(f.width),
+    r2(f.height),
+    f.rotation ?? 0,
+    f.zIndex ?? 0,
+    f.content?.fit ?? null,
+    f.content?.contentScale ?? null,
+    f.content?.offsetX ?? null,
+    f.content?.offsetY ?? null,
+  ];
+  const pages = spread.pages.map((p) => p.frames.map(entry));
+  const spreadFrames = (spread.frames ?? []).map(entry);
+  return JSON.stringify(spreadFrames.length > 0 ? { pages, spreadFrames } : pages);
 }
 
 export async function sha256Hex(s: string): Promise<string> {
@@ -48,7 +55,10 @@ export async function sha256Hex(s: string): Promise<string> {
     .join('');
 }
 
-export async function geometryHash(spread: { pages: { frames: any[] }[] }): Promise<string> {
+export async function geometryHash(spread: {
+  pages: { frames: any[] }[];
+  frames?: any[];
+}): Promise<string> {
   return sha256Hex(canonicalGeometryString(spread));
 }
 

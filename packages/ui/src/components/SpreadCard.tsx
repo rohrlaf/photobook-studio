@@ -156,10 +156,18 @@ export function SpreadCard({
   // Card mode keeps the mat/padding/shadow chrome unless `bare`; panel mode
   // is chrome-free by construction — the row aspectRatio IS the layout and
   // the embedder (editor Pages panel) supplies its own container chrome.
+  // position:relative on every variant: the spread-frames overlay below
+  // anchors to the row.
   const rowStyle: CSSProperties = panelMode
-    ? { display: 'flex', gap: 2, width: '100%', aspectRatio: `${rowW} / ${rowH}` }
+    ? {
+        display: 'flex',
+        gap: 2,
+        width: '100%',
+        aspectRatio: `${rowW} / ${rowH}`,
+        position: 'relative',
+      }
     : bare
-      ? { display: 'flex', gap: 2, width: '100%' }
+      ? { display: 'flex', gap: 2, width: '100%', position: 'relative' }
       : {
           display: 'flex',
           gap: 2,
@@ -167,7 +175,15 @@ export function SpreadCard({
           background: 'light-dark(#d4d4d4, #3a3a3a)',
           borderRadius: 4,
           boxShadow: '0 1px 4px rgba(0,0,0,0.25)',
+          position: 'relative',
         };
+
+  // Spread-level frames render in an overlay spanning the WHOLE row (above
+  // the pages), so a cross-gutter frame is one continuous image — the page
+  // gap does not cut it. Their x/w percentages are row-relative (unlike page
+  // frames, which are panel-relative). Card mode's 2px mat padding shifts
+  // the row content, so the overlay insets by the same amount there.
+  const spreadOverlayInset = !panelMode && !bare ? 2 : 0;
 
   return (
     <div style={rowStyle}>
@@ -224,6 +240,32 @@ export function SpreadCard({
           </div>
         );
       })}
+
+      {/* Spread-level frames — one continuous frame across the gutter,
+          above the page frames (same order as the PDF export). */}
+      {data.spreadFrames && data.spreadFrames.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            left: spreadOverlayInset,
+            top: spreadOverlayInset,
+            right: spreadOverlayInset,
+            bottom: spreadOverlayInset,
+            pointerEvents: 'none',
+            containerType: 'inline-size',
+          }}
+        >
+          {data.spreadFrames.map((f, i) =>
+            f.type === 'image' ? (
+              <div key={i} style={frameStyle(f)}>
+                <ImageFrame f={f} pageWidth={rowW} pageHeight={rowH} />
+              </div>
+            ) : (
+              <TextFrame key={i} f={f} pageWidth={rowW} />
+            ),
+          )}
+        </div>
+      )}
     </div>
   );
 }

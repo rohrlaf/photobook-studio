@@ -68,6 +68,8 @@ interface PhotobookDocLike {
     id: string;
     type?: 'cover' | 'content';
     review?: SpreadReview;
+    /** Spread-level frames (spread coordinates) — optional, see Spread.frames */
+    frames?: AppFrameLike[];
     pages: {
       id: string;
       number: number;
@@ -104,6 +106,49 @@ interface EditorViewProps {
 // Convert app doc format → editor format
 // ============================================================================
 
+type AppFrameLike = {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation?: number;
+  zIndex?: number;
+  content: any;
+  constraints?: any;
+};
+
+function toEditorFrame(f: AppFrameLike): EditorFrame {
+  return {
+    id: f.id,
+    type: f.type as EditorFrame['type'],
+    x: f.x,
+    y: f.y,
+    width: f.width,
+    height: f.height,
+    rotation: f.rotation ?? 0,
+    zIndex: f.zIndex ?? 0,
+    content: f.content,
+    constraints: f.constraints,
+  };
+}
+
+function toAppFrame(f: EditorFrame): AppFrameLike {
+  return {
+    id: f.id,
+    type: f.type,
+    x: f.x,
+    y: f.y,
+    width: f.width,
+    height: f.height,
+    rotation: f.rotation,
+    zIndex: f.zIndex,
+    content: f.content,
+    constraints: f.constraints,
+  };
+}
+
 function toEditorDoc(doc: PhotobookDocLike): EditorDoc {
   return {
     title: doc.meta.title,
@@ -118,21 +163,11 @@ function toEditorDoc(doc: PhotobookDocLike): EditorDoc {
       id: s.id,
       type: (s as any).type,
       review: s.review,
+      frames: s.frames?.map(toEditorFrame),
       pages: s.pages.map((p) => ({
         id: p.id,
         number: p.number,
-        frames: p.frames.map((f) => ({
-          id: f.id,
-          type: f.type as EditorFrame['type'],
-          x: f.x,
-          y: f.y,
-          width: f.width,
-          height: f.height,
-          rotation: f.rotation ?? 0,
-          zIndex: f.zIndex ?? 0,
-          content: f.content,
-          constraints: f.constraints,
-        })),
+        frames: p.frames.map(toEditorFrame),
       })),
     })),
   };
@@ -159,6 +194,22 @@ function derivePlacements(
           list.push({ pageNumber: p.number, pageId: p.id, spreadId: s.id, frameId: f.id });
           map.set(photoId, list);
         }
+      }
+    }
+    // Spread-level frames belong to the spread, not a page — the placement
+    // cites the spread's first page so "is this photo used?" queries work.
+    for (const f of s.frames ?? []) {
+      const photoId = (f.content as any)?.photoId;
+      if (f.type === 'image' && photoId) {
+        const first = s.pages?.[0];
+        const list = map.get(photoId) ?? [];
+        list.push({
+          pageNumber: first?.number ?? 0,
+          pageId: first?.id,
+          spreadId: s.id,
+          frameId: f.id,
+        });
+        map.set(photoId, list);
       }
     }
   }
@@ -194,22 +245,12 @@ function toAppDoc(editorDoc: EditorDoc, original: PhotobookDocLike): PhotobookDo
       id: s.id,
       type: s.type,
       review: s.review,
+      ...(s.frames ? { frames: s.frames.map(toAppFrame) } : {}),
       pages: s.pages.map((p, _pi) => {
         return {
           id: p.id,
           number: p.number,
-          frames: p.frames.map((f) => ({
-            id: f.id,
-            type: f.type,
-            x: f.x,
-            y: f.y,
-            width: f.width,
-            height: f.height,
-            rotation: f.rotation,
-            zIndex: f.zIndex,
-            content: f.content,
-            constraints: f.constraints,
-          })),
+          frames: p.frames.map(toAppFrame),
         };
       }),
     })),
@@ -471,13 +512,20 @@ export function EditorView({
 
   // ── Spread review (lock-in, proposal #57) ──
   // Captures the current frames as pinned geometry for locked spreads.
-  const capturePinnedFrames = (spread: EditorSpread): PinnedFrame[] =>
-    spread.pages.flatMap((p, pi) =>
+  // Spread-level frames pin with scope:'spread' (no pageIndex — their
+  // geometry is already in spread coordinates).
+  const capturePinnedFrames = (spread: EditorSpread): PinnedFrame[] => [
+    ...spread.pages.flatMap((p, pi) =>
       p.frames.map((f) => {
         const { id: _id, ...rest } = f;
         return { ...rest, pageIndex: pi } as PinnedFrame;
       }),
-    );
+    ),
+    ...(spread.frames ?? []).map((f) => {
+      const { id: _id, ...rest } = f;
+      return { ...rest, scope: 'spread' } as PinnedFrame;
+    }),
+  ];
 
   // ── Toast — transient feedback (layout saved, save failures, etc.) ──
   const [toast, setToast] = useState<string | null>(null);

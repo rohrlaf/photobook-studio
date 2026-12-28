@@ -447,3 +447,91 @@ describe('COLS (row-layout artifact)', () => {
     expect(v.length).toBe(0);
   });
 });
+
+describe('spread-level frames (Spread.frames)', () => {
+  it('audits a cross-gutter panorama as ONE clean frame — no false per-page flags', () => {
+    const doc = makeDoc();
+    // Landscape photo whose aspect matches the full-spread frame
+    // (2*604 x 782 -> ar 1.545): zero crop, orientation match, ~276 dpi
+    // (above the 240 pano target).
+    const photo = makePhoto('pano', 4640, 3000);
+    addPhoto(doc, photo);
+    addSpread(doc);
+    const spread = doc.spreads[doc.spreads.length - 1];
+    // One spread frame spanning both pages; pages carry NO page frames.
+    spread.frames = [makeFrame('pano-f', photo.id, 0, 0, 2 * PW, PH)];
+    expect(auditDocument(doc)).toEqual([]);
+  });
+
+  it('flags ORIENT when a portrait photo sits in a landscape spread frame', () => {
+    const doc = makeDoc();
+    const photo = makePhoto('portrait', 3000, 4000); // ar 0.75
+    addPhoto(doc, photo);
+    addSpread(doc);
+    const spread = doc.spreads[doc.spreads.length - 1];
+    spread.frames = [makeFrame('f', photo.id, 0, 0, 2 * PW, PH)];
+    const v = auditDocument(doc).filter((x) => x.code === 'ORIENT');
+    expect(v.length).toBe(1);
+    expect(v[0].page).toBe(spread.pages[0].number);
+  });
+
+  it('flags CROP above the cap for a spread frame (honest evaluation, no pano exemption)', () => {
+    const doc = makeDoc();
+    const photo = makePhoto('wide', 6000, 3000); // ar 2.0 vs frame ar 1.545 -> ~23% crop
+    addPhoto(doc, photo);
+    addSpread(doc);
+    const spread = doc.spreads[doc.spreads.length - 1];
+    spread.frames = [makeFrame('f', photo.id, 0, 0, 2 * PW, PH)];
+    const codes = auditDocument(doc).map((x) => x.code);
+    expect(codes).toContain('CROP');
+    expect(codes).not.toContain('ORIENT'); // both landscape
+    expect(codes).not.toContain('DPI'); // ~276 dpi >= 240 pano target
+  });
+
+  it('uses the pano dpi threshold for wide spread frames, 300 for narrow ones', () => {
+    const doc = makeDoc();
+    // Spread A: full-spread frame, photo at ~276 dpi — passes the 240 pano bar.
+    const photoA = makePhoto('panoA', 4640, 3000);
+    addPhoto(doc, photoA);
+    addSpread(doc);
+    const spreadA = doc.spreads[doc.spreads.length - 1];
+    spreadA.frames = [makeFrame('fA', photoA.id, 0, 0, 2 * PW, PH)];
+    // Spread B: narrow spread frame (<= 1.5 page widths -> NOT a pano), photo
+    // at ~270 dpi — fails the regular 300 bar.
+    const photoB = makePhoto('panoB', 3000, 2932); // ar ~1.023 = frame ar
+    addPhoto(doc, photoB);
+    addSpread(doc);
+    const spreadB = doc.spreads[doc.spreads.length - 1];
+    spreadB.frames = [makeFrame('fB', photoB.id, 100, 0, 800, PH)];
+    const dpi = auditDocument(doc).filter((x) => x.code === 'DPI');
+    expect(dpi.length).toBe(1);
+    expect(dpi[0].page).toBe(spreadB.pages[0].number);
+    expect(dpi[0].message).toContain('300');
+  });
+
+  it('does not flag BLANK for a page covered only by a spread frame', () => {
+    const doc = makeDoc();
+    const photo = makePhoto('half', 3000, 3000);
+    addPhoto(doc, photo);
+    addSpread(doc);
+    const spread = doc.spreads[doc.spreads.length - 1];
+    // Covers only the LEFT page (x 0..PW); the right page stays empty.
+    spread.frames = [makeFrame('f', photo.id, 0, 0, PW, PH)];
+    const blank = auditDocument(doc).filter((x) => x.code === 'BLANK');
+    // Right page (number 2) is genuinely empty -> flagged; left page (number
+    // 1) is covered by the spread frame -> not flagged (and page 1 is exempt
+    // anyway).
+    expect(blank.map((b) => b.page)).toEqual([spread.pages[1].number]);
+  });
+
+  it('flags TINY spread frames against the spread area', () => {
+    const doc = makeDoc();
+    const photo = makePhoto('big', 3000, 3000);
+    addPhoto(doc, photo);
+    addSpread(doc);
+    const spread = doc.spreads[doc.spreads.length - 1];
+    spread.frames = [makeFrame('f', photo.id, 100, 100, 100, 100)];
+    const codes = auditDocument(doc).map((x) => x.code);
+    expect(codes).toContain('TINY');
+  });
+});

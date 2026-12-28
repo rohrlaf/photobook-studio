@@ -585,3 +585,140 @@ describe('exportPdf transparent PNG flatten', () => {
     }
   }, 30000);
 });
+
+describe('computeFrameExtension — spread coordinates', () => {
+  it('extends a full-spread frame at the outer cut edges only', () => {
+    const frame = { x: 0, y: 0, width: 2 * TRIM_W, height: TRIM_H };
+    const ext = computeFrameExtension(
+      frame,
+      2 * TRIM_W,
+      TRIM_H,
+      { left: true, right: true, top: true, bottom: true },
+      BLEED,
+    );
+    expect(ext).toEqual({ extL: BLEED, extR: BLEED, extT: BLEED, extB: BLEED });
+  });
+
+  it('never extends a frame crossing the gutter — the gutter is a fold, not a cut', () => {
+    const frame = { x: TRIM_W - 100, y: 100, width: 200, height: 200 };
+    const ext = computeFrameExtension(
+      frame,
+      2 * TRIM_W,
+      TRIM_H,
+      { left: true, right: true, top: true, bottom: true },
+      BLEED,
+    );
+    expect(ext).toEqual({ extL: 0, extR: 0, extT: 0, extB: 0 });
+  });
+});
+
+describe('exportPdf spread-level frames', () => {
+  const TRIM_W2 = 300;
+  const TRIM_H2 = 400;
+
+  async function makeProjectDir(): Promise<string> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'photobook-spreadframe-test-'));
+    const photosDir = path.join(dir, 'photos');
+    fs.mkdirSync(photosDir, { recursive: true });
+    // 3000x2000 (ar 1.5) — exact fit for a 600x400pt full-spread frame at 360 dpi
+    await sharp({
+      create: { width: 3000, height: 2000, channels: 3, background: { r: 90, g: 120, b: 160 } },
+    })
+      .jpeg()
+      .toFile(path.join(photosDir, 'pano.jpg'));
+    return dir;
+  }
+
+  function makeDoc(): PhotobookDocument {
+    return {
+      version: '1.0',
+      meta: {
+        title: 'Spread Frame Test',
+        created: new Date().toISOString(),
+        modified: new Date().toISOString(),
+      },
+      page: { width: TRIM_W2, height: TRIM_H2, bleed: BLEED, facingPages: true },
+      hasCover: true,
+      spineWidth: 41,
+      collections: [
+        {
+          id: 'c1',
+          name: 'Test',
+          path: 'photos',
+          photos: [
+            {
+              id: 'p1',
+              path: 'photos/pano.jpg',
+              filename: 'pano.jpg',
+              width: 3000,
+              height: 2000,
+              aspectRatio: 1.5,
+              collectionId: 'c1',
+              placements: [],
+            },
+          ],
+        },
+      ],
+      spreads: [
+        {
+          id: 'spread-cover',
+          type: 'cover',
+          pages: [{ id: 'page-back', number: 0, frames: [] }],
+        },
+        {
+          id: 'spread-1',
+          pages: [
+            { id: 'page-1', number: 1, frames: [] },
+            { id: 'page-2', number: 2, frames: [] },
+          ],
+          // ONE spread frame across the gutter — no page frames at all.
+          frames: [
+            {
+              id: 'sf1',
+              type: 'image',
+              x: 0,
+              y: 0,
+              width: 2 * TRIM_W2,
+              height: TRIM_H2,
+              rotation: 0,
+              zIndex: 0,
+              content: { type: 'image', photoId: 'p1', fit: 'fill' },
+            },
+          ],
+        },
+      ],
+    } as unknown as PhotobookDocument;
+  }
+
+  it('renders the spread frame as one continuous image in spreads mode', async () => {
+    const dir = await makeProjectDir();
+    try {
+      const result = await exportPdf(dir, makeDoc(), { outputDir: dir, spreads: true });
+      expect(result.warnings).toEqual([]);
+      const pdf = await PDFDocument.load(fs.readFileSync(result.innerPath));
+      expect(pdf.getPageCount()).toBe(1);
+      const size = pdf.getPage(0).getSize();
+      expect(size.width).toBeCloseTo(2 * TRIM_W2 + 2 * BLEED, 1);
+      expect(size.height).toBeCloseTo(TRIM_H2 + 2 * BLEED, 1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('renders each page its own clipped portion in single-page mode', async () => {
+    const dir = await makeProjectDir();
+    try {
+      const result = await exportPdf(dir, makeDoc(), { outputDir: dir });
+      expect(result.warnings).toEqual([]);
+      const pdf = await PDFDocument.load(fs.readFileSync(result.innerPath));
+      expect(pdf.getPageCount()).toBe(2);
+      for (let i = 0; i < 2; i++) {
+        const size = pdf.getPage(i).getSize();
+        expect(size.width).toBeCloseTo(TRIM_W2 + 2 * BLEED, 1);
+        expect(size.height).toBeCloseTo(TRIM_H2 + 2 * BLEED, 1);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

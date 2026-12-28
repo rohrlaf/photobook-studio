@@ -83,7 +83,9 @@ const HANDLE_CURSORS: Record<ResizeHandle, string> = {
 interface EditorCanvasProps {
   state: EditorState;
   actions: EditorActions;
-  currentSpread: { id: string; type?: 'cover' | 'content'; pages: EditorPage[] } | undefined;
+  currentSpread:
+    | { id: string; type?: 'cover' | 'content'; pages: EditorPage[]; frames?: EditorFrame[] }
+    | undefined;
   onDropPhoto: (photoId: string, pageIndex: number, x: number, y: number) => void;
   highlightedFrameId?: string | null;
   /** Notifies the parent when crop (photo reposition) mode activates/deactivates */
@@ -3225,6 +3227,139 @@ export function EditorCanvas({
             </div>
           );
         })}
+
+        {/* Spread-level frames (Spread.frames) — ONE frame spanning both
+            pages across the gutter, rendered as a single continuous image
+            above the page frames (same paint order as the PDF export).
+            RENDER-ONLY in this PR: pointer-events none, no selection /
+            move / resize / crop — that interaction is a follow-up (the
+            editor's action layer is page-index-threaded throughout).
+            zIndex 4: above idle page frames (z 0-2), below the gutter
+            shadow (z 5) and all frame chrome (z 90+). */}
+        {currentSpread.frames && currentSpread.frames.length > 0 && (
+          <div
+            className="absolute pointer-events-none"
+            style={{ left: 0, top: 0, width: spreadW, height: spreadH, zIndex: 4 }}
+          >
+            {currentSpread.frames
+              .slice()
+              .sort((a, b) => a.zIndex - b.zIndex)
+              .map((frame) => {
+                const u = PT_TO_PX * scale;
+                const photo =
+                  frame.content.type === 'image'
+                    ? state.photos.find((p) => p.id === (frame.content as any).photoId)
+                    : undefined;
+                const geo = photo ? getImageGeometry(frame, photo) : null;
+                return (
+                  <div
+                    key={frame.id}
+                    data-spread-frame-id={frame.id}
+                    className="absolute box-border"
+                    style={{
+                      left: frame.x * u,
+                      top: ohPx + frame.y * u,
+                      width: frame.width * u,
+                      height: frame.height * u,
+                      overflow: 'hidden',
+                      zIndex: frame.zIndex,
+                      transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
+                    }}
+                  >
+                    {frame.content.type === 'image' &&
+                      (() => {
+                        const content = frame.content;
+                        const src = content.src ?? photo?.thumbnailUrl;
+                        if (!src) {
+                          return (
+                            <div className="w-full h-full flex items-center justify-center bg-[#f0f0f0]">
+                              <ImageIcon size={24} className="text-text-muted" />
+                            </div>
+                          );
+                        }
+                        if (geo) {
+                          // Same shared geometry math as page frames, PDF
+                          // export and spread cards — one continuous crop.
+                          return (
+                            <img
+                              src={src}
+                              className="absolute select-none"
+                              style={rotatedImgStyle(
+                                geo,
+                                u,
+                                getContentRotation(frame),
+                                !!(frame.content as any).mirrorX,
+                                !!(frame.content as any).mirrorY,
+                              )}
+                              draggable={false}
+                              onError={() => handleImgError(frame.id, src)}
+                            />
+                          );
+                        }
+                        // Fallback (stretch / invalid dims): classic object-fit
+                        return (
+                          <img
+                            src={src}
+                            className="absolute inset-0 w-full h-full"
+                            style={{
+                              objectFit:
+                                content.fit === 'fill'
+                                  ? 'cover'
+                                  : content.fit === 'fit'
+                                    ? 'contain'
+                                    : 'fill',
+                              objectPosition: 'center center',
+                            }}
+                            draggable={false}
+                            onError={() => handleImgError(frame.id, src)}
+                          />
+                        );
+                      })()}
+                    {frame.content.type === 'text' &&
+                      (() => {
+                        // Same layout math as page-frame text and the PDF
+                        // export: 3pt padding, baseline pad + 0.9em,
+                        // line-height 1.3 — scaled with zoom.
+                        const c = frame.content as any;
+                        const fontSizePt = c.fontSize ?? 14;
+                        const padPt = 3;
+                        const lineHeightPt = fontSizePt * 1.3;
+                        const align = (c.textAlign ?? 'left') as 'left' | 'center' | 'right';
+                        const lines = String(c.text ?? '').split('\n');
+                        return (
+                          <div
+                            className="overflow-hidden w-full h-full relative"
+                            style={{ color: c.color ?? '#1a1a1a' }}
+                          >
+                            {lines.map((line, i) => (
+                              <div
+                                key={i}
+                                style={{
+                                  position: 'absolute',
+                                  top: (padPt + i * lineHeightPt) * u,
+                                  left: padPt * u,
+                                  right: padPt * u,
+                                  textAlign: align,
+                                  fontSize: fontSizePt * u,
+                                  lineHeight: `${lineHeightPt * u}px`,
+                                  fontFamily: c.fontFamily ?? 'Inter',
+                                  fontWeight: c.fontWeight ?? 'normal',
+                                  fontStyle: c.fontStyle ?? 'normal',
+                                  whiteSpace: 'pre-wrap',
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                {line}
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                  </div>
+                );
+              })}
+          </div>
+        )}
 
         {/* Union bbox of a multi-selection — outline around the OUTER edges
             of all selected frames (may span the gutter). Visual only: it

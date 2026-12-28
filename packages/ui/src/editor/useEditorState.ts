@@ -84,6 +84,13 @@ export interface EditorSpread {
   id: string;
   type?: 'cover' | 'content'; // cover spreads have 3 panels, content spreads have 2 pages
   pages: EditorPage[];
+  /**
+   * Spread-level frames (Spread.frames in the file format) — one frame
+   * spanning both pages across the gutter. Geometry is in SPREAD
+   * coordinates (x from the spread's left edge). Render-only in the editor
+   * so far: selection/move/resize/crop of spread frames is a follow-up.
+   */
+  frames?: EditorFrame[];
   /** Editorial review metadata (approval lock-in) — preserved through load/save */
   review?: SpreadReview;
 }

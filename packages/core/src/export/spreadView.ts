@@ -70,6 +70,16 @@ export interface SpreadViewData {
    */
   rowHeightPt?: number;
   pages: SpreadViewPage[];
+  /**
+   * Spread-level frames (Spread.frames) — one frame spanning both pages
+   * across the gutter, rendered as a single continuous image ABOVE the page
+   * frames (same order as the PDF export). Unlike page frames, x/w are
+   * normalized against the FULL ROW width (sum of panel widths), y/h against
+   * the row height — the card renders them in an overlay spanning the whole
+   * row, so the image is continuous across the gutter gap. Absent when the
+   * spread has no spread-level frames.
+   */
+  spreadFrames?: SpreadViewFrame[];
 }
 
 function findPhoto(doc: PhotobookDocument, photoId: string): Photo | null {
@@ -92,75 +102,96 @@ export async function buildSpreadViewData(
   resolveImage: (photo: Photo) => Promise<string | null>,
 ): Promise<SpreadViewData> {
   const { width, height } = doc.page;
+
+  /** Map one frame to its view payload. `baseX`/`baseW` normalize x/w
+   *  (page frames: against the page width; spread frames: against the full
+   *  row width) — y/h always normalize against the page height. */
+  const toViewFrame = async (
+    frame: Spread['pages'][number]['frames'][number],
+    baseX: number,
+    baseW: number,
+  ): Promise<SpreadViewFrame | null> => {
+    const base = {
+      x: (frame.x / baseX) * 100,
+      y: (frame.y / height) * 100,
+      w: (frame.width / baseW) * 100,
+      h: (frame.height / height) * 100,
+      rotation: frame.rotation ?? 0,
+      zIndex: frame.zIndex,
+    };
+    if (frame.content.type === 'image') {
+      const content = frame.content as {
+        photoId: string;
+        fit?: string;
+        rotation?: number;
+        mirrorX?: boolean;
+        mirrorY?: boolean;
+      };
+      const photo = findPhoto(doc, content.photoId);
+      if (!photo) return null;
+      const src = await resolveImage(photo);
+      if (!src) return null;
+      return {
+        ...base,
+        type: 'image',
+        src,
+        geo: getImageGeometry(frame, photo),
+        contentRotation: getContentRotation(content),
+        mirrorX: !!content.mirrorX,
+        mirrorY: !!content.mirrorY,
+        fit: content.fit ?? 'fill',
+      };
+    }
+    if (frame.content.type === 'text') {
+      const content = frame.content as {
+        text: string;
+        fontSize?: number;
+        fontFamily?: string;
+        fontWeight?: string;
+        fontStyle?: string;
+        color?: string;
+        textAlign?: string;
+        verticalAlign?: string;
+      };
+      return {
+        ...base,
+        type: 'text',
+        text: content.text,
+        fontSize: content.fontSize ?? 14,
+        fontFamily: content.fontFamily,
+        fontWeight: content.fontWeight,
+        fontStyle: content.fontStyle,
+        color: content.color,
+        textAlign: content.textAlign,
+        verticalAlign: content.verticalAlign,
+      };
+    }
+    return null;
+  };
+
   const pages = await Promise.all(
     spread.pages.map(async (page) => {
-      const frames = await Promise.all(
-        page.frames.map(async (frame): Promise<SpreadViewFrame | null> => {
-          const base = {
-            x: (frame.x / width) * 100,
-            y: (frame.y / height) * 100,
-            w: (frame.width / width) * 100,
-            h: (frame.height / height) * 100,
-            rotation: frame.rotation ?? 0,
-            zIndex: frame.zIndex,
-          };
-          if (frame.content.type === 'image') {
-            const content = frame.content as {
-              photoId: string;
-              fit?: string;
-              rotation?: number;
-              mirrorX?: boolean;
-              mirrorY?: boolean;
-            };
-            const photo = findPhoto(doc, content.photoId);
-            if (!photo) return null;
-            const src = await resolveImage(photo);
-            if (!src) return null;
-            return {
-              ...base,
-              type: 'image',
-              src,
-              geo: getImageGeometry(frame, photo),
-              contentRotation: getContentRotation(content),
-              mirrorX: !!content.mirrorX,
-              mirrorY: !!content.mirrorY,
-              fit: content.fit ?? 'fill',
-            };
-          }
-          if (frame.content.type === 'text') {
-            const content = frame.content as {
-              text: string;
-              fontSize?: number;
-              fontFamily?: string;
-              fontWeight?: string;
-              fontStyle?: string;
-              color?: string;
-              textAlign?: string;
-              verticalAlign?: string;
-            };
-            return {
-              ...base,
-              type: 'text',
-              text: content.text,
-              fontSize: content.fontSize ?? 14,
-              fontFamily: content.fontFamily,
-              fontWeight: content.fontWeight,
-              fontStyle: content.fontStyle,
-              color: content.color,
-              textAlign: content.textAlign,
-              verticalAlign: content.verticalAlign,
-            };
-          }
-          return null;
-        }),
-      );
+      const frames = await Promise.all(page.frames.map((f) => toViewFrame(f, width, width)));
       return {
         number: page.number,
         frames: frames.filter((f): f is SpreadViewFrame => f !== null),
       };
     }),
   );
-  return { pageWidth: width, pageHeight: height, pages };
+
+  // Spread-level frames: normalized against the full row width so the card's
+  // row-spanning overlay renders them continuous across the gutter.
+  const rowWidth = spread.pages.length * width;
+  const spreadFrames = (
+    await Promise.all((spread.frames ?? []).map((f) => toViewFrame(f, rowWidth, rowWidth)))
+  ).filter((f): f is SpreadViewFrame => f !== null);
+
+  return {
+    pageWidth: width,
+    pageHeight: height,
+    pages,
+    ...(spreadFrames.length > 0 ? { spreadFrames } : {}),
+  };
 }
 
 /**
