@@ -25,6 +25,8 @@ export interface SpreadViewFrame {
   h: number;
   /** Frame rotation in degrees (clockwise) */
   rotation: number;
+  /** Z-order (higher = on top) */
+  zIndex?: number;
   /** Image frames only */
   src?: string;
   /** Explicit photo rect in pt, frame-local — null when the fit needs the
@@ -50,12 +52,23 @@ export interface SpreadViewFrame {
 export interface SpreadViewPage {
   number: number;
   frames: SpreadViewFrame[];
+  /**
+   * Panel width in points when panels of a spread differ (cover spine is
+   * narrow). Embedders size panels proportionally to this; frame percentages
+   * are normalized against it by the builder. Absent = data.pageWidth.
+   */
+  widthPt?: number;
 }
 
 export interface SpreadViewData {
   /** Page dimensions in points (both pages of a spread share them) */
   pageWidth: number;
   pageHeight: number;
+  /**
+   * Row height in points when it differs from pageHeight (cover panels extend
+   * through the board overhang). Absent = pageHeight.
+   */
+  rowHeightPt?: number;
   pages: SpreadViewPage[];
 }
 
@@ -89,6 +102,7 @@ export async function buildSpreadViewData(
             w: (frame.width / width) * 100,
             h: (frame.height / height) * 100,
             rotation: frame.rotation ?? 0,
+            zIndex: frame.zIndex,
           };
           if (frame.content.type === 'image') {
             const content = frame.content as {
