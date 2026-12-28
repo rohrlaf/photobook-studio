@@ -446,6 +446,9 @@ function App() {
   // the button's Saving…/Saved ✓ feedback so a click always confirms.
   const editorSaveRef = useRef<(() => void | Promise<void>) | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  // Editor reports unsaved internal changes here (review actions auto-save
+  // and clear it; photo/spread edits keep it set until explicit Save).
+  const [editorDirty, setEditorDirty] = useState(false);
   const handleHeaderSave = async () => {
     if (saveState !== 'idle') return;
     setSaveState('saving');
@@ -499,6 +502,7 @@ function App() {
         onReload={handleReload}
         saveState={saveState}
         syncHasChanges={syncStatus?.has_changes}
+        dirty={view === 'editor' && editorDirty}
       />
 
       {/* Error banner */}
@@ -562,6 +566,7 @@ function App() {
             onRegisterSave={(fn) => {
               editorSaveRef.current = fn;
             }}
+            onDirtyChange={setEditorDirty}
           />
         )}
 

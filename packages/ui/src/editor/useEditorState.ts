@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useMemo } from 'react';
 // Browser-safe subpath import — see layouts.ts for why the core barrel must
 // not be imported from UI code (it drags sharp/pdf-lib into the browser bundle).
 import { assignPhotosToSlots, dpiForSlot } from '@photobook/core/layout';
+import type { SpreadReview } from '@photobook/types';
 import { getNextTemplate, type LayoutTemplate, type LayoutSlot } from './layouts';
 
 // Minimum effective print dpi for auto-placed photos (Saal Digital target).
@@ -83,6 +84,8 @@ export interface EditorSpread {
   id: string;
   type?: 'cover' | 'content'; // cover spreads have 3 panels, content spreads have 2 pages
   pages: EditorPage[];
+  /** Editorial review metadata (approval lock-in) — preserved through load/save */
+  review?: SpreadReview;
 }
 
 export interface EditorDoc {
@@ -135,6 +138,9 @@ export interface SnapLine {
 
 export interface EditorActions {
   setDoc: (doc: EditorDoc) => void;
+  /** Replace the whole doc AND push a history entry (one undo step). Use for
+   *  discrete non-frame actions (e.g. review metadata) that bypass mutateDoc. */
+  setDocWithHistory: (doc: EditorDoc) => void;
   setCurrentSpread: (index: number) => void;
   selectFrame: (frameId: string | null, pageIndex?: number, additive?: boolean) => void;
   addFrame: (pageIndex: number, frame: Omit<EditorFrame, 'id'>) => string;
@@ -421,6 +427,16 @@ export function useEditorState(
         pushHistory(next);
         return next;
       });
+    },
+    [pushHistory],
+  );
+
+  // Whole-doc replacement with a history entry — for discrete actions that
+  // construct the next doc directly instead of mutating a draft.
+  const setDocWithHistory = useCallback(
+    (newDoc: EditorDoc) => {
+      setDoc(newDoc);
+      pushHistory(newDoc);
     },
     [pushHistory],
   );
@@ -1763,6 +1779,7 @@ export function useEditorState(
 
   const actions: EditorActions = {
     setDoc,
+    setDocWithHistory,
     setCurrentSpread,
     selectFrame,
     addFrame,

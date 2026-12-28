@@ -13,6 +13,10 @@
     "./layout": {
       "types": "./dist/layout/index.d.ts",
       "import": "./dist/layout/index.js"
+    },
+    "./review": {
+      "types": "./dist/review/index.d.ts",
+      "import": "./dist/review/index.js"
     }
   },
   "scripts": {
@@ -26,7 +30,7 @@
     "@pdf-lib/fontkit": "^1.1.1",
     "@photobook/print": "workspace:*",
     "@photobook/types": "workspace:*",
-    "fast-xml-parser": "^5.12.1",
+    "fast-xml-parser": "^5.12.2",
     "jszip": "^3.10.0",
     "pdf-lib": "^1.17.1",
     "sharp": "^0.35.6",

@@ -144,7 +144,35 @@ export interface Spread {
   pages: Page[];
   /** Optional background color or image */
   background?: Background;
+  /** Editorial review metadata (approval lock-in) — travels with the file */
+  review?: SpreadReview;
 }
+
+/**
+ * Editorial review metadata for a spread (lock-in list, proposal #57).
+ * Lives inside the document so the app is the source of truth and the
+ * generator can carry approvals across rebuilds (matched by photo-id
+ * signature; geometry drift raises `conflict` instead of silent drift).
+ */
+export interface SpreadReview {
+  /** absent = unreviewed · 'seen' = looked at · 'approved' = liked · 'locked' = must not change */
+  status: 'seen' | 'approved' | 'locked';
+  /** Free-form note (shown in the review popover) */
+  note?: string;
+  /** ISO timestamp of the last review action */
+  reviewedAt: string;
+  /** Hash of the document build at review time — cites an exact build */
+  buildHash?: string;
+  /** Hash of the spread's frame geometry — the conflict-detection input */
+  geometryHash?: string;
+  /** Set when current geometry differs from geometryHash (app load / rebuild) */
+  conflict?: boolean;
+  /** Locked spreads only: exact frame geometry to reproduce verbatim on rebuild */
+  pinnedFrames?: PinnedFrame[];
+}
+
+/** A frame snapshot for locked-spread verbatim reproduction (proposal #57). */
+export type PinnedFrame = Omit<Frame, 'id'> & { pageIndex: number };
 
 export interface Page {
   id: string;

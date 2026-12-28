@@ -39,6 +39,8 @@ interface AppHeaderProps {
   onReload?: () => void;
   saveState?: 'idle' | 'saving' | 'saved';
   syncHasChanges?: boolean;
+  /** Unsaved editor changes — highlights the Save button (orange = attention) */
+  dirty?: boolean;
 }
 
 export function AppHeader({
@@ -50,6 +52,7 @@ export function AppHeader({
   onReload,
   saveState = 'idle',
   syncHasChanges,
+  dirty = false,
 }: AppHeaderProps) {
   const navItems: NavItem[] = [
     { id: 'projects', label: 'Projects', icon: <FolderOpen size={18} /> },
@@ -136,7 +139,9 @@ export function AppHeader({
               className={`flex items-center gap-2 px-3 h-9 rounded-md text-sm cursor-pointer transition-colors ${
                 saveState === 'saved'
                   ? 'bg-accent/20 border border-accent text-accent'
-                  : 'bg-bg-elevated border border-border-light text-text-primary hover:bg-border-light'
+                  : dirty
+                    ? 'bg-orange-500/10 border border-orange-400 text-orange-400 hover:bg-orange-500/20'
+                    : 'bg-bg-elevated border border-border-light text-text-primary hover:bg-border-light'
               }`}
             >
               {saveState === 'saving' ? (
@@ -149,6 +154,9 @@ export function AppHeader({
               <span>
                 {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}
               </span>
+              {dirty && saveState === 'idle' && (
+                <span className="w-1.5 h-1.5 rounded-full bg-orange-400 flex-shrink-0" />
+              )}
             </Button>
           )}
         </div>
