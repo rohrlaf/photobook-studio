@@ -138,6 +138,9 @@ importers:
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
+      rolldown:
+        specifier: 1.6.0
+        version: 1.6.0
       typescript:
         specifier: ^7.1.2
         version: 7.1.2
