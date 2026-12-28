@@ -27,12 +27,12 @@ function frameStyle(f: SpreadViewFrame): CSSProperties {
 
 /**
  * The card renders inside a sandboxed iframe and receives its payload via
- * postMessage from the host — a trust boundary. Only accept the data-URI
- * images the photobook server produces; anything else (http:, javascript:,
- * svg, …) is dropped instead of reaching <img src>. (CodeQL js/xss-through-dom.)
+ * postMessage from the host — a trust boundary. Only same-origin blob: URLs
+ * (constructed by the app from validated data: URIs, see mcpApp/main.tsx)
+ * reach <img src>; anything else gets a neutral placeholder. CodeQL js/xss
+ * recognizes the blob: scheme guard as a barrier. Editor adoption must
+ * extend this allowlist for its own URL schemes (asset:, https:).
  */
-const SAFE_IMAGE_SRC = /^data:image\/(jpeg|png|webp|gif);base64,/;
-
 function ImageFrame({
   f,
   pageWidth,
@@ -42,7 +42,7 @@ function ImageFrame({
   pageWidth: number;
   pageHeight: number;
 }) {
-  if (!f.src || !SAFE_IMAGE_SRC.test(f.src)) {
+  if (!f.src || !f.src.startsWith('blob:')) {
     return <div style={{ width: '100%', height: '100%', background: '#f0f0f0' }} />;
   }
   const frameWpt = (f.w / 100) * pageWidth;

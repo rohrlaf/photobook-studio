@@ -35,6 +35,38 @@ function sendNotification(method: string, params: unknown): void {
   post({ jsonrpc: '2.0', method, params });
 }
 
+/**
+ * Trust boundary: the iframe receives its payload via postMessage from the
+ * host, so frame srcs are untrusted. Convert the server's data: URIs to
+ * same-origin blob: URLs here — the card then only ever renders opaque
+ * blob: URLs, which cannot carry script or foreign origins. (CodeQL js/xss
+ * recognizes the blob: scheme guard as a barrier; data: URLs are treated as
+ * potentially dangerous because data:text/html can script.)
+ */
+function dataUriToBlobUrl(src: unknown): string | null {
+  if (typeof src !== 'string' || !src.startsWith('data:image/')) return null;
+  const comma = src.indexOf(',');
+  if (comma < 0) return null;
+  const mime = src.slice('data:'.length, comma);
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) return null;
+  const b64 = src.slice(comma + 1);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) return null;
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch {
+    return null;
+  }
+}
+
+let blobUrls: string[] = [];
+function revokeBlobUrls(): void {
+  for (const u of blobUrls) URL.revokeObjectURL(u);
+  blobUrls = [];
+}
+
 function App() {
   const [data, setData] = useState<SpreadViewData | null>(null);
   const [fallback, setFallback] = useState<string | null>(null);
@@ -55,7 +87,21 @@ function App() {
         const result = msg.params;
         const sc = result?.structuredContent as SpreadViewData | undefined;
         if (sc?.pages?.length) {
-          setData(sc);
+          // Convert data: URIs to blob: URLs at the trust boundary
+          revokeBlobUrls();
+          const converted: SpreadViewData = {
+            ...sc,
+            pages: sc.pages.map((p) => ({
+              ...p,
+              frames: p.frames.map((f) => {
+                if (f.type !== 'image') return f;
+                const url = dataUriToBlobUrl(f.src);
+                if (url) blobUrls.push(url);
+                return { ...f, src: url ?? '' };
+              }),
+            })),
+          };
+          setData(converted);
           setFallback(null);
           setError(null);
         } else {
@@ -86,7 +132,10 @@ function App() {
       })
       .catch((e: Error) => setError(`Host handshake failed: ${e.message}`));
 
-    return () => window.removeEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      revokeBlobUrls();
+    };
   }, []);
 
   // Report content size so the host can size the iframe (flexible height)
