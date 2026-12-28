@@ -47,8 +47,16 @@ function frameStyle(f: SpreadViewFrame): CSSProperties {
  * data:, javascript:, file: and arbitrary schemes stay rejected: data: URLs
  * can carry active content (the original XSS fix — data: URIs are converted
  * to blob: at the postMessage boundary, never rendered raw) and unknown
- * schemes must never reach <img src>. CodeQL js/xss recognizes the
- * startsWith scheme guards as a barrier — keep them inline on the src flow.
+ * schemes must never reach <img src>.
+ *
+ * Guard shape matters for CodeQL: js/xss only treats a `startsWith` test as
+ * a barrier (PrefixStringSanitizer) for uses DOMINATED by that test's
+ * positive outcome. A compound `&&`/`||` condition over several schemes
+ * dominates nothing, so each scheme below gets its own positive branch that
+ * dominates its render call. (The js/client-side-unvalidated-url-redirection
+ * query only recognizes hostname-restricting prefixes like
+ * `https://example.com/` and flags any scheme-only allowlist on URL sinks —
+ * a known false positive for <img src>, which never navigates.)
  */
 function ImageFrame({
   f,
@@ -60,12 +68,18 @@ function ImageFrame({
   pageHeight: number;
 }) {
   const src = f.src ?? '';
-  if (!src.startsWith('blob:') && !src.startsWith('asset:') && !src.startsWith('https:')) {
-    return <div style={{ width: '100%', height: '100%', background: '#f0f0f0' }} />;
-  }
   const frameWpt = (f.w / 100) * pageWidth;
   const frameHpt = (f.h / 100) * pageHeight;
 
+  // Scheme allowlist — one positive branch per scheme, each dominating its
+  // render call (see the note above).
+  if (src.startsWith('blob:')) return renderImage(src, f, frameWpt, frameHpt);
+  if (src.startsWith('asset:')) return renderImage(src, f, frameWpt, frameHpt);
+  if (src.startsWith('https:')) return renderImage(src, f, frameWpt, frameHpt);
+  return <div style={{ width: '100%', height: '100%', background: '#f0f0f0' }} />;
+}
+
+function renderImage(src: string, f: SpreadViewFrame, frameWpt: number, frameHpt: number) {
   if (f.geo) {
     // Explicit geometry — same rect math as the editor canvas and PDF export
     const r = rotatedImgRect(f.geo, f.contentRotation ?? 0, f.mirrorX, f.mirrorY);
