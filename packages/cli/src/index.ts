@@ -21,6 +21,10 @@ import {
   getPhotoStats,
   countContentPages,
   formatPlacements,
+  auditDocument,
+  formatAuditReport,
+  parseLocationMapping,
+  summarizeViolations,
 } from '@photobook/core';
 
 const program = new Command();
@@ -539,6 +543,70 @@ program
       }
 
       process.exit(result.valid ? 0 : 1);
+    } catch (error) {
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
+      process.exit(1);
+    }
+  });
+
+// ============================================================================
+// audit — Deterministic quality audit
+// ============================================================================
+
+program
+  .command('audit')
+  .description(
+    'Run the deterministic quality audit: print dpi, fill-crop, orientation, margins, gaps, voids, whitespace, tiny frames, blank pages, cross-gutter axis, collection purity, repeated layouts',
+  )
+  .argument('<project-dir>', 'Project directory containing photobook.json')
+  .option('--mapping <path>', 'JSON location mapping (filename -> bin) enabling the PURITY check')
+  .option('--json', 'Machine-readable JSON output instead of the human report')
+  .action(async (projectDir: string, options) => {
+    try {
+      const resolved = path.resolve(projectDir);
+      if (!(await isProject(resolved))) {
+        console.error(chalk.red(`Error: Not a photobook project: ${resolved}`));
+        process.exit(1);
+      }
+
+      const doc = await loadProject(resolved);
+
+      let locations: Record<string, string> | undefined;
+      if (options.mapping) {
+        const raw: unknown = JSON.parse(fs.readFileSync(path.resolve(options.mapping), 'utf-8'));
+        locations = parseLocationMapping(raw);
+      }
+
+      // Same core module as the photobook_audit MCP tool and
+      // scripts/audit-book.mjs — the three can never drift apart. Like the
+      // MCP tool, this command is pure computation over the loaded document:
+      // no processes are spawned (CodeQL-driven rule).
+      const violations = auditDocument(doc, { locations });
+
+      if (options.json) {
+        console.log(
+          JSON.stringify(
+            {
+              clean: violations.length === 0,
+              summary: {
+                byCode: summarizeViolations(violations),
+                spreadsChecked: doc.spreads.filter((s) => s.type !== 'cover').length,
+              },
+              findings: violations,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        // Sort by code, then page: the report reads as a per-check fix-list.
+        const grouped = [...violations].sort(
+          (a, b) => a.code.localeCompare(b.code) || a.page - b.page,
+        );
+        console.log(formatAuditReport(doc, grouped));
+      }
+
+      process.exit(violations.length === 0 ? 0 : 1);
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : error);
       process.exit(1);
