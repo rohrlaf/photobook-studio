@@ -379,9 +379,9 @@ export function EditorView({
   // ←/→ and ↑/↓ (vertical sidebar metaphor) plus PageUp/PageDown cycle
   // spreads (cover included), Home/End jump to first/last. Canvas panning
   // stays on wheel/trackpad. Skips form fields and modified shortcuts
-  // (Ctrl+Z etc. are handled in EditorCanvas).
-  // TODO(later): context-sensitive arrows — nudge selected frame, pan photo
-  // inside frame while crop/reposition mode is active (see PLAN.md).
+  // (Ctrl+Z etc. are handled in EditorCanvas). Context-sensitive arrows
+  // live in EditorCanvas: nudge the selected frame, or pan the photo inside
+  // the frame while crop/reposition mode is active.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -394,9 +394,10 @@ export function EditorView({
       )
         return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // Arrows nudge the selected frame (EditorCanvas handler) — never also
-      // turn pages while a frame is selected (PowerPoint-style model:
-      // Tab cycles frames, arrows nudge).
+      // Arrows nudge the selected frame — or pan the photo inside it in
+      // crop mode (EditorCanvas handler) — never also turn pages while a
+      // frame is selected (PowerPoint-style model: Tab cycles frames,
+      // arrows nudge).
       if (e.key.startsWith('Arrow') && getSelectedFrame()) return;
       const last = state.doc.spreads.length - 1;
       const cur = state.currentSpreadIndex;

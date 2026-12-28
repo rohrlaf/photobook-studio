@@ -1591,8 +1591,11 @@ export function EditorCanvas({
         }
       } else if (e.key.startsWith('Arrow') && selectedFrames.length && !insideKey) {
         // Keyboard fine-positioning: arrows nudge the selection by 1pt,
-        // Shift+arrows by 10pt. One undo entry per burst of key presses
-        // (transaction ends after 600ms idle).
+        // Shift+arrows by 10pt. While crop mode is active on the selected
+        // frame, arrows pan the photo content inside the frame instead
+        // (same document writes as drag-to-pan: bakeAnchor + offsetX/Y).
+        // One undo entry per burst of key presses (transaction ends after
+        // 600ms idle).
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
         const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
@@ -1602,7 +1605,18 @@ export function EditorCanvas({
           actions.beginTransaction();
           nudgeTxActiveRef.current = true;
         }
-        actions.nudgeSelection(dx, dy);
+        const cropId = editingFrameId && editingFrameId === selectedFrameId ? editingFrameId : null;
+        const cropFrame = cropId
+          ? state.doc.spreads[state.currentSpreadIndex]?.pages[selectedPageIndex]?.frames.find(
+              (f) => f.id === cropId,
+            )
+          : undefined;
+        if (cropId && cropFrame && cropFrame.content.type === 'image') {
+          bakeAnchor(cropFrame, selectedPageIndex);
+          actions.panContent(selectedPageIndex, cropId, dx, dy);
+        } else {
+          actions.nudgeSelection(dx, dy);
+        }
         if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
         nudgeTimerRef.current = setTimeout(() => {
           // actionsRef (not the captured actions): the timer fires after
@@ -1633,6 +1647,7 @@ export function EditorCanvas({
     cancelEditMode,
     swapDrag,
     openMenu,
+    bakeAnchor,
     state.doc,
     state.currentSpreadIndex,
   ]);
