@@ -155,8 +155,8 @@ export interface Spread {
  * signature; geometry drift raises `conflict` instead of silent drift).
  */
 export interface SpreadReview {
-  /** absent = unreviewed · 'seen' = looked at · 'approved' = liked · 'locked' = must not change */
-  status: 'seen' | 'approved' | 'locked';
+  /** absent = unreviewed · 'seen' = looked at · 'approved' = liked · 'locked' = must not change · 'rework' = redo in next rebuild (marker, not an approval) */
+  status: 'seen' | 'approved' | 'locked' | 'rework';
   /** Free-form note (shown in the review popover) */
   note?: string;
   /** ISO timestamp of the last review action */

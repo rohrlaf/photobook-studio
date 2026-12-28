@@ -13,6 +13,7 @@ import {
   Check,
   AlertTriangle,
   Eye,
+  Wrench,
   X,
   ClipboardCheck,
 } from 'lucide-react';
@@ -44,11 +45,13 @@ interface PagesPanelProps {
 }
 
 // Review status presentation (proposal #57). Green = approved (success),
-// sky = seen (informational), violet = locked (frozen), orange = conflict.
+// sky = seen (informational), violet = locked (frozen), orange = needs
+// attention (rework marker / geometry conflict).
 const REVIEW_STATUS = {
   seen: { label: 'Seen', icon: Eye, badge: 'bg-sky-600' },
   approved: { label: 'Approved', icon: Check, badge: 'bg-green-600' },
   locked: { label: 'Locked', icon: Lock, badge: 'bg-violet-600' },
+  rework: { label: 'Rework', icon: Wrench, badge: 'bg-orange-600' },
 } as const;
 
 /**
@@ -158,7 +161,8 @@ export function PagesPanel({
   const spineW = doc.spineWidth || 20;
   const hasCover = doc.spreads[0]?.type === 'cover';
   const contentSpreads = doc.spreads.filter((s) => s.type !== 'cover').length;
-  const reviewedCount = doc.spreads.filter((s) => s.review).length;
+  // 'rework' is a to-do marker, not a review — it never counts as reviewed.
+  const reviewedCount = doc.spreads.filter((s) => s.review && s.review.status !== 'rework').length;
   // "Approved only" filter (proposal #57): approved + locked spreads (the
   // cover always stays visible). Insert zones hide while filtering.
   const [approvedOnly, setApprovedOnly] = useState(false);
@@ -565,7 +569,7 @@ function SpreadCard({
             <TooltipButton
               onPress={() => setReviewOpen((v) => !v)}
               className={`${overlayButtonChrome} ${review ? overlayButtonActiveChrome : ''}`}
-              title="Review spread: status, note, hashes (Alt+A approve · Alt+L lock · Alt+S seen)"
+              title="Review spread: status, note, hashes (Alt+A approve · Alt+L lock · Alt+S seen · Alt+R rework)"
             >
               <ClipboardCheck size={14} />
             </TooltipButton>
@@ -685,7 +689,7 @@ function ReviewPopover({
 
       {/* Status segmented control */}
       <div className="flex gap-1">
-        {([null, 'seen', 'approved', 'locked'] as const).map((st) => (
+        {([null, 'seen', 'approved', 'locked', 'rework'] as const).map((st) => (
           <TooltipButton
             key={String(st)}
             onPress={() => void onSetReview(index, st)}
@@ -701,7 +705,9 @@ function ReviewPopover({
                   ? 'Mark as seen (Alt+S)'
                   : st === 'approved'
                     ? 'Approve — carried across rebuilds (Alt+A)'
-                    : 'Lock — reproduced verbatim on rebuild (Alt+L)'
+                    : st === 'locked'
+                      ? 'Lock — reproduced verbatim on rebuild (Alt+L)'
+                      : 'Rework — redo this spread in the next rebuild (Alt+R)'
             }
           >
             {st === null ? 'None' : st[0].toUpperCase() + st.slice(1)}
@@ -751,6 +757,9 @@ function ReviewPopover({
           )}
           {review.status === 'locked' && (
             <span className="text-violet-400">Locked: reproduced verbatim on rebuild</span>
+          )}
+          {review.status === 'rework' && (
+            <span className="text-orange-400">Rework: redo this spread in the next rebuild</span>
           )}
         </div>
       )}

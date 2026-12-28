@@ -560,6 +560,8 @@ export function EditorView({
   // App-load verification (proposal #57): recompute geometryHash for every
   // reviewed spread once on mount; drift on approved/locked spreads raises
   // the conflict flag (orange badge + conflict list) instead of silent drift.
+  // 'seen' and 'rework' are skipped — neither pins geometry ('rework'
+  // explicitly anticipates change in the next rebuild).
   const verifiedRef = useRef(false);
   useEffect(() => {
     if (verifiedRef.current) return;
@@ -568,7 +570,14 @@ export function EditorView({
       const conflicted: number[] = [];
       for (let i = 0; i < state.doc.spreads.length; i++) {
         const s = state.doc.spreads[i];
-        if (!s.review?.geometryHash || s.review.conflict || s.review.status === 'seen') continue;
+        if (
+          !s.review?.geometryHash ||
+          s.review.conflict ||
+          s.review.status === 'seen' ||
+          s.review.status === 'rework'
+        ) {
+          continue;
+        }
         try {
           const h = await geometryHash(s);
           if (h !== s.review.geometryHash) conflicted.push(i);
@@ -596,8 +605,8 @@ export function EditorView({
   }, []);
 
   // Review keyboard shortcuts (Alt+A approve toggle, Alt+L lock toggle,
-  // Alt+S seen toggle) on the current spread. e.code (not e.key) because
-  // Alt+letter produces different characters on macOS.
+  // Alt+S seen toggle, Alt+R rework toggle) on the current spread. e.code
+  // (not e.key) because Alt+letter produces different characters on macOS.
   useEffect(() => {
     const handleReviewKeys = (e: KeyboardEvent) => {
       if (!e.altKey || e.metaKey || e.ctrlKey) return;
@@ -616,6 +625,9 @@ export function EditorView({
       } else if (e.code === 'KeyS') {
         e.preventDefault();
         void setReview(idx, cur === 'seen' ? null : 'seen');
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        void setReview(idx, cur === 'rework' ? null : 'rework');
       }
     };
     window.addEventListener('keydown', handleReviewKeys);
