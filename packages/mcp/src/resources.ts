@@ -11,7 +11,8 @@ import {
 } from '@photobook/core';
 
 import { listPrintServices } from '@photobook/print';
-import type { McpContext } from './tools.js';
+import { SPREAD_VIEWER_RESOURCE_URI, type McpContext } from './tools.js';
+import * as fs from 'fs';
 
 export function registerResources(server: McpServer, ctx: McpContext) {
   server.registerResource(
@@ -155,6 +156,42 @@ export function registerResources(server: McpServer, ctx: McpContext) {
             uri: 'photobook://print-services',
             mimeType: 'application/json',
             text: JSON.stringify(services, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  // MCP Apps UI resource: renders photobook_show_spread results as an
+  // interactive card. The HTML is the React app bundle built by
+  // build-app.mjs (self-contained: inline JS/CSS, data-URI images — no
+  // external domains, so the host CSP stays default-deny).
+  server.registerResource(
+    'spread-viewer',
+    SPREAD_VIEWER_RESOURCE_URI,
+    {
+      title: 'Spread Viewer',
+      description: 'Interactive spread preview card (MCP Apps UI resource)',
+      mimeType: 'text/html;profile=mcp-app',
+    },
+    async () => {
+      let html: string;
+      try {
+        html = await fs.promises.readFile(
+          new URL('./spread-viewer.html', import.meta.url),
+          'utf-8',
+        );
+      } catch {
+        html =
+          '<!doctype html><body style="font-family:sans-serif;padding:12px">Spread viewer not built — run <code>pnpm --filter @photobook/mcp build</code>.</body>';
+      }
+      return {
+        contents: [
+          {
+            uri: SPREAD_VIEWER_RESOURCE_URI,
+            mimeType: 'text/html;profile=mcp-app',
+            text: html,
+            _meta: { ui: { csp: {} } },
           },
         ],
       };

@@ -1,5 +1,12 @@
 import type { EditorFrame, EditorPhoto } from './useEditorState';
 import type { CSSProperties } from 'react';
+import {
+  effectiveAnchor as coreEffectiveAnchor,
+  getContentRotation as coreGetContentRotation,
+  getImageGeometry as coreGetImageGeometry,
+  rotatedImgRect,
+  type ImageGeometryRect,
+} from '@photobook/core/geometry';
 
 /**
  * Cover board overhang in points — cover panels extend this far above and
@@ -24,9 +31,11 @@ export const SPINE_FOLD_PT: Record<string, number> = {
 /** Content rotation of an image frame's photo (0/90/180/270), normalized. */
 export function getContentRotation(frame: EditorFrame): number {
   if (frame.content.type !== 'image') return 0;
-  const r = (frame.content as any).rotation ?? 0;
-  return ((r % 360) + 360) % 360;
+  // rotation is an editor extension field not declared on the content type
+  return coreGetContentRotation(frame.content as { rotation?: number });
 }
+
+export type ImageGeometry = ImageGeometryRect;
 
 /**
  * CSS style for the <img> element so that AFTER rotating it by `rot` degrees
@@ -34,7 +43,7 @@ export function getContentRotation(frame: EditorFrame): number {
  * For 90/270 the unrotated element dims are swapped accordingly.
  * Mirroring flips the displayed content about the img center in DISPLAY
  * space (applied after rotation, matching the PDF export's post-rotate
- * flop/flip).
+ * flop/flip). Math lives in core (shared with PDF export and MCP Apps).
  */
 export function rotatedImgStyle(
   geo: ImageGeometry,
@@ -43,118 +52,40 @@ export function rotatedImgStyle(
   mirrorX = false,
   mirrorY = false,
 ): CSSProperties {
-  const cx = (geo.left + geo.width / 2) * u;
-  const cy = (geo.top + geo.height / 2) * u;
-  const swap = rot === 90 || rot === 270;
-  const w = (swap ? geo.height : geo.width) * u;
-  const h = (swap ? geo.width : geo.height) * u;
-  const transform =
-    mirrorX || mirrorY
-      ? `scale(${mirrorX ? -1 : 1}, ${mirrorY ? -1 : 1})${rot ? ` rotate(${rot}deg)` : ''}`
-      : rot
-        ? `rotate(${rot}deg)`
-        : undefined;
+  const r = rotatedImgRect(geo, rot, mirrorX, mirrorY);
   return {
-    left: cx - w / 2,
-    top: cy - h / 2,
-    width: w,
-    height: h,
+    left: r.left * u,
+    top: r.top * u,
+    width: r.width * u,
+    height: r.height * u,
     maxWidth: 'none',
-    transform,
+    transform: r.transform,
     transformOrigin: 'center center',
   };
 }
 
 /**
- * Explicit geometry of a photo inside its frame, in points (frame-local coords).
- *
- * This replicates exactly what the browser renders with:
- *   object-fit: cover|contain + object-position + transform: translate() scale()
- * (transform-origin: center). Rendering the photo with these explicit values
- * instead of object-fit produces a pixel-identical result, which lets us show
- * the photo overflowing its frame (WYSIWYG) without any visual jump.
- */
-export interface ImageGeometry {
-  left: number; // pt from frame left
-  top: number; // pt from frame top
-  width: number; // pt
-  height: number; // pt
-}
-
-/**
  * The effective object-position anchor (fractions: 0 = left/top, 0.5 = center,
- * 1 = right/bottom).
- *
- * Legacy smart default (preserved for untouched frames so existing documents
- * render exactly as before): a portrait photo in a landscape frame favors the
- * upper third (faces are usually there). Once the user edits the photo, the
- * anchor is persisted explicitly via anchorX/anchorY and the smart default no
- * longer applies — this avoids jumps while dragging.
+ * 1 = right/bottom). Legacy smart default for untouched frames: a portrait
+ * photo in a landscape frame favors the upper third. Math lives in core.
  */
 export function getEffectiveAnchor(
   frame: EditorFrame,
   photo: EditorPhoto,
 ): { x: number; y: number } {
   if (frame.content.type !== 'image') return { x: 0.5, y: 0.5 };
-  const c = frame.content;
-  let x = c.anchorX ?? 0.5;
-  let y = c.anchorY ?? 0.5;
-  if (c.anchorX === undefined && c.anchorY === undefined) {
-    const tx = c.offsetX ?? 0;
-    const ty = c.offsetY ?? 0;
-    const k = c.contentScale ?? 1;
-    if (!tx && !ty && k === 1) {
-      const photoPortrait = photo.height > photo.width;
-      const framePortrait = frame.height > frame.width;
-      if (photoPortrait && !framePortrait) y = 0.3;
-    }
-  }
-  return { x, y };
+  return coreEffectiveAnchor(frame.content, photo, frame.width, frame.height);
 }
 
 /**
  * Compute the explicit rendered rect of the photo inside the frame.
  * Returns null for 'stretch' fit or invalid dimensions (caller falls back to
- * the classic object-fit rendering).
+ * the classic object-fit rendering). Math lives in core (shared with PDF
+ * export and MCP Apps) so editor, print, and chat cards render identically.
  */
 export function getImageGeometry(frame: EditorFrame, photo: EditorPhoto): ImageGeometry | null {
   if (frame.content.type !== 'image') return null;
-  const c = frame.content;
-  const fw = frame.width;
-  const fh = frame.height;
-  // Content rotation (photo rotates inside the frame, frame stays axis-aligned):
-  // 90/270 swap the effective photo dimensions for the fill/crop math.
-  const rot = getContentRotation(frame);
-  const swap = rot === 90 || rot === 270;
-  const iw = swap ? photo.height : photo.width;
-  const ih = swap ? photo.width : photo.height;
-  if (!iw || !ih || fw <= 0 || fh <= 0) return null;
-
-  const fit = c.fit ?? 'fill';
-  if (fit === 'stretch') return null;
-
-  // object-fit scale factor
-  const s0 = fit === 'fill' ? Math.max(fw / iw, fh / ih) : Math.min(fw / iw, fh / ih);
-  const cw = iw * s0; // content size before user zoom, in pt
-  const ch = ih * s0;
-
-  const k = c.contentScale ?? 1;
-  const tx = c.offsetX ?? 0;
-  const ty = c.offsetY ?? 0;
-  const anchor = getEffectiveAnchor(frame, photo);
-
-  // object-position offset within the frame box
-  const x0 = (fw - cw) * anchor.x;
-  const y0 = (fh - ch) * anchor.y;
-
-  // CSS transform: translate(tx, ty) scale(k) with transform-origin at the
-  // center of the (frame-sized) img element: p → center + k·(p − center) + t
-  return {
-    left: fw / 2 + (x0 - fw / 2) * k + tx,
-    top: fh / 2 + (y0 - fh / 2) * k + ty,
-    width: cw * k,
-    height: ch * k,
-  };
+  return coreGetImageGeometry(frame, photo);
 }
 
 /**

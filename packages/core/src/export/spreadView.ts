@@ -1,0 +1,171 @@
+import * as path from 'path';
+import sharp from 'sharp';
+import type { PhotobookDocument, Photo, Spread } from '@photobook/types';
+import {
+  getImageGeometry,
+  getContentRotation,
+  type ImageGeometryRect,
+} from '../layout/imageGeometry.js';
+
+// ============================================================================
+// Spread view payload — renderer-agnostic data for showing one spread outside
+// the editor (MCP Apps, chat previews). Image placement uses the SAME shared
+// geometry math as the PDF export and the studio editor
+// (core/layout/imageGeometry), so cards render pixel-identical crops to
+// editor and print. Text frames carry the inline content styles the editor
+// and PDF export read (fontSize/fontFamily/weight/color/align).
+// ============================================================================
+
+export interface SpreadViewFrame {
+  type: 'image' | 'text';
+  /** Position/size in % of page width/height */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Frame rotation in degrees (clockwise) */
+  rotation: number;
+  /** Image frames only */
+  src?: string;
+  /** Explicit photo rect in pt, frame-local — null when the fit needs the
+   *  classic object-fit fallback (stretch / invalid dims) */
+  geo?: ImageGeometryRect | null;
+  /** Photo content rotation inside the frame (0/90/180/270) */
+  contentRotation?: number;
+  mirrorX?: boolean;
+  mirrorY?: boolean;
+  /** Fallback object-fit when geo is null */
+  fit?: string;
+  /** Text frames only — inline content styles (as read by editor & PDF) */
+  text?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  fontWeight?: string;
+  fontStyle?: string;
+  color?: string;
+  textAlign?: string;
+  verticalAlign?: string;
+}
+
+export interface SpreadViewPage {
+  number: number;
+  frames: SpreadViewFrame[];
+}
+
+export interface SpreadViewData {
+  /** Page dimensions in points (both pages of a spread share them) */
+  pageWidth: number;
+  pageHeight: number;
+  pages: SpreadViewPage[];
+}
+
+function findPhoto(doc: PhotobookDocument, photoId: string): Photo | null {
+  for (const collection of doc.collections) {
+    const photo = collection.photos.find((p) => p.id === photoId);
+    if (photo) return photo;
+  }
+  return null;
+}
+
+/**
+ * Build the view payload for one spread. Images are resolved through the
+ * caller-supplied callback (data URI, file URL, …) so the same payload
+ * serves sandboxed iframes and local HTML alike. Frames whose photo is
+ * missing or unresolvable are skipped.
+ */
+export async function buildSpreadViewData(
+  doc: PhotobookDocument,
+  spread: Spread,
+  resolveImage: (photo: Photo) => Promise<string | null>,
+): Promise<SpreadViewData> {
+  const { width, height } = doc.page;
+  const pages = await Promise.all(
+    spread.pages.map(async (page) => {
+      const frames = await Promise.all(
+        page.frames.map(async (frame): Promise<SpreadViewFrame | null> => {
+          const base = {
+            x: (frame.x / width) * 100,
+            y: (frame.y / height) * 100,
+            w: (frame.width / width) * 100,
+            h: (frame.height / height) * 100,
+            rotation: frame.rotation ?? 0,
+          };
+          if (frame.content.type === 'image') {
+            const content = frame.content as {
+              photoId: string;
+              fit?: string;
+              rotation?: number;
+              mirrorX?: boolean;
+              mirrorY?: boolean;
+            };
+            const photo = findPhoto(doc, content.photoId);
+            if (!photo) return null;
+            const src = await resolveImage(photo);
+            if (!src) return null;
+            return {
+              ...base,
+              type: 'image',
+              src,
+              geo: getImageGeometry(frame, photo),
+              contentRotation: getContentRotation(content),
+              mirrorX: !!content.mirrorX,
+              mirrorY: !!content.mirrorY,
+              fit: content.fit ?? 'fill',
+            };
+          }
+          if (frame.content.type === 'text') {
+            const content = frame.content as {
+              text: string;
+              fontSize?: number;
+              fontFamily?: string;
+              fontWeight?: string;
+              fontStyle?: string;
+              color?: string;
+              textAlign?: string;
+              verticalAlign?: string;
+            };
+            return {
+              ...base,
+              type: 'text',
+              text: content.text,
+              fontSize: content.fontSize ?? 14,
+              fontFamily: content.fontFamily,
+              fontWeight: content.fontWeight,
+              fontStyle: content.fontStyle,
+              color: content.color,
+              textAlign: content.textAlign,
+              verticalAlign: content.verticalAlign,
+            };
+          }
+          return null;
+        }),
+      );
+      return {
+        number: page.number,
+        frames: frames.filter((f): f is SpreadViewFrame => f !== null),
+      };
+    }),
+  );
+  return { pageWidth: width, pageHeight: height, pages };
+}
+
+/**
+ * Downscale a project photo to an inline JPEG data URI (EXIF-rotated, like
+ * the preview generation). Returns null when the file is unreadable.
+ */
+export async function photoToDataUri(
+  projectRoot: string,
+  photo: Photo,
+  maxDim = 1400,
+): Promise<string | null> {
+  try {
+    const buf = await sharp(path.join(projectRoot, photo.path))
+      .rotate()
+      .resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 75 })
+      .toBuffer();
+    return `data:image/jpeg;base64,${buf.toString('base64')}`;
+  } catch {
+    return null;
+  }
+}

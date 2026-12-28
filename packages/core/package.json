@@ -17,6 +17,14 @@
     "./review": {
       "types": "./dist/review/index.d.ts",
       "import": "./dist/review/index.js"
+    },
+    "./geometry": {
+      "types": "./dist/layout/imageGeometry.d.ts",
+      "import": "./dist/layout/imageGeometry.js"
+    },
+    "./spread-view": {
+      "types": "./dist/export/spreadView.d.ts",
+      "import": "./dist/export/spreadView.js"
     }
   },
   "scripts": {

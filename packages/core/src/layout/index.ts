@@ -1859,3 +1859,5 @@ export function fillSpread(
   result.photosSkipped = available.length - result.photosPlaced;
   return result;
 }
+
+export * from './imageGeometry.js';

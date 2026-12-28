@@ -9,7 +9,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node build-app.mjs",
     "dev": "tsc --watch",
     "clean": "rm -rf dist",
     "start": "node dist/index.js"
@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "rolldown": "1.6.0",
     "typescript": "^7.1.2"
   }
 }
