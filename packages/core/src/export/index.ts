@@ -1381,3 +1381,5 @@ export async function exportProject(
       throw new Error(`Unknown export format: ${options.format}`);
   }
 }
+
+export * from './spreadView.js';

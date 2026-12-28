@@ -12,6 +12,7 @@ import {
 
 import { listPrintServices } from '@photobook/print';
 import type { McpContext } from './tools.js';
+import { SPREAD_VIEWER_HTML, SPREAD_VIEWER_RESOURCE_URI } from './spreadAppHtml.js';
 
 export function registerResources(server: McpServer, ctx: McpContext) {
   server.registerResource(
@@ -159,6 +160,29 @@ export function registerResources(server: McpServer, ctx: McpContext) {
         ],
       };
     },
+  );
+
+  // MCP Apps UI resource: renders photobook_show_spread results as an
+  // interactive card. Fully self-contained HTML (inline CSS/JS, data-URI
+  // images) — no external domains, so the host CSP stays default-deny.
+  server.registerResource(
+    'spread-viewer',
+    SPREAD_VIEWER_RESOURCE_URI,
+    {
+      title: 'Spread Viewer',
+      description: 'Interactive spread preview card (MCP Apps UI resource)',
+      mimeType: 'text/html;profile=mcp-app',
+    },
+    async () => ({
+      contents: [
+        {
+          uri: SPREAD_VIEWER_RESOURCE_URI,
+          mimeType: 'text/html;profile=mcp-app',
+          text: SPREAD_VIEWER_HTML,
+          _meta: { ui: { csp: {} } },
+        },
+      ],
+    }),
   );
 }
 

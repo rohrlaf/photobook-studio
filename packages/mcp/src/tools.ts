@@ -36,10 +36,13 @@ import {
   auditDocument,
   formatAuditReport,
   parseLocationMapping,
+  buildSpreadViewData,
+  photoToDataUri,
 } from '@photobook/core';
 
 import { listPrintServices, estimateCost } from '@photobook/print';
 import type { PhotobookDocument } from '@photobook/types';
+import { SPREAD_VIEWER_RESOURCE_URI } from './spreadAppHtml.js';
 
 // Shared state (set by index.ts)
 export interface McpContext {
@@ -1035,6 +1038,65 @@ export function registerTools(server: McpServer, ctx: McpContext) {
           `   (${pageCount} pages)`,
         ];
         return textResult(lines.join('\n'));
+      } catch (e) {
+        return errorResult(e instanceof Error ? e.message : String(e));
+      }
+    },
+  );
+
+  // ── MCP Apps: interactive spread preview card in chat ──
+
+  server.registerTool(
+    'photobook_show_spread',
+    {
+      title: 'Show Spread',
+      description:
+        'Show a spread as an interactive card in the chat (MCP Apps): photos and text rendered exactly as laid out. Hosts without MCP Apps support receive a text summary instead. Use when the user wants to see or review a spread.',
+      inputSchema: {
+        spreadIndex: z
+          .number()
+          .optional()
+          .describe(
+            'Spread index (0 = cover, 1 = first content spread). Default: first content spread.',
+          ),
+        pageNumber: z
+          .number()
+          .optional()
+          .describe('Alternative: show the spread containing this page number.'),
+      },
+      _meta: {
+        ui: { resourceUri: SPREAD_VIEWER_RESOURCE_URI },
+        // Deprecated flat form — kept for hosts implementing the older draft
+        'ui/resourceUri': SPREAD_VIEWER_RESOURCE_URI,
+      },
+    },
+    async ({ spreadIndex, pageNumber }) => {
+      try {
+        const { path: projectPath, doc } = await ensureProject();
+        let index = spreadIndex;
+        if (index === undefined && pageNumber !== undefined) {
+          index = doc.spreads.findIndex((s) => s.pages.some((p) => p.number === pageNumber));
+          if (index < 0) return errorResult(`No spread contains page ${pageNumber}.`);
+        }
+        if (index === undefined) index = doc.hasCover ? 1 : 0;
+        const spread = doc.spreads[index];
+        if (!spread) {
+          return errorResult(`Spread index ${index} out of range (0–${doc.spreads.length - 1}).`);
+        }
+        const data = await buildSpreadViewData(doc, spread, (photo) =>
+          photoToDataUri(projectPath, photo),
+        );
+        const nums = data.pages.map((p) => p.number).join('–');
+        const frames = data.pages.reduce((n, p) => n + p.frames.length, 0);
+        return {
+          content: [
+            {
+              type: 'text' as const,
+              text: `Spread ${index} (pages ${nums}, ${frames} frames) — shown as an interactive card when the host supports MCP Apps.`,
+            },
+          ],
+          structuredContent: data as unknown as Record<string, unknown>,
+        };
       } catch (e) {
         return errorResult(e instanceof Error ? e.message : String(e));
       }
