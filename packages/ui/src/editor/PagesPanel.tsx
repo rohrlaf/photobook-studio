@@ -33,6 +33,7 @@ import {
   overlayButtonDangerChrome,
 } from '../components/overlayChrome';
 import { TooltipButton } from '../components/TooltipButton';
+import { ALT_KEY_LABEL } from '../lib/platform';
 import { SpreadCard as SharedSpreadCard } from '../components/SpreadCard';
 import { COVER_OVERHANG_PT, getContentRotation, getImageGeometry } from './imageGeometry';
 
@@ -252,37 +253,45 @@ export function PagesPanel({
 
   return (
     <div className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative">
-      {/* Header */}
+      {/* Header — original row: label + spread count only. Review feedback lives
+          on its own row below so nothing collides at narrow sidebar widths. */}
       <div className="flex justify-between items-center px-3 py-2.5 border-b border-border">
         <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
           Pages
         </span>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-text-muted">
-            {contentSpreads} spreads{hasCover ? ' + cover' : ''}
-            {reviewedCount > 0 && (
-              <span className="text-green-500"> · {reviewedCount} reviewed</span>
-            )}
+        <span className="text-xs text-text-muted">
+          {contentSpreads} spreads{hasCover ? ' + cover' : ''}
+        </span>
+      </div>
+
+      {/* Review summary row — GitHub-diff-style short status line. nowrap +
+          shrink-0 so it never wraps or overflows the ~300px sidebar. */}
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border whitespace-nowrap overflow-hidden">
+        {reviewedCount > 0 && (
+          <span className="text-[10px] text-green-500 flex items-center gap-1 shrink-0">
+            <Check size={11} />
+            {reviewedCount} reviewed
           </span>
-          {conflicts.length > 0 && (
-            <TooltipButton
-              onPress={() => setShowConflicts((v) => !v)}
-              className="text-[10px] font-medium text-orange-400 hover:text-orange-300 cursor-pointer"
-              title="Spreads whose geometry changed since review — click to list"
-            >
-              {conflicts.length} changed
-            </TooltipButton>
-          )}
+        )}
+        {conflicts.length > 0 && (
           <TooltipButton
-            onPress={() => setApprovedOnly((v) => !v)}
-            className={`text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer ${
-              approvedOnly ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
-            }`}
-            title="Show only approved/locked spreads"
+            onPress={() => setShowConflicts((v) => !v)}
+            className="text-[10px] font-medium text-orange-400 hover:text-orange-300 cursor-pointer flex items-center gap-1 shrink-0"
+            title="Spreads whose geometry changed since review — click to list"
           >
-            Approved only
+            <AlertTriangle size={11} />
+            {conflicts.length} changed
           </TooltipButton>
-        </div>
+        )}
+        <TooltipButton
+          onPress={() => setApprovedOnly((v) => !v)}
+          className={`text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer ml-auto shrink-0 ${
+            approvedOnly ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
+          }`}
+          title="Show only approved/locked spreads"
+        >
+          Approved only
+        </TooltipButton>
       </div>
 
       {/* Conflict list (proposal #57): geometry changed since review */}
@@ -569,7 +578,7 @@ function SpreadCard({
             <TooltipButton
               onPress={() => setReviewOpen((v) => !v)}
               className={`${overlayButtonChrome} ${review ? overlayButtonActiveChrome : ''}`}
-              title="Review spread: status, note, hashes (Alt+A approve · Alt+L lock · Alt+S seen · Alt+R rework)"
+              title={`Review spread: status, note, hashes (${ALT_KEY_LABEL}+A approve · ${ALT_KEY_LABEL}+L lock · ${ALT_KEY_LABEL}+S seen · ${ALT_KEY_LABEL}+R rework)`}
             >
               <ClipboardCheck size={14} />
             </TooltipButton>
@@ -702,12 +711,12 @@ function ReviewPopover({
               st === null
                 ? 'Clear review metadata'
                 : st === 'seen'
-                  ? 'Mark as seen (Alt+S)'
+                  ? `Mark as seen (${ALT_KEY_LABEL}+S)`
                   : st === 'approved'
-                    ? 'Approve — carried across rebuilds (Alt+A)'
+                    ? `Approve — carried across rebuilds (${ALT_KEY_LABEL}+A)`
                     : st === 'locked'
-                      ? 'Lock — reproduced verbatim on rebuild (Alt+L)'
-                      : 'Rework — redo this spread in the next rebuild (Alt+R)'
+                      ? `Lock — reproduced verbatim on rebuild (${ALT_KEY_LABEL}+L)`
+                      : `Rework — redo this spread in the next rebuild (${ALT_KEY_LABEL}+R)`
             }
           >
             {st === null ? 'None' : st[0].toUpperCase() + st.slice(1)}
