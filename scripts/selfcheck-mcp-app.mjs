@@ -3,14 +3,16 @@
  * Self-check for the MCP Apps spread preview (PR vibe/mcp-apps-spread-preview).
  * Speaks real MCP JSON-RPC over stdio to the built server and asserts:
  *   1. photobook_show_spread is listed with _meta.ui.resourceUri
- *   2. ui://photobook/spread-viewer resource reads as text/html;profile=mcp-app
- *   3. tools/call returns structuredContent with % geometry + data-URI images
- * Run: node scripts/selfcheck-mcp-app.mjs
+ *   2. ui://photobook/spread-viewer reads as self-contained MCP App HTML
+ *   3. tools/call returns structuredContent with shared-geometry rects
+ *      (hand-computed expectations below) + inline text styles
+ * Run: node scripts/selfcheck-mcp-app.mjs   (after pnpm build)
  */
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CORE = path.join(ROOT, 'packages/core/dist/index.js');
@@ -25,19 +27,20 @@ function assert(cond, label) {
     console.log(`  FAIL ${label}`);
   }
 }
+const near = (a, b, eps = 0.5) => Math.abs(a - b) < eps;
 
 // ── Fixture project ──
 const { createDocument, saveProject } = await import(CORE);
-import { createRequire } from 'node:module';
 const coreRequire = createRequire(path.join(ROOT, 'packages/core/dist/index.js'));
 const sharp = coreRequire('sharp');
 
 fs.rmSync(FIXTURE, { recursive: true, force: true });
 fs.mkdirSync(path.join(FIXTURE, 'photos'), { recursive: true });
 
-// 800x600 test JPEG
+// 600x800 PORTRAIT test JPEG (triggers the smart-default upper-third anchor
+// in a landscape frame, like the editor and PDF export do)
 await sharp({
-  create: { width: 800, height: 600, channels: 3, background: { r: 80, g: 120, b: 200 } },
+  create: { width: 600, height: 800, channels: 3, background: { r: 80, g: 120, b: 200 } },
 })
   .jpeg()
   .toFile(path.join(FIXTURE, 'photos/test.jpg'));
@@ -51,9 +54,9 @@ doc.collections.push({
       id: 'p1',
       path: 'photos/test.jpg',
       filename: 'test.jpg',
-      width: 800,
-      height: 600,
-      aspectRatio: 800 / 600,
+      width: 600,
+      height: 800,
+      aspectRatio: 600 / 800,
       collectionId: 'c1',
       placements: [],
     },
@@ -67,6 +70,11 @@ doc.spreads.push({
       id: 'pg1',
       number: 1,
       frames: [
+        // Untouched portrait photo in a landscape frame → smart default
+        // anchor y=0.3. Hand-computed (fit fill, k=1, no offsets):
+        //   s0 = max(515/600, 300/800) = 0.85833; cw = 515, ch = 686.67
+        //   x0 = (515-515)*0.5 = 0;  y0 = (300-686.67)*0.3 = -116.0
+        //   geo = { left: 0, top: -116.0, width: 515, height: 686.67 }
         {
           id: 'f1',
           type: 'image',
@@ -76,18 +84,41 @@ doc.spreads.push({
           height: 300,
           rotation: 0,
           zIndex: 0,
-          content: { type: 'image', photoId: 'p1', fit: 'fill', focalPoint: { x: 0.5, y: 0.5 } },
+          content: { type: 'image', photoId: 'p1', fit: 'fill' },
         },
+        // Panned photo: offsetX disables the smart default (anchor 0.5/0.5)
+        //   x0 = 0, y0 = (300-686.67)*0.5 = -193.33
+        //   geo = { left: 20, top: -193.33, width: 515, height: 686.67 }
         {
           id: 'f2',
-          type: 'text',
+          type: 'image',
           x: 42.5,
           y: 400,
           width: 515,
-          height: 100,
+          height: 300,
           rotation: 0,
           zIndex: 1,
-          content: { type: 'text', text: 'Hello spread' },
+          content: { type: 'image', photoId: 'p1', fit: 'fill', offsetX: 20 },
+        },
+        {
+          id: 'f3',
+          type: 'text',
+          x: 42.5,
+          y: 720,
+          width: 515,
+          height: 40,
+          rotation: 0,
+          zIndex: 2,
+          content: {
+            type: 'text',
+            text: 'Hello spread',
+            fontSize: 16,
+            fontFamily: 'Lora, Georgia, serif',
+            fontWeight: 'bold',
+            color: '#1a1a1a',
+            textAlign: 'center',
+            verticalAlign: 'middle',
+          },
         },
       ],
     },
@@ -141,20 +172,21 @@ assert(
   'tool _meta.ui.resourceUri points at the viewer',
 );
 
-// 2. Resource reads as MCP App HTML
+// 2. Resource reads as self-contained MCP App HTML
 const res = await request('resources/read', { uri: 'ui://photobook/spread-viewer' });
 const content = res.result?.contents?.[0];
 assert(
   content?.mimeType === 'text/html;profile=mcp-app',
   'resource mimeType is text/html;profile=mcp-app',
 );
-assert(content?.text?.includes('ui/initialize'), 'resource HTML speaks the MCP Apps handshake');
-assert(
-  content?.text?.includes('ui/notifications/tool-result'),
-  'resource HTML renders tool results',
-);
+const html = content?.text ?? '';
+assert(html.includes('ui/initialize'), 'resource HTML speaks the MCP Apps handshake');
+assert(html.includes('ui/notifications/tool-result'), 'resource HTML renders tool results');
+assert(html.includes('id="root"'), 'resource HTML has the React root');
+assert(!/src="https?:/.test(html), 'resource HTML loads no external scripts');
+assert(html.length > 50000, 'resource HTML contains the bundled React app');
 
-// 3. Tool call returns structured spread data
+// 3. Tool call returns structured spread data with shared geometry
 await request('tools/call', {
   name: 'photobook_open_project',
   arguments: { path: FIXTURE },
@@ -170,17 +202,37 @@ assert(
 );
 assert(sc?.pages?.length === 2, 'structuredContent has 2 pages');
 assert(sc?.pageWidth === 600 && sc?.pageHeight === 800, 'page dimensions in points');
+
 const f1 = sc?.pages?.[0]?.frames?.[0];
 assert(
   f1?.type === 'image' && f1?.src?.startsWith('data:image/jpeg;base64,'),
   'image frame has data-URI src',
 );
-assert(Math.abs(f1?.x - (42.5 / 600) * 100) < 0.001, 'frame x in % of page width');
-assert(f1?.fit === 'cover' && f1?.objectPosition === '50% 50%', 'fit + focal point mapped');
+assert(near(f1?.x, (42.5 / 600) * 100, 0.001), 'frame x in % of page width');
+assert(
+  f1?.geo &&
+    near(f1.geo.left, 0) &&
+    near(f1.geo.top, -116.0) &&
+    near(f1.geo.width, 515) &&
+    near(f1.geo.height, 686.67),
+  `smart-default anchor geometry (got ${JSON.stringify(f1?.geo)})`,
+);
+
 const f2 = sc?.pages?.[0]?.frames?.[1];
 assert(
-  f2?.type === 'text' && f2?.text === 'Hello spread' && f2?.fontSize > 0,
-  'text frame with resolved style',
+  f2?.geo && near(f2.geo.left, 20) && near(f2.geo.top, -193.33),
+  `panned photo geometry respects offsetX (got ${JSON.stringify(f2?.geo)})`,
+);
+
+const f3 = sc?.pages?.[0]?.frames?.[2];
+assert(
+  f3?.type === 'text' &&
+    f3?.text === 'Hello spread' &&
+    f3?.fontSize === 16 &&
+    f3?.fontFamily === 'Lora, Georgia, serif' &&
+    f3?.fontWeight === 'bold' &&
+    f3?.textAlign === 'center',
+  'text frame carries inline content styles',
 );
 assert(call.result?.content?.[0]?.type === 'text', 'text fallback present for non-App hosts');
 

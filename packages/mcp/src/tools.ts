@@ -42,7 +42,9 @@ import {
 
 import { listPrintServices, estimateCost } from '@photobook/print';
 import type { PhotobookDocument } from '@photobook/types';
-import { SPREAD_VIEWER_RESOURCE_URI } from './spreadAppHtml.js';
+
+/** MCP Apps UI resource URI for the spread viewer card (served by resources.ts) */
+export const SPREAD_VIEWER_RESOURCE_URI = 'ui://photobook/spread-viewer';
 
 // Shared state (set by index.ts)
 export interface McpContext {

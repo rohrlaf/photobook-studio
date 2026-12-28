@@ -1,12 +1,19 @@
 import * as path from 'path';
 import sharp from 'sharp';
 import type { PhotobookDocument, Photo, Spread } from '@photobook/types';
+import {
+  getImageGeometry,
+  getContentRotation,
+  type ImageGeometryRect,
+} from '../layout/imageGeometry.js';
 
 // ============================================================================
 // Spread view payload — renderer-agnostic data for showing one spread outside
-// the editor (MCP Apps, chat previews). Mirrors the semantics of the
-// interactive HTML preview (generatePrintHTML): frame geometry in % of page,
-// fit mapping, paragraph-style text resolution.
+// the editor (MCP Apps, chat previews). Image placement uses the SAME shared
+// geometry math as the PDF export and the studio editor
+// (core/layout/imageGeometry), so cards render pixel-identical crops to
+// editor and print. Text frames carry the inline content styles the editor
+// and PDF export read (fontSize/fontFamily/weight/color/align).
 // ============================================================================
 
 export interface SpreadViewFrame {
@@ -16,16 +23,28 @@ export interface SpreadViewFrame {
   y: number;
   w: number;
   h: number;
-  /** Clockwise rotation in degrees */
+  /** Frame rotation in degrees (clockwise) */
   rotation: number;
   /** Image frames only */
   src?: string;
+  /** Explicit photo rect in pt, frame-local — null when the fit needs the
+   *  classic object-fit fallback (stretch / invalid dims) */
+  geo?: ImageGeometryRect | null;
+  /** Photo content rotation inside the frame (0/90/180/270) */
+  contentRotation?: number;
+  mirrorX?: boolean;
+  mirrorY?: boolean;
+  /** Fallback object-fit when geo is null */
   fit?: string;
-  objectPosition?: string;
-  /** Text frames only */
+  /** Text frames only — inline content styles (as read by editor & PDF) */
   text?: string;
   fontSize?: number;
   fontFamily?: string;
+  fontWeight?: string;
+  fontStyle?: string;
+  color?: string;
+  textAlign?: string;
+  verticalAlign?: string;
 }
 
 export interface SpreadViewPage {
@@ -52,7 +71,7 @@ function findPhoto(doc: PhotobookDocument, photoId: string): Photo | null {
  * Build the view payload for one spread. Images are resolved through the
  * caller-supplied callback (data URI, file URL, …) so the same payload
  * serves sandboxed iframes and local HTML alike. Frames whose photo is
- * missing or unresolvable are skipped, like the HTML preview does.
+ * missing or unresolvable are skipped.
  */
 export async function buildSpreadViewData(
   doc: PhotobookDocument,
@@ -72,30 +91,50 @@ export async function buildSpreadViewData(
             rotation: frame.rotation ?? 0,
           };
           if (frame.content.type === 'image') {
-            const photo = findPhoto(doc, frame.content.photoId);
+            const content = frame.content as {
+              photoId: string;
+              fit?: string;
+              rotation?: number;
+              mirrorX?: boolean;
+              mirrorY?: boolean;
+            };
+            const photo = findPhoto(doc, content.photoId);
             if (!photo) return null;
             const src = await resolveImage(photo);
             if (!src) return null;
-            const focal = frame.content.focalPoint;
             return {
               ...base,
               type: 'image',
               src,
-              fit: frame.content.fit === 'fill' ? 'cover' : 'contain',
-              ...(focal ? { objectPosition: `${focal.x * 100}% ${focal.y * 100}%` } : {}),
+              geo: getImageGeometry(frame, photo),
+              contentRotation: getContentRotation(content),
+              mirrorX: !!content.mirrorX,
+              mirrorY: !!content.mirrorY,
+              fit: content.fit ?? 'fill',
             };
           }
           if (frame.content.type === 'text') {
-            const content = frame.content;
-            const style = doc.resources.paragraphStyles.find(
-              (s) => s.id === content.paragraphStyleId,
-            );
+            const content = frame.content as {
+              text: string;
+              fontSize?: number;
+              fontFamily?: string;
+              fontWeight?: string;
+              fontStyle?: string;
+              color?: string;
+              textAlign?: string;
+              verticalAlign?: string;
+            };
             return {
               ...base,
               type: 'text',
               text: content.text,
-              fontSize: style?.fontSize ?? 12,
-              fontFamily: style?.fontFamily ?? 'Inter',
+              fontSize: content.fontSize ?? 14,
+              fontFamily: content.fontFamily,
+              fontWeight: content.fontWeight,
+              fontStyle: content.fontStyle,
+              color: content.color,
+              textAlign: content.textAlign,
+              verticalAlign: content.verticalAlign,
             };
           }
           return null;

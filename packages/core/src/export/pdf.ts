@@ -27,6 +27,7 @@ import { PDFDocument, rgb, degrees } from 'pdf-lib';
 import * as fontkitNs from '@pdf-lib/fontkit';
 import type { PhotobookDocument } from '@photobook/types';
 import { COVER_OVERHANG_PT } from '../document/cover.js';
+import { getImageGeometry as imageGeometry } from '../layout/imageGeometry.js';
 
 // Dual-package hazard: @pdf-lib/fontkit ships both UMD (main) and ES
 // (module) builds with different export shapes — under plain node ESM the
@@ -69,60 +70,9 @@ export interface PdfExportResult {
 
 const PT_PER_INCH = 72;
 
-// ── Geometry (mirrors packages/ui/src/editor/imageGeometry.ts exactly) ──
-
-interface Geo {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-function effectiveAnchor(c: any, photo: { width: number; height: number }, fw: number, fh: number) {
-  let x = c.anchorX ?? 0.5;
-  let y = c.anchorY ?? 0.5;
-  if (c.anchorX === undefined && c.anchorY === undefined) {
-    const tx = c.offsetX ?? 0;
-    const ty = c.offsetY ?? 0;
-    const k = c.contentScale ?? 1;
-    if (!tx && !ty && k === 1) {
-      const photoPortrait = photo.height > photo.width;
-      const framePortrait = fh > fw;
-      if (photoPortrait && !framePortrait) y = 0.3;
-    }
-  }
-  return { x, y };
-}
-
-function imageGeometry(frame: any, photo: { width: number; height: number }): Geo | null {
-  const c = frame.content;
-  const fw = frame.width,
-    fh = frame.height;
-  // Content rotation (photo rotates inside the frame): 90/270 swap the
-  // effective photo dimensions for the fill/crop math.
-  const rot = ((((c.rotation as number | undefined) ?? 0) % 360) + 360) % 360;
-  const swap = rot === 90 || rot === 270;
-  const iw = swap ? photo.height : photo.width;
-  const ih = swap ? photo.width : photo.height;
-  if (!iw || !ih || fw <= 0 || fh <= 0) return null;
-  const fit = c.fit ?? 'fill';
-  if (fit === 'stretch') return null;
-  const s0 = fit === 'fill' ? Math.max(fw / iw, fh / ih) : Math.min(fw / iw, fh / ih);
-  const cw = iw * s0,
-    ch = ih * s0;
-  const k = c.contentScale ?? 1;
-  const tx = c.offsetX ?? 0,
-    ty = c.offsetY ?? 0;
-  const anchor = effectiveAnchor(c, photo, fw, fh);
-  const x0 = (fw - cw) * anchor.x;
-  const y0 = (fh - ch) * anchor.y;
-  return {
-    left: fw / 2 + (x0 - fw / 2) * k + tx,
-    top: fh / 2 + (y0 - fh / 2) * k + ty,
-    width: cw * k,
-    height: ch * k,
-  };
-}
+// ── Geometry ──
+// Shared with the editor and the MCP Apps spread card via
+// core/layout/imageGeometry (single source of truth for photo placement).
 
 // ── Helpers ──
 
