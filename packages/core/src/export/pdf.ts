@@ -23,7 +23,18 @@ import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import sharp from 'sharp';
-import { PDFDocument, rgb, degrees } from 'pdf-lib';
+import {
+  PDFDocument,
+  rgb,
+  degrees,
+  pushGraphicsState,
+  popGraphicsState,
+  moveTo,
+  lineTo,
+  closePath,
+  clip,
+  endPath,
+} from 'pdf-lib';
 import * as fontkitNs from '@pdf-lib/fontkit';
 import type { PhotobookDocument } from '@photobook/types';
 import { COVER_OVERHANG_PT } from '../document/cover.js';
@@ -399,6 +410,10 @@ async function renderFrame(
   panelH: number,
   sides: BleedSides,
   extraEdgeExtension?: { top?: number; bottom?: number },
+  /** Optional PDF-x clip range: the drawn image is limited to this span
+   *  (used for spread-level frames in single-page export, where each page
+   *  renders only its own portion of the cross-gutter frame). */
+  clipX?: { l: number; r: number },
 ) {
   const { pdf, photos, projectPath, bleed, dpi, quality, warnings } = ctx;
   let fx = bleed + offsetX + frame.x;
@@ -526,15 +541,25 @@ async function renderFrame(
 
   const geo = imageGeometry(frame, photo)!;
   // Visible region = intersection of frame rect and geometry rect (frame-local pt)
-  const visL = Math.max(0, geo.left);
+  const visL0 = Math.max(0, geo.left);
   const visT = Math.max(0, geo.top);
-  const visR = Math.min(fw, geo.left + geo.width);
+  const visR0 = Math.min(fw, geo.left + geo.width);
   const visB = Math.min(fh, geo.top + geo.height);
-  if (visR <= visL || visB <= visT) {
+  if (visR0 <= visL0 || visB <= visT) {
     warnings.push(
       `Photo "${photo.filename}" on ${pageLabel} is positioned entirely outside its frame`,
     );
     return;
+  }
+  // Single-page export of a spread-level frame: keep only this page's portion
+  // (PDF-x clip range converted to frame-local pt). A frame that does not
+  // overlap this page at all is skipped silently — not an error.
+  let visL = visL0;
+  let visR = visR0;
+  if (clipX) {
+    visL = Math.max(visL, clipX.l - fx);
+    visR = Math.min(visR, clipX.r - fx);
+    if (visR <= visL) return;
   }
 
   // Map visible region to source pixels (display orientation)
@@ -623,6 +648,11 @@ async function renderPage(
   }
 }
 
+/** Spread-level frames (Spread.frames) in paint order — above page frames. */
+function spreadFramesOf(spread: any): any[] {
+  return [...((spread?.frames as any[]) ?? [])].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+}
+
 // ── Main export ──
 
 /**
@@ -706,6 +736,9 @@ export async function exportPdf(
   // (gutter/spine — never extended). The first page of a spread is the
   // left page; a solo page is cut on both sides.
   const pageSides = new Map<number, BleedSides>();
+  // page number → its spread + position within it (for spread-level frames
+  // in single-page export)
+  const spreadOfPage = new Map<number, { spread: any; index: number; count: number }>();
   for (const s of contentSpreads) {
     const sp = [...(s.pages ?? [])].sort((a: any, b: any) => a.number - b.number);
     sp.forEach((p: any, idx: number) => {
@@ -716,6 +749,7 @@ export async function exportPdf(
         top: true,
         bottom: true,
       });
+      spreadOfPage.set(p.number, { spread: s, index: idx, count: sp.length });
     });
   }
   const sidesFor = (pageNumber: number): BleedSides =>
@@ -750,6 +784,24 @@ export async function exportPdf(
           sidesFor(pages[i].number),
         );
       }
+      // Spread-level frames: ONE frame across the gutter, drawn once on the
+      // full spread above the page frames. Bleed extends only at the
+      // spread's outer cut edges — the gutter is a fold, never extended.
+      const spreadW = pages.length * trimW;
+      for (const f of spreadFramesOf(s)) {
+        await renderFrame(
+          ctx,
+          pdfPage,
+          f,
+          0,
+          0,
+          mediaH,
+          `spread pages ${pages.map((p: any) => p.number).join('–')}`,
+          spreadW,
+          trimH,
+          { left: true, right: true, top: true, bottom: true },
+        );
+      }
     }
   } else {
     // Single pages in reading order
@@ -773,6 +825,52 @@ export async function exportPdf(
         trimH,
         sidesFor(p.number),
       );
+
+      // Spread-level frames in single-page export: each page renders its own
+      // portion of the cross-gutter frame (the frame is drawn at its spread
+      // position shifted by the page offset; the PDF-x clip keeps the
+      // neighboring page's content out of this page's GUTTER bleed strip —
+      // the gutter is a fold, outer cut edges keep their bleed).
+      const sf = spreadOfPage.get(p.number);
+      const sFrames = spreadFramesOf(sf?.spread);
+      if (sf && sFrames.length > 0) {
+        const spreadW = sf.count * trimW;
+        const sides: BleedSides = {
+          left: sf.index === 0,
+          right: sf.index === sf.count - 1,
+          top: true,
+          bottom: true,
+        };
+        const clipL = sides.left ? 0 : bleed;
+        const clipR = sides.right ? mediaW : bleed + trimW;
+        pdfPage.pushOperators(
+          pushGraphicsState(),
+          moveTo(clipL, 0),
+          lineTo(clipR, 0),
+          lineTo(clipR, mediaH),
+          lineTo(clipL, mediaH),
+          closePath(),
+          clip(),
+          endPath(),
+        );
+        for (const f of sFrames) {
+          await renderFrame(
+            ctx,
+            pdfPage,
+            f,
+            -sf.index * trimW,
+            0,
+            mediaH,
+            `page ${p.number}`,
+            spreadW,
+            trimH,
+            sides,
+            undefined,
+            { l: clipL, r: clipR },
+          );
+        }
+        pdfPage.pushOperators(popGraphicsState());
+      }
     }
   }
   const innerPageCount = spreadMode
@@ -820,8 +918,26 @@ export async function exportPdf(
         { top: coverOverhang, bottom: coverOverhang },
       );
     }
-    // Spine text comes from the document's rotated spine text frame
-    // (createSpineTextFrame) via the normal text rendering path.
+    // Spread-level frames on the cover: one frame across back|spine|front,
+    // above the panels, extending through the board overhang like panels do.
+    // (Spine text itself comes from the document's rotated spine text frame
+    // via the normal text rendering path, inside the panel loop above.)
+    const coverSpreadW = 2 * trimW + spineW;
+    for (const f of spreadFramesOf(coverSpread)) {
+      await renderFrame(
+        ctx,
+        pdfPage,
+        f,
+        0,
+        coverOverhang,
+        coverH,
+        'cover spread',
+        coverSpreadW,
+        trimH,
+        { left: true, right: true, top: true, bottom: true },
+        { top: coverOverhang, bottom: coverOverhang },
+      );
+    }
   } else {
     warnings.push('No cover spread found — cover PDF left empty');
     coverPdf.addPage([coverW, coverH]);

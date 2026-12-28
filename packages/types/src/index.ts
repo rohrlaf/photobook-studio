@@ -142,6 +142,25 @@ export interface Spread {
   type?: 'cover' | 'content';
   /** Page IDs in order (1 for single page, 2 for facing pages) */
   pages: Page[];
+  /**
+   * Spread-level frames — content that belongs to the SPREAD, not to a page,
+   * and spans both pages across the gutter as ONE frame with ONE crop
+   * (e.g. a cross-gutter panorama). Replaces the old workaround of two
+   * matched page frames with complementary anchorX/offsetX.
+   *
+   * Geometry is in SPREAD coordinates: x in [0, total spread width]
+   * (0 = left edge of the first page; for a 2-page content spread the gutter
+   * sits at x = page width), y in [0, page height] — the same vertical axis
+   * as page frames. Content fields (fit/anchorX/offsetX/contentScale/…)
+   * behave exactly as on page frames; the crop math is frame-relative, so a
+   * spread frame is just a wide frame.
+   *
+   * Render order: spread frames paint ABOVE page frames in every renderer
+   * (PDF export, editor canvas, spread cards), ordered by zIndex within this
+   * list. Absent on older documents — page frames are untouched and old
+   * files load unchanged.
+   */
+  frames?: Frame[];
   /** Optional background color or image */
   background?: Background;
   /** Editorial review metadata (approval lock-in) — travels with the file */
@@ -171,8 +190,13 @@ export interface SpreadReview {
   pinnedFrames?: PinnedFrame[];
 }
 
-/** A frame snapshot for locked-spread verbatim reproduction (proposal #57). */
-export type PinnedFrame = Omit<Frame, 'id'> & { pageIndex: number };
+/** A frame snapshot for locked-spread verbatim reproduction (proposal #57).
+ *  Page frames carry `pageIndex`; spread-level frames (Spread.frames) carry
+ *  `scope: 'spread'` instead — their geometry is already in spread
+ *  coordinates, so no page index applies. */
+export type PinnedFrame =
+  | (Omit<Frame, 'id'> & { pageIndex: number; scope?: 'page' })
+  | (Omit<Frame, 'id'> & { scope: 'spread' });
 
 export interface Page {
   id: string;

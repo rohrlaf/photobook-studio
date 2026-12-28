@@ -46,6 +46,12 @@ import { effectivePrintDpi } from '../layout/printDpi.js';
  *            start) is accepted
  *   MISSING  placed photo whose file does not resolve (CLI wrapper only —
  *            needs filesystem access; catches blank-rendering books)
+ *
+ * Spread-level frames (Spread.frames — one frame spanning both pages across
+ * the gutter) are audited as SINGLE frames in spread coordinates: DPI /
+ * CROP / ORIENT / TINY flag on the spread's first page, and their overlap
+ * with each page counts toward BLANK / WHITE / AXIS / PURITY. Per-page
+ * checks (MARGINS / GAPS / VOID / COLS) look at page frames only.
  */
 
 export interface AuditOptions {
@@ -203,18 +209,112 @@ export function auditDocument(
       p.frames.some((f) => f.type === 'image' && f.width === PW && f.height === PH),
     );
 
+    // ── Spread-level frames (Spread.frames) ──
+    // ONE frame in spread coordinates spanning both pages across the gutter.
+    // Audited as a single frame — this is what makes a cross-gutter panorama
+    // auditor-clean, where the old two-matched-page-frames workaround caused
+    // false per-page CROP/ORIENT/MARGINS flags. Cover spreads are skipped
+    // entirely above, so cover spread frames are not audited (same as cover
+    // pages today).
+    const spreadImgs = (s.frames ?? []).filter((f) => f.type === 'image');
+    // Page x-offsets in spread coordinates (content spreads have uniform
+    // page-width panels; the vertical axis is shared with page frames).
+    const pageOffsets: number[] = [];
+    let acc = 0;
+    for (const _p of pages) {
+      pageOffsets.push(acc);
+      acc += PW;
+    }
+    const spreadW = acc;
+
+    // DPI / CROP / ORIENT / TINY for spread frames, flagged on the spread's
+    // first page. CROP and ORIENT are evaluated honestly against the REAL
+    // frame (no pano exemption — unlike the old contentScale-marked halves,
+    // a spread frame's geometry is the truth).
+    for (const f of spreadImgs) {
+      const c = f.content as FrameLike['content'];
+      if (c.type !== 'image') continue;
+      const ph = photos.get((c as { photoId?: string }).photoId ?? '');
+      if (!ph) continue;
+      const pano = f.width > 1.5 * PW; // geometric pano check, spread coords
+      const dpi = effectivePrintDpi(f as unknown as FrameLike, ph);
+      if (dpi !== null && dpi < (pano ? dpiPano : dpiMin)) {
+        flag(
+          pnums[0],
+          'DPI',
+          `${ph.filename} prints at ~${Math.round(dpi)} dpi (target ${pano ? dpiPano : dpiMin})`,
+        );
+      }
+      const fa = f.width / f.height;
+      const cp = cropPct(ph, f.width, f.height, c.fit);
+      if (cp > cropCap + 0.005) {
+        flag(
+          pnums[0],
+          'CROP',
+          `${ph.filename} crop ${(cp * 100).toFixed(1)}% (cap ${cropCap * 100}%)`,
+        );
+      }
+      const ar = ph.aspectRatio;
+      if ((ar - 1) * (fa - 1) < 0 && Math.abs(ar - fa) > 0.15) {
+        flag(
+          pnums[0],
+          'ORIENT',
+          `${ph.filename} photo ar ${ar.toFixed(2)} in frame ar ${fa.toFixed(2)}`,
+        );
+      }
+      if ((f.width * f.height) / (spreadW * PH) < 0.045) {
+        flag(
+          pnums[0],
+          'TINY',
+          `spread frame ${f.width.toFixed(0)}x${f.height.toFixed(0)} < 4.5% of spread`,
+        );
+      }
+    }
+
     const pageBlocks: ({ y0: number; y1: number } | null)[] = [];
 
-    for (const p of pages) {
+    for (const [pi, p] of pages.entries()) {
       const pn = p.number;
       const imgs = p.frames.filter((f) => f.type === 'image');
 
-      // BLANK: mid-book page with no frames at all (page 1 may be intentional)
-      if (p.frames.length === 0 && pn > 1) {
+      // Overlap of spread-level frames with this page (area in pt²) — counts
+      // as page content for BLANK/WHITE/AXIS/PURITY.
+      const px0 = pageOffsets[pi];
+      const px1 = px0 + PW;
+      const overlaps = spreadImgs
+        .map((f) => {
+          const ox = Math.min(f.x + f.width, px1) - Math.max(f.x, px0);
+          const oy = Math.min(f.y + f.height, PH) - Math.max(f.y, 0);
+          return { f, area: Math.max(0, ox) * Math.max(0, oy) };
+        })
+        .filter((o) => o.area > 0);
+
+      // BLANK: mid-book page with no frames at all (page 1 may be intentional);
+      // a spread-level frame covering the page counts as content.
+      if (p.frames.length === 0 && overlaps.length === 0 && pn > 1) {
         flag(pn, 'BLANK', 'empty content page mid-book');
       }
       if (imgs.length === 0) {
-        pageBlocks.push(null);
+        if (overlaps.length > 0) {
+          // No page frames, but spread-level coverage: the covered vertical
+          // extent is the page block (AXIS) and the covered area the ink
+          // (WHITE). Per-page frame checks (MARGINS/GAPS/COLS/VOID) don't
+          // apply — there are no page frames to check.
+          const covY0 = Math.min(...overlaps.map((o) => o.f.y));
+          const covY1 = Math.max(...overlaps.map((o) => o.f.y + o.f.height));
+          const covInk = overlaps.reduce((sum, o) => sum + o.area, 0) / PAGE_AREA;
+          const covMaxf = Math.max(...overlaps.map((o) => o.area / PAGE_AREA));
+          if (covInk < 0.35 && covMaxf < 0.25) {
+            flag(
+              pn,
+              'WHITE',
+              `ink ${(covInk * 100).toFixed(0)}%, largest frame ${(covMaxf * 100).toFixed(0)}%`,
+            );
+          }
+          pageBlocks.push({ y0: covY0, y1: covY1 });
+        } else {
+          pageBlocks.push(null);
+        }
         continue;
       }
 
@@ -289,8 +389,16 @@ export function auditDocument(
       if (!fullBleedPage && Math.abs(y0 - (PH - y1)) > 0.45 * PH) {
         flag(pn, 'VOID', `top ${y0.toFixed(0)} vs bottom ${(PH - y1).toFixed(0)} (one-sided)`);
       }
-      const ink = imgs.reduce((sum, f) => sum + f.width * f.height, 0) / PAGE_AREA;
-      const maxf = Math.max(...imgs.map((f) => (f.width * f.height) / PAGE_AREA));
+      // Ink includes spread-level frame coverage overlapping this page.
+      const ink =
+        (imgs.reduce((sum, f) => sum + f.width * f.height, 0) +
+          overlaps.reduce((sum, o) => sum + o.area, 0)) /
+        PAGE_AREA;
+      const maxf = Math.max(
+        0,
+        ...imgs.map((f) => (f.width * f.height) / PAGE_AREA),
+        ...overlaps.map((o) => o.area / PAGE_AREA),
+      );
       if (ink < 0.35 && maxf < 0.25) {
         flag(
           pn,
@@ -377,6 +485,12 @@ export function auditDocument(
           const ph = photos.get((c as { photoId?: string }).photoId ?? '');
           if (ph) locs.add(locOf(ph));
         }
+        // Spread-level frames overlapping this page count too.
+        for (const o of overlaps) {
+          const c = o.f.content as FrameLike['content'];
+          const ph = photos.get((c as { photoId?: string }).photoId ?? '');
+          if (ph) locs.add(locOf(ph));
+        }
         if (locs.size > 1) {
           flag(pn, 'PURITY', `mixes ${[...locs].sort().join(' + ')}`);
         }
@@ -437,20 +551,23 @@ export function auditDocument(
       }
     }
 
-    // REPEAT: identical geometry on consecutive spreads (40 pt rounding)
-    const sig = JSON.stringify(
-      pages.map((p) =>
+    // REPEAT: identical geometry on consecutive spreads (40 pt rounding).
+    // Spread-level frames are part of the signature (spread coordinates).
+    const geo4 = (f: Frame) => [
+      Math.round(f.x / 40),
+      Math.round(f.y / 40),
+      Math.round(f.width / 40),
+      Math.round(f.height / 40),
+    ];
+    const sig = JSON.stringify({
+      pages: pages.map((p) =>
         p.frames
           .filter((f) => f.type === 'image')
-          .map((f) => [
-            Math.round(f.x / 40),
-            Math.round(f.y / 40),
-            Math.round(f.width / 40),
-            Math.round(f.height / 40),
-          ])
+          .map(geo4)
           .sort(),
       ),
-    );
+      spread: spreadImgs.map(geo4).sort(),
+    });
     if (prevSig !== null && sig === prevSig && !hasText) {
       flag(
         pnums[0],
