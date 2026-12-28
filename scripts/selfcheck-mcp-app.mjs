@@ -4,6 +4,7 @@
  * Speaks real MCP JSON-RPC over stdio to the built server and asserts:
  *   1. photobook_show_spread is listed with _meta.ui.resourceUri
  *   2. ui://photobook/spread-viewer reads as self-contained MCP App HTML
+ *      (incl. the SpreadCard image-src scheme allowlist guard)
  *   3. tools/call returns structuredContent with shared-geometry rects
  *      (hand-computed expectations below) + inline text styles
  * Run: node scripts/selfcheck-mcp-app.mjs   (after pnpm build)
@@ -185,6 +186,22 @@ assert(html.includes('ui/notifications/tool-result'), 'resource HTML renders too
 assert(html.includes('id="root"'), 'resource HTML has the React root');
 assert(!/src="https?:/.test(html), 'resource HTML loads no external scripts');
 assert(html.length > 50000, 'resource HTML contains the bundled React app');
+
+// 2b. SpreadCard image-src guard (security boundary): scheme allowlist.
+// Read from source — the minified bundle would make string matching fragile.
+const spreadCardSrc = fs.readFileSync(
+  path.join(ROOT, 'packages/ui/src/components/SpreadCard.tsx'),
+  'utf8',
+);
+assert(
+  ['blob:', 'asset:', 'https:'].every((s) => spreadCardSrc.includes(`startsWith('${s}')`)),
+  'SpreadCard src allowlist covers blob:/asset:/https:',
+);
+assert(
+  !spreadCardSrc.includes("startsWith('data:") &&
+    !spreadCardSrc.includes("startsWith('javascript:"),
+  'SpreadCard still rejects data:/javascript: image srcs',
+);
 
 // 3. Tool call returns structured spread data with shared geometry
 await request('tools/call', {

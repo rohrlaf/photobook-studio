@@ -1,6 +1,7 @@
 // Verifies the SpreadCard cover-thumbnail layout (proportional panels via
 // flexGrow + container aspectRatio) renders with correct proportions in a real
-// browser, replicating the exact DOM/CSS from PagesPanel.tsx.
+// browser, replicating the exact DOM/CSS the shared SpreadCard produces in
+// panel (bare) mode for PagesPanel.tsx thumbnails.
 //
 // Run from the repo root: node scripts/verify-cover-thumbnail.mjs
 import { chromium } from 'playwright-core';

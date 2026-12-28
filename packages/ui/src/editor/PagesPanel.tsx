@@ -17,6 +17,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react';
 import type { SpreadReview } from '@photobook/types';
+import type { SpreadViewData, SpreadViewFrame } from '@photobook/core/spread-view';
 import {
   renumberContentPages,
   type EditorState,
@@ -31,12 +32,8 @@ import {
   overlayButtonDangerChrome,
 } from '../components/overlayChrome';
 import { TooltipButton } from '../components/TooltipButton';
-import {
-  COVER_OVERHANG_PT,
-  getContentRotation,
-  getImageGeometry,
-  rotatedImgStyle,
-} from './imageGeometry';
+import { SpreadCard as SharedSpreadCard } from '../components/SpreadCard';
+import { COVER_OVERHANG_PT, getContentRotation, getImageGeometry } from './imageGeometry';
 
 interface PagesPanelProps {
   state: EditorState;
@@ -46,13 +43,6 @@ interface PagesPanelProps {
   onSetReview: (index: number, status: SpreadReview['status'] | null, note?: string) => void;
 }
 
-// Container query units (cqw) let thumbnail text scale with the panel width.
-// Fallback for older WebViews: estimate panel px from the sidebar width.
-const SUPPORTS_CQW =
-  typeof CSS !== 'undefined' &&
-  typeof CSS.supports === 'function' &&
-  CSS.supports('font-size', '1cqw');
-
 // Review status presentation (proposal #57). Green = approved (success),
 // sky = seen (informational), violet = locked (frozen), orange = conflict.
 const REVIEW_STATUS = {
@@ -60,6 +50,101 @@ const REVIEW_STATUS = {
   approved: { label: 'Approved', icon: Check, badge: 'bg-green-600' },
   locked: { label: 'Locked', icon: Lock, badge: 'bg-violet-600' },
 } as const;
+
+/**
+ * Build the SpreadViewData for one panel thumbnail — the same payload shape
+ * the MCP Apps chat card renders, so panel thumbnails and chat cards share
+ * one rendering path (the shared SpreadCard component). Normalization is
+ * panel-local: frame percentages are relative to each panel's own width (the
+ * cover spine is narrow) and to the row height (cover panels extend through
+ * the board overhang, and edge-touching image frames extend with them — the
+ * same extension the PDF export applies). Photo srcs are the editor's
+ * cache-busted thumbnail URLs (asset:/https:), which the shared card's
+ * scheme allowlist accepts. Frames whose photo is missing keep their rect
+ * with no src — the card renders its placeholder, like the panel always did.
+ */
+function buildThumbnailData(
+  spread: EditorSpread,
+  photos: EditorState['photos'],
+  pageW: number,
+  pageH: number,
+  spineW: number,
+  isCover: boolean,
+): SpreadViewData {
+  const ohPt = isCover ? COVER_OVERHANG_PT : 0;
+  const panelH = pageH + 2 * ohPt;
+  const panelWidth = (pageNumber: number) => (isCover && pageNumber === -1 ? spineW : pageW);
+  return {
+    pageWidth: pageW,
+    pageHeight: pageH,
+    rowHeightPt: panelH,
+    pages: spread.pages.map((page) => {
+      const pw = panelWidth(page.number);
+      return {
+        number: page.number,
+        widthPt: pw,
+        frames: page.frames.map((frame): SpreadViewFrame => {
+          // Cover board overhang: edge-touching image frames extend through
+          // it, exactly like the PDF export extends them (no white slivers on
+          // the wrapped board edges). Text frames never extend.
+          let extT = 0;
+          let extB = 0;
+          if (isCover && frame.content.type === 'image') {
+            if (frame.y <= 0.5) extT = ohPt;
+            if (frame.y + frame.height >= pageH - 0.5) extB = ohPt;
+          }
+          const base = {
+            x: (frame.x / pw) * 100,
+            y: ((frame.y + ohPt - extT) / panelH) * 100,
+            w: (frame.width / pw) * 100,
+            h: ((frame.height + extT + extB) / panelH) * 100,
+            rotation: frame.rotation ?? 0,
+            zIndex: frame.zIndex,
+          };
+          if (frame.content.type === 'text') {
+            const c = frame.content;
+            return {
+              ...base,
+              type: 'text',
+              text: c.text,
+              fontSize: c.fontSize ?? 14,
+              fontFamily: c.fontFamily,
+              fontWeight: c.fontWeight,
+              fontStyle: c.fontStyle,
+              color: c.color,
+              textAlign: c.textAlign,
+              // Editor text frames are top-aligned (canvas + PDF export
+              // semantics); the shared TextFrame defaults to middle.
+              verticalAlign: 'top',
+            };
+          }
+          // Image frames (and any other content type, which the panel always
+          // showed as an empty placeholder box).
+          const c = frame.content as {
+            photoId?: string;
+            fit?: string;
+            mirrorX?: boolean;
+            mirrorY?: boolean;
+          };
+          const photo = c.photoId ? photos.find((p) => p.id === c.photoId) : undefined;
+          // Geometry is computed against the extended box so the re-crop
+          // matches the export's re-crop semantics.
+          const geoFrame = extT || extB ? { ...frame, height: frame.height + extT + extB } : frame;
+          return {
+            ...base,
+            type: 'image',
+            src: photo?.thumbnailUrl,
+            geo: photo ? getImageGeometry(geoFrame, photo) : null,
+            contentRotation: getContentRotation(frame),
+            mirrorX: !!c.mirrorX,
+            mirrorY: !!c.mirrorY,
+            fit: c.fit ?? 'fill',
+          };
+        }),
+      };
+    }),
+  };
+}
 
 export function PagesPanel({
   state,
@@ -382,12 +467,9 @@ function SpreadCard({
     0,
   );
   const emptyFrames = imageFrameCount - photoCount;
-  // Panel widths: cover spine is narrow, back/front panels are full page width
-  const panelWidth = (pageNumber: number) => (isCover && pageNumber === -1 ? spineW : pageW);
-  const totalW = spread.pages.reduce((n, p) => n + panelWidth(p.number), 0);
-  // Cover panels extend above/below the page area by the board overhang
-  const ohPt = isCover ? COVER_OVERHANG_PT : 0;
-  const panelH = pageH + 2 * ohPt;
+  // Thumbnail content payload for the shared SpreadCard renderer (same
+  // component the MCP Apps chat card uses) — panel chrome stays below.
+  const thumbData = buildThumbnailData(spread, photos, pageW, pageH, spineW, isCover);
   const canMoveUp = index > 0 && !(index === 1 && firstSpreadIsCover);
 
   return (
@@ -426,144 +508,22 @@ function SpreadCard({
           {reviewConflict ? 'Changed' : statusMeta.label}
         </div>
       )}
-      {/* Spread thumbnail — panels sized proportionally (spine is narrow) */}
+      {/* Spread thumbnail — content (photos + text) rendered by the shared
+          SpreadCard in embed (bare) mode; panels sized proportionally via the
+          payload's per-panel widths (spine is narrow). */}
       <div className="p-1.5">
-        <div className="flex gap-0.5 w-full" style={{ aspectRatio: `${totalW} / ${panelH}` }}>
-          {spread.pages.map((page) => {
-            const pw = panelWidth(page.number);
-            return (
-              <div
-                key={page.id}
-                className="bg-white rounded-sm overflow-hidden relative"
-                style={{ flexGrow: pw, flexBasis: 0, flexShrink: 1, containerType: 'inline-size' }}
-              >
-                {/* Mini frame preview — positions relative to the panel width */}
-                {page.frames.map((frame) => {
-                  const photo =
-                    frame.content.type === 'image'
-                      ? photos.find((p) => p.id === (frame.content as any).photoId)
-                      : null;
-                  // Cover board overhang: edge-touching image frames extend
-                  // through it, exactly like the PDF export extends them (no
-                  // white slivers on the wrapped board edges). Text frames
-                  // never extend. object-cover re-crops to the extended box,
-                  // matching the export's re-crop semantics.
-                  let extT = 0;
-                  let extB = 0;
-                  if (isCover && frame.content.type === 'image') {
-                    if (frame.y <= 0.5) extT = ohPt;
-                    if (frame.y + frame.height >= pageH - 0.5) extB = ohPt;
-                  }
-                  const frameStyle = {
-                    left: `${(frame.x / pw) * 100}%`,
-                    top: `${((frame.y + ohPt - extT) / panelH) * 100}%`,
-                    width: `${(frame.width / pw) * 100}%`,
-                    height: `${((frame.height + extT + extB) / panelH) * 100}%`,
-                    zIndex: frame.zIndex,
-                  };
-                  if (frame.content.type === 'text') {
-                    // Render actual text, scaled to the thumbnail panel width.
-                    // The cqw container is the PANEL (pw pt wide), not a full
-                    // page — using pageW here shrank spine text ~5x (spine
-                    // panel is spineW wide). Frame rotation (e.g. 270° spine
-                    // text) rotates about the frame center, matching the
-                    // editor canvas and the PDF export.
-                    const c = frame.content;
-                    const fs = c.fontSize ?? 14;
-                    const fontSize = SUPPORTS_CQW
-                      ? `${(fs / pw) * 100}cqw`
-                      : `${(fs * 280 * (pw / totalW)) / pw}px`;
-                    return (
-                      <div
-                        key={frame.id}
-                        className="absolute overflow-hidden"
-                        style={{
-                          ...frameStyle,
-                          fontSize,
-                          lineHeight: 1.3,
-                          fontFamily: c.fontFamily ?? 'Inter',
-                          fontWeight: c.fontWeight ?? 'normal',
-                          fontStyle: c.fontStyle ?? 'normal',
-                          textAlign: (c.textAlign ?? 'left') as any,
-                          color: c.color ?? '#1a1a1a',
-                          whiteSpace: 'pre-wrap',
-                          wordBreak: 'break-word',
-                          transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
-                        }}
-                      >
-                        {c.text}
-                      </div>
-                    );
-                  }
-                  if (!photo?.thumbnailUrl) {
-                    return (
-                      <div key={frame.id} className="absolute bg-gray-200" style={frameStyle} />
-                    );
-                  }
-                  // Explicit image geometry (same math as the editor canvas) so
-                  // spread frames — panoramas split across two pages via
-                  // offsetX/contentScale — render as continuous halves in the
-                  // thumbnail instead of duplicated object-cover center crops.
-                  // Falls back to object-cover when geometry or cqw units are
-                  // unavailable. The extended cover box re-crops like the
-                  // export does, so geometry is computed against it.
-                  const geoFrame =
-                    extT || extB ? { ...frame, height: frame.height + extT + extB } : frame;
-                  const geo = SUPPORTS_CQW ? getImageGeometry(geoFrame, photo) : null;
-                  if (!geo) {
-                    return (
-                      <img
-                        key={frame.id}
-                        src={photo.thumbnailUrl}
-                        className="absolute object-cover"
-                        style={frameStyle}
-                        draggable={false}
-                        loading="lazy"
-                      />
-                    );
-                  }
-                  // cqw per pt — the panel (containerType: inline-size) is the
-                  // query container, and its scale is uniform across axes.
-                  const u = 100 / pw;
-                  const gs = rotatedImgStyle(
-                    geo,
-                    u,
-                    getContentRotation(frame),
-                    !!(frame.content as any).mirrorX,
-                    !!(frame.content as any).mirrorY,
-                  );
-                  return (
-                    <div key={frame.id} className="absolute overflow-hidden" style={frameStyle}>
-                      <img
-                        src={photo.thumbnailUrl}
-                        className="absolute pointer-events-none select-none"
-                        style={{
-                          left: `${gs.left}cqw`,
-                          top: `${gs.top}cqw`,
-                          width: `${gs.width}cqw`,
-                          height: `${gs.height}cqw`,
-                          maxWidth: 'none',
-                          transform: gs.transform,
-                          transformOrigin: gs.transformOrigin,
-                        }}
-                        draggable={false}
-                        loading="lazy"
-                      />
-                    </div>
-                  );
-                })}
-                {page.frames.length === 0 && (
-                  <div
-                    className="absolute inset-0 flex items-center justify-center"
-                    title="Blank page — intentional (e.g. back cover, or page 1 which some print services cannot print)"
-                  >
-                    <File size={16} className="text-gray-300" />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        <SharedSpreadCard
+          bare
+          data={thumbData}
+          renderEmpty={() => (
+            <div
+              className="absolute inset-0 flex items-center justify-center"
+              title="Blank page — intentional (e.g. back cover, or page 1 which some print services cannot print)"
+            >
+              <File size={16} className="text-gray-300" />
+            </div>
+          )}
+        />
       </div>
 
       {/* Info bar — label, photo count, unfinished-frame warning */}
