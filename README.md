@@ -2,7 +2,21 @@
 
 AI-native photobook creation: build books programmatically with AI agents via CLI or MCP, refine them visually in a desktop editor, and export print-ready PDFs. Print-service profiles (e.g. Saal Digital "Fotobuch 21 × 28") define page sizes, bindings, and paper options.
 
-Documents are plain JSON files in a Git-friendly project folder — no proprietary formats, no lock-in. Agents do the heavy lifting (import, layout, fill), you do the final visual pass.
+## Example agent session
+
+The conversation with the agent happens in your coding tool of choice (CLI or MCP host); the studio app below is where you review and tweak hands-on. A typical exchange:
+
+```text
+You: Build me a photobook from the photos in ~/Photos/iceland — around 50
+pages, chronological, the landscapes large, and a map of the route up
+front. Surprise me with the cover.
+
+Agent: I'll import and cull the 480 photos, lay out ~50 pages
+chronologically with the landscapes full-width and a route-map opener, and
+propose three cover candidates. The draft lands in iceland-book/ as plain
+JSON — open it in Studio, mark the spreads you like, and I'll rework the
+rest around your feedback.
+```
 
 ![Photobook Studio editor — spread canvas with frame controls, pages panel, and toolbar](docs/screenshot.png)
 
@@ -10,7 +24,7 @@ Documents are plain JSON files in a Git-friendly project folder — no proprieta
 
 - **Agent-native** — a CLI (`photobook`) and an MCP server (`photobook-mcp`, 26 tools) let coding agents create projects, import photos, auto-layout spreads, fill pages, and export PDFs
 - **Visual editor** — Tauri 2 desktop app (macOS) with a React canvas editor: drag-and-drop photos, frame controls on canvas (aspect ratio, image fit, rotation, crop mode), inline text editing, undo/redo
-- **Open document format** — every project is a folder with a `photobook.json` document plus your photos; Git sync works out of the box
+- **Open document format** — every project is a folder with a `photobook.json` document plus your photos: plain JSON, diffable in Git, no proprietary formats, no lock-in. Agents do the heavy lifting (import, layout, fill); you do the final visual pass
 - **Print-ready PDF export** — bleed extension, embedded fonts, EXIF-aware image rotation, and a wrap-around cover (back · spine · front) whose spine width and dimensions match Saal Digital's configurator data
 - **Photo tracking** — every photo knows which pages it appears on; jump from the sidebar to any placement
 - **Print cost estimates** — print-service profiles (Saal Digital) with cost calculation
