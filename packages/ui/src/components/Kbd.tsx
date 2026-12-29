@@ -1,7 +1,6 @@
 /**
  * Keyboard key chip for hint/tooltip text — a small bordered rounded box so
- * keys stand out from prose (Robert: "it is not really visible what a
- * keyboard key is"). Use with the platform-correct labels from
+ * keys stand out from prose so they are recognizable as keyboard input. Use with the platform-correct labels from
  * ../lib/platform (ALT_KEY_LABEL / MOD_KEY_LABEL).
  */
 export function Kbd({ children }: { children: React.ReactNode }) {
