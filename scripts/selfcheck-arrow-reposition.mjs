@@ -22,6 +22,11 @@
  *      frame inside its own scope (page panel or full spread width) — the
  *      clamp a keyboard hold applies to its cumulative delta so the
  *      selection keeps its shape and cannot wind up against an edge.
+ *   5. Directional snapping (the snap-escape trap fix): with the step's
+ *      signed movement passed in, a step may only snap to a guide it moves
+ *      TOWARD; steps away never re-snap, so a single 1pt fine step escapes
+ *      a snapped position and repeated away-steps stay free — at every ramp
+ *      step size, in page and spread (pageIndex -1) coordinates alike.
  *
  * Run: node scripts/selfcheck-arrow-reposition.mjs
  */
@@ -126,6 +131,58 @@ assert(near(range.maxDy, 450), 'maxDy: the bottommost frame stops at the page bo
 const clamped = Math.max(range.minDx, Math.min(range.maxDx, 10000));
 assert(near(clamped, range.maxDx), 'cumulative delta clamps at the range edge (no wind-up)');
 assert(near(SPREAD_FRAME_PAGE_INDEX, -1), 'spread-frame sentinel is -1');
+
+// ── 5. Directional snapping: approach snaps, departure never re-snaps ──
+// `step` is the signed movement of the current step on this axis; edges are
+// evaluated at their POST-step positions (the dragSelection convention).
+// Without `step` the undirected behavior of section 2 applies.
+// (1) A single 1pt step AWAY from a snapped position must not snap back —
+// the 8pt threshold must not re-engage (the snap-escape trap).
+let r2 = bestAxisSnap([11], [10], SNAP, 1);
+assert(r2 === null, '1pt step away from a snapped guide does not snap back');
+// (2) Repeated away-steps keep moving freely — including while still inside
+// the threshold (positions 11..18 are all within 8pt of the guide at 10).
+let stuck = null;
+for (let pos = 11; pos <= 18; pos++) {
+  const s = bestAxisSnap([pos], [10], SNAP, 1);
+  if (s !== null && stuck === null) stuck = pos;
+}
+assert(stuck === null, 'repeated 1pt away-steps stay free inside the whole threshold');
+assert(bestAxisSnap([19], [10], SNAP, 1) === null, 'away-step past the threshold is free too');
+// (3) A step TOWARD a guide within the threshold still snaps and shows the
+// guide line (delta + line), exactly as before.
+r2 = bestAxisSnap([12], [10], SNAP, -1);
+assert(r2 && near(r2.d, -2) && near(r2.line, 10), 'step toward a guide within threshold snaps');
+r2 = bestAxisSnap([2], [10], SNAP, 1);
+assert(r2 && near(r2.d, 8) && near(r2.line, 10), 'approach from exactly at the threshold snaps');
+r2 = bestAxisSnap([10], [10], SNAP, 1);
+assert(
+  r2 && near(r2.d, 0) && near(r2.line, 10),
+  'landing exactly on a guide shows the line, zero delta',
+);
+r2 = bestAxisSnap([12], [10], SNAP, 0);
+assert(r2 === null, 'no movement on the axis means no approach — no snap on that axis');
+// (4) Direction is per guide: snapped to A, a step toward B on the opposite
+// side snaps to B (not back to A); a step away from both stays free.
+r2 = bestAxisSnap([11], [10, 16], SNAP, 1);
+assert(r2 && near(r2.line, 16) && near(r2.d, 5), 'step toward guide B snaps to B, not back to A');
+r2 = bestAxisSnap([9], [10, 16], SNAP, -1);
+assert(r2 === null, 'step away from both guides stays free');
+// (5) Every hold-ramp step size escapes a snapped position equally —
+// including the Shift-multiplied sizes (10x).
+for (const s of [1, 2, 5, 10, 25, 100, 250]) {
+  assert(
+    bestAxisSnap([10 + s], [10], SNAP, s) === null,
+    `${s}pt away-step escapes the snap (ramp size${s >= 10 ? ', Shift-scaled' : ''})`,
+  );
+}
+// (6) Spread frames (pageIndex -1 sentinel) live in absolute spread
+// coordinates; the snap math is origin-agnostic, so the same rule holds
+// there — verified at a spread-coordinate offset.
+r2 = bestAxisSnap([511], [510], SNAP, 1);
+assert(r2 === null, 'spread coordinates: 1pt away-step does not snap back');
+r2 = bestAxisSnap([512], [510], SNAP, -1);
+assert(r2 && near(r2.d, -2) && near(r2.line, 510), 'spread coordinates: step toward snaps');
 
 console.log(
   failures === 0 ? '\nAll arrow-reposition self-checks passed.' : `\n${failures} FAILURES`,

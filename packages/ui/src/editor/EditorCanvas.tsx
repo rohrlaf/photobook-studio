@@ -1103,6 +1103,10 @@ export function EditorCanvas({
     contentH?: number;
     frameW?: number;
     frameH?: number;
+    // Last cumulative delta sent to dragSelection — the per-event movement
+    // (delta since the previous event) feeds the directional snap rule.
+    lastTotalDx?: number;
+    lastTotalDy?: number;
   } | null>(null);
   // Absolute resize origin: frame geometry + mouse position at resize start
   const resizeOriginRef = useRef<{
@@ -1587,7 +1591,15 @@ export function EditorCanvas({
         if (origin.frames && origin.frames.length) {
           // All frame moves (single + multi) go through dragSelection so
           // spread-wide targets and equal-gap snapping apply everywhere.
-          actions.dragSelection(origin.frames, totalDx, totalDy);
+          // The per-event movement (delta since the last event) drives the
+          // shared directional snap rule: dragging away from a snapped guide
+          // releases on the first away-pixel instead of sticking for the
+          // whole 8pt threshold.
+          const stepX = totalDx - (origin.lastTotalDx ?? 0);
+          const stepY = totalDy - (origin.lastTotalDy ?? 0);
+          origin.lastTotalDx = totalDx;
+          origin.lastTotalDy = totalDy;
+          actions.dragSelection(origin.frames, totalDx, totalDy, { stepX, stepY });
         } else {
           actions.setFramePosition(
             selectedPageIndex,
@@ -1935,9 +1947,18 @@ export function EditorCanvas({
       const nextDx = Math.max(hold.minDx, Math.min(hold.maxDx, hold.cumDx + dir.x * step));
       const nextDy = Math.max(hold.minDy, Math.min(hold.maxDy, hold.cumDy + dir.y * step));
       if (nextDx === hold.cumDx && nextDy === hold.cumDy) return; // pinned at an edge
+      // This tick's intended movement per axis drives the shared directional
+      // snap rule: steps toward a guide may snap, steps away never re-snap —
+      // a 1pt fine step escapes a snapped position immediately.
+      const stepX = nextDx - hold.cumDx;
+      const stepY = nextDy - hold.cumDy;
       hold.cumDx = nextDx;
       hold.cumDy = nextDy;
-      actionsRef.current.dragSelection(hold.origin, hold.cumDx, hold.cumDy, { grid: false });
+      actionsRef.current.dragSelection(hold.origin, hold.cumDx, hold.cumDy, {
+        grid: false,
+        stepX,
+        stepY,
+      });
     },
     [refreshNudgeTimer],
   );

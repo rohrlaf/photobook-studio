@@ -18,16 +18,30 @@ export interface AxisSnap {
 /** Best snap on one axis: the nearest target within `threshold` of any of
  *  the moving edges/centers. Returns null when nothing is in range — the
  *  move stays free (no forced snapping). Ties at exactly the threshold
- *  count as in range (<=), matching drag feel. */
+ *  count as in range (<=), matching drag feel.
+ *
+ *  `step` is the signed movement of the CURRENT step on this axis (edges are
+ *  evaluated at their post-step positions, same convention as
+ *  dragSelection). When given, the directional rule applies: a candidate
+ *  only snaps when the step moves TOWARD it — the step must shrink the
+ *  distance to the target (|d| after < |d + step| before). A step that moves
+ *  AWAY from a guide never re-snaps, so a 1pt fine step escapes a snapped
+ *  position immediately instead of being pulled back by the 8pt threshold
+ *  (the snap-escape trap). Direction is per candidate: a step away from
+ *  guide A may still snap to guide B it approaches. Landing exactly on a
+ *  target (d === 0) always stays eligible — zero adjustment, guide line
+ *  shown. Omit `step` for the undirected behavior. */
 export function bestAxisSnap(
   edges: number[],
   targets: number[],
   threshold: number,
+  step?: number,
 ): AxisSnap | null {
   let best: AxisSnap | null = null;
   for (const t of targets) {
     for (const e of edges) {
       const d = t - e;
+      if (step !== undefined && d !== 0 && !(Math.abs(d) < Math.abs(d + step))) continue;
       if (Math.abs(d) <= threshold && (!best || Math.abs(d) < Math.abs(best.d))) {
         best = { d, line: t };
       }

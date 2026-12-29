@@ -177,12 +177,16 @@ export interface EditorActions {
    *  the winning guide lines, and moves every selected frame by the same
    *  adjusted delta. origin width/height let callers pre-clamp a cumulative
    *  delta (keyboard holds). opts.grid === false disables the snap-to-grid
-   *  fallback so keyboard fine steps stay free when no guide is near. */
+   *  fallback so keyboard fine steps stay free when no guide is near.
+   *  opts.stepX/stepY are the signed movement of the CURRENT step on each
+   *  axis (post-step positions are snapped): they drive the shared
+   *  directional rule in bestAxisSnap — steps toward a guide may snap,
+   *  steps away never re-snap, so fine steps escape a snapped position. */
   dragSelection: (
     origin: (FrameRef & { x: number; y: number; width: number; height: number })[],
     dx: number,
     dy: number,
-    opts?: { grid?: boolean },
+    opts?: { grid?: boolean; stepX?: number; stepY?: number },
   ) => void;
   /** Clear live snap guide lines immediately (keyboard hold end; drag moves
    *  clear them via endTransaction). */
@@ -756,12 +760,20 @@ export function useEditorState(
   // The winning snap delta is applied to every selected frame equally, so
   // relative positions inside the selection never change. Each frame is
   // clamped into its own page afterwards.
+  //
+  // Directional snapping (opts.stepX/stepY, shared with drag via
+  // bestAxisSnap): a step may only snap to a guide it moves TOWARD.
+  // Steps away from a guide never re-snap — without this, the 8pt threshold
+  // re-engaged on every 1pt keyboard step and trapped the frame on the
+  // guide (net movement zero, guide lines flashing). Direction is decided
+  // per candidate guide, so a step away from guide A can still snap to
+  // guide B it approaches.
   const dragSelection = useCallback(
     (
       origin: (FrameRef & { x: number; y: number; width: number; height: number })[],
       dx: number,
       dy: number,
-      opts?: { grid?: boolean },
+      opts?: { grid?: boolean; stepX?: number; stepY?: number },
     ) => {
       const lines: SnapLine[] = [];
       mutateDoc((next) => {
@@ -858,15 +870,15 @@ export function useEditorState(
         }
 
         const SNAP = 8; // pt — same threshold for drag and keyboard moves
-        let bestX = bestAxisSnap([minX, centerX, maxX], xTargets, SNAP);
-        let bestY = bestAxisSnap([minY, centerY, maxY], yTargets, SNAP);
+        let bestX = bestAxisSnap([minX, centerX, maxX], xTargets, SNAP, opts?.stepX);
+        let bestY = bestAxisSnap([minY, centerY, maxY], yTargets, SNAP, opts?.stepY);
         // Equal-gap midpoints between adjacent edges (rows/columns/page edges)
         for (const mid of equalGapTargets(xEdges, unionW, SNAP)) {
-          const r = bestAxisSnap([centerX], [mid], SNAP);
+          const r = bestAxisSnap([centerX], [mid], SNAP, opts?.stepX);
           if (r && (!bestX || Math.abs(r.d) < Math.abs(bestX.d))) bestX = r;
         }
         for (const mid of equalGapTargets(yEdges, unionH, SNAP)) {
-          const r = bestAxisSnap([centerY], [mid], SNAP);
+          const r = bestAxisSnap([centerY], [mid], SNAP, opts?.stepY);
           if (r && (!bestY || Math.abs(r.d) < Math.abs(bestY.d))) bestY = r;
         }
 
