@@ -7,7 +7,7 @@ export interface KeyHint {
   mode: 'card' | 'inside';
   label: string;
   /** Which composite reported the hint — wording differs (photo grid
-   *  browses with arrows, frames are cycled with Tab and nudged with
+   *  browses with arrows, frames are cycled with Tab and repositioned with
    *  arrows). */
   source: 'photos' | 'frames';
 }
