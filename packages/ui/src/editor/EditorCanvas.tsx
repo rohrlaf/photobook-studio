@@ -115,7 +115,7 @@ const menuItemChrome =
  * Frame-level action buttons — rotate (text frames; image rotation lives in
  * the settings menu), layer order, delete. Defined ONCE and shared by the
  * in-frame hover toolbar and the text format bubble so a selected text frame
- * never shows two control bars (Robert's "duplicated controls" feedback) and
+ * never shows two control bars (avoid duplicated controls) and
  * both chromes offer the same actions.
  */
 function FrameActionButtons({
@@ -260,7 +260,7 @@ function FrameActionButtons({
           </Popover>
         </>
       )}
-      {/* Layers menu — natural order with icons and a divider (Robert):
+      {/* Layers menu — natural order with icons and a divider:
           front-most actions first, then a divider, then back-most. */}
       <Button
         ref={layersTriggerRef}
@@ -706,7 +706,7 @@ export function EditorCanvas({
 
   // Keyboard-opened photo tooltip: focus its first action (copy button)
   // once rendered — dialog-style, so the copy button is immediately
-  // reachable (Robert: it was unreachable by keyboard).
+  // reachable (keyboard accessibility).
   useEffect(() => {
     if (!pendingTooltipFocus) return;
     if (!canvasTooltip) {
@@ -775,7 +775,7 @@ export function EditorCanvas({
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   // Frame under the cursor — drives the "one chrome at a time" rule so a
   // selected frame's persistent toolbar and a hovered frame's toolbar never
-  // show together (Robert's "duplicated controls" feedback).
+  // show together (avoid duplicated controls).
   const [hoveredFrameId, setHoveredFrameId] = useState<string | null>(null);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   // Snapshot of the photo transform when edit mode was entered (for Cancel)
@@ -1023,7 +1023,7 @@ export function EditorCanvas({
       );
       // Pano halves (a spread-spanning photo stored as two offset frames, one
       // per page) select as ONE unit so they always move together — clicking
-      // either half selects both (Robert: full-spread designs "are split").
+      // either half selects both (full-spread designs read as one unit).
       // Spread-level frames are already one continuous frame — never pano
       // halves, even when they carry a crop offset.
       const c0 = frame.content as any;
@@ -2061,8 +2061,7 @@ export function EditorCanvas({
                     // Multi-selection: individual chrome (handles, toolbars,
                     // badges) is hidden and a union bbox around the outer
                     // edges is drawn instead — it makes clear that the OUTER
-                    // edges are what snapping/anchoring uses (Robert's
-                    // feedback). Membership stays visible via frame borders.
+                    // edges are what snapping/anchoring uses. Membership stays visible via frame borders.
                     const isMulti = selectedFrames.length > 1;
                     const isEditing = frame.id === editingFrameId;
                     // While this frame's menu is open, let the menu escape the
@@ -2114,8 +2113,8 @@ export function EditorCanvas({
                         onFocus={(e) => {
                           const key = fkey(pageIndex, frame.id);
                           setActiveFrameKey(key);
-                          // Selection follows keyboard focus (Robert: tabbing
-                          // through a frame's actions must activate the frame).
+                          // Selection follows keyboard focus — tabbing
+                          // through a frame's actions must activate the frame.
                           actions.selectFrame(frame.id, pageIndex);
                           const t = e.target as HTMLElement;
                           // Inline text editing (textarea) has its own
@@ -2504,7 +2503,7 @@ export function EditorCanvas({
                         {/* Frame hover actions — controls attached to the frame
                         (the old right properties panel was removed):
                         image-settings menu (aspect + fit), crop, layers menu,
-                        two-stage delete. PHOTO FRAMES ONLY (Robert): text
+                        two-stage delete. PHOTO FRAMES ONLY: text
                         frames never get a hover toolbar — it would overlay the
                         readable text, and clicking its buttons swapped the
                         chrome mid-click (button jumped to the format bubble
@@ -2657,8 +2656,8 @@ export function EditorCanvas({
                             </span>
                             {/* Accept = solid white primary; Cancel = bright
                                 white ghost. The old shared button chrome was
-                                near-invisible on the accent pill (Robert:
-                                "cancel crop button is not really visible"). */}
+                                near-invisible on the accent pill; the cancel-crop
+                                button must be clearly visible. */}
                             <Button
                               className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
                               onMouseDown={(e) => {
@@ -2709,9 +2708,9 @@ export function EditorCanvas({
                         {/* Move ring for text frames — four edge bands (6px
                             out / 10px in) with a stable move cursor and their
                             own mousedown. Reliable edge grabbing independent
-                            of the textarea and of re-renders (Robert/Soun:
-                            edge moving was unreliable after typing or
-                            resizing). Sits below the resize handles (z-100)
+                            of the textarea and of re-renders — edge moving
+                            was unreliable after typing or resizing. Sits
+                            below the resize handles (z-100)
                             so corners still resize. */}
                         {frame.content.type === 'text' &&
                           [
@@ -2729,8 +2728,8 @@ export function EditorCanvas({
                           ))}
 
                         {/* Resize handles — 20px hit area around a 10px visual
-                        dot so the handles are reliably hittable (Soun could
-                        not grab them reliably at 10px). Hidden during
+                        dot so the handles are reliably hittable even at
+                        10px visual size. Hidden during
                         multi-select: the union bbox represents the selection. */}
                         {isSelected &&
                           !isMulti &&

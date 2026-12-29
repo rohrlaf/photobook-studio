@@ -937,7 +937,7 @@ export function useEditorState(
         // Union clamp: clamp the DELTA once so the whole selection keeps its
         // shape at the spread borders. Per-frame clamping used to collapse
         // the selection against the page edge (frames piled up, relative
-        // positions destroyed) — Robert's "selection collapses" feedback.
+        // positions destroyed) — keep selection stable across re-layouts.
         fdx = Math.max(-oMinX, Math.min(spreadW - oMaxX, fdx));
         fdy = Math.max(-oMinY, Math.min(pageH - oMaxY, fdy));
 
@@ -947,7 +947,7 @@ export function useEditorState(
         // while dragging, so it glides across smoothly. Re-homing to the other
         // page happens ONCE on mouse-up in finalizeDrag; mid-drag re-homing
         // unmounted/remounted the frame in the other page's DOM (visible jump
-        // + lost focus — Robert's feedback).
+        // + lost focus — keep focus stable across re-layouts).
         const isContentSpread =
           spread.pages.length === 2 && spread.pages.every((p) => p.number !== -1);
         for (const m of moving) {

@@ -4,7 +4,7 @@
  * these exact classes. Defined ONCE here and reused everywhere: inconsistent
  * backgrounds/hover states between similar buttons were explicitly called
  * out as a defect (see the ui-ux skill). Pattern source: the pages sidebar
- * action bar, which Robert likes.
+ * action bar (shared chrome definition).
  *
  * Usage: container gets overlayBarChrome, icon buttons get
  * overlayButtonChrome (+ overlayButtonActiveChrome when active,
