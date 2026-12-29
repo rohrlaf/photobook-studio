@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef, type ReactNode } from 'react';
 import {
   Import,
   ChevronLeft,
@@ -15,8 +15,6 @@ import {
   FilePlus2,
   FileMinus2,
   Wand2,
-  Images,
-  LayoutList,
   LayoutGrid,
   Type,
   BookmarkPlus,
@@ -39,6 +37,9 @@ import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layou
 import { resolveImageUrl } from '../lib/tauri';
 import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
 import { TooltipButton } from '../components/TooltipButton';
+import { SidebarTabToggle, SIDEBAR_TAB_BAR_HEIGHT_PX } from '../components/sidebarChrome';
+import { Kbd } from '../components/Kbd';
+import { ALT_KEY_LABEL, IS_MAC, MOD_KEY_LABEL } from '../lib/platform';
 import type { PinnedFrame, SpreadReview } from '@photobook/types';
 import { buildHash, geometryHash } from '@photobook/core/review';
 
@@ -313,6 +314,21 @@ function TbButton({ onClick, disabled, active, title, className, children }: TbB
 
 function TbDivider() {
   return <div className="w-px h-6 bg-border-light mx-1.5 flex-shrink-0" />;
+}
+
+/** Arrow-key chips, shared by the status-bar hints. */
+const ARROW_KEYS = ['←', '→', '↑', '↓'];
+
+/** One status-bar hint segment: key chip(s) + what they do, e.g. [Tab] next frame. */
+function HintKey({ keys, children }: { keys: string[]; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      {keys.map((k) => (
+        <Kbd key={k}>{k}</Kbd>
+      ))}
+      <span>{children}</span>
+    </span>
+  );
 }
 
 // ============================================================================
@@ -827,6 +843,55 @@ export function EditorView({
   const hasCoverSpread = state.doc.spreads[0]?.type === 'cover';
   const currentContentIndex = state.currentSpreadIndex - (hasCoverSpread ? 1 : 0) + 1;
 
+  // Status-bar hint — ONE spot (Robert: two side-by-side hint texts made it
+  // ambiguous what applied to what). Contextual when a frame/photo is selected
+  // or keyboard-focused, general otherwise. Keys render as Kbd chips.
+  // Arrows REPOSITION a selected frame (they only turn pages when nothing is
+  // selected) — wording per Robert: "the arrows reposition, not nudge".
+  const deleteKeyLabel = IS_MAC ? 'delete' : 'Del';
+  const statusHint: ReactNode = isCropMode ? (
+    <>
+      Crop mode — drag to reposition · scroll to zoom · <HintKey keys={['Esc']}>cancel</HintKey>
+    </>
+  ) : isSwapMode ? (
+    <>
+      Swap mode — drop on another photo to swap · <HintKey keys={['Esc']}>cancel</HintKey>
+    </>
+  ) : keyHint ? (
+    keyHint.mode === 'card' ? (
+      keyHint.source === 'frames' ? (
+        <>
+          {keyHint.label} · <HintKey keys={['Tab']}>next frame</HintKey> ·{' '}
+          <HintKey keys={['Enter']}>actions</HintKey> ·{' '}
+          <HintKey keys={ARROW_KEYS}>reposition</HintKey>
+        </>
+      ) : (
+        <>
+          {keyHint.label} · <HintKey keys={ARROW_KEYS}>browse</HintKey> ·{' '}
+          <HintKey keys={['Enter']}>actions</HintKey> · <HintKey keys={['Tab']}>leave</HintKey>
+        </>
+      )
+    ) : (
+      <>
+        {keyHint.label} · <HintKey keys={['Tab']}>next action</HintKey> ·{' '}
+        <HintKey keys={['Esc']}>back</HintKey>
+      </>
+    )
+  ) : selectedFrame ? (
+    <>
+      {selectedFrame.type === 'text' ? 'Text' : 'Image'} frame · {selectedFrame.width.toFixed(0)}×
+      {selectedFrame.height.toFixed(0)}pt ·{' '}
+      <HintKey keys={[deleteKeyLabel]}>clear photo (again deletes the frame)</HintKey> ·{' '}
+      <HintKey keys={[ALT_KEY_LABEL]}>drag swaps photos</HintKey> ·{' '}
+      <HintKey keys={ARROW_KEYS}>reposition</HintKey>
+    </>
+  ) : (
+    <>
+      <HintKey keys={ARROW_KEYS}>turn pages</HintKey> · drag photos from the panel onto pages ·
+      click a page badge to jump to it
+    </>
+  );
+
   return (
     <div className="flex flex-col flex-1 overflow-hidden h-full">
       {/* Toolbar */}
@@ -837,10 +902,18 @@ export function EditorView({
             <Import size={16} />
             <span>Import</span>
           </TbButton>
-          <TbButton onClick={actions.undo} disabled={!state.canUndo} title="Undo (Ctrl+Z)">
+          <TbButton
+            onClick={actions.undo}
+            disabled={!state.canUndo}
+            title={`Undo (${MOD_KEY_LABEL}+Z)`}
+          >
             <Undo2 size={16} />
           </TbButton>
-          <TbButton onClick={actions.redo} disabled={!state.canRedo} title="Redo (Ctrl+Shift+Z)">
+          <TbButton
+            onClick={actions.redo}
+            disabled={!state.canRedo}
+            title={`Redo (${MOD_KEY_LABEL}+Shift+Z)`}
+          >
             <Redo2 size={16} />
           </TbButton>
         </div>
@@ -1079,34 +1152,15 @@ export function EditorView({
       <div className="flex flex-1 overflow-hidden relative">
         {/* Sidebar with view toggle — absolute to avoid flex height chain issues in WKWebView */}
         <div className="relative flex-shrink-0 h-full" style={{ width: sidebarWidth }}>
-          {/* Panel toggle */}
-          <div className="absolute top-0 left-0 right-0 z-10 flex border-b border-border bg-bg-secondary">
-            <TooltipButton
-              onPress={() => setSidebarView('photos')}
-              className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
-                sidebarView === 'photos'
-                  ? 'border-accent text-text-primary bg-bg-tertiary'
-                  : 'border-transparent text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              <Images size={14} />
-              Photos
-            </TooltipButton>
-            <TooltipButton
-              onPress={() => setSidebarView('pages')}
-              className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
-                sidebarView === 'pages'
-                  ? 'border-accent text-text-primary bg-bg-tertiary'
-                  : 'border-transparent text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              <LayoutList size={14} />
-              Pages
-            </TooltipButton>
-          </div>
+          {/* Panel toggle — both tabs from one shared definition */}
+          <SidebarTabToggle value={sidebarView} onChange={setSidebarView} />
 
-          {/* Panel content — absolute below toggle */}
-          <div className="absolute top-[37px] left-0 right-0 bottom-0">
+          {/* Panel content — absolute below toggle, offset by the shared
+              tab-bar height constant so it cannot drift from the chrome */}
+          <div
+            className="absolute left-0 right-0 bottom-0"
+            style={{ top: SIDEBAR_TAB_BAR_HEIGHT_PX }}
+          >
             {sidebarView === 'photos' ? (
               <PhotoPanel
                 photos={state.photos}
@@ -1159,29 +1213,10 @@ export function EditorView({
         />
       </div>
 
-      {/* Status bar — left: selection info · center: context-aware hints ·
-          right: two key datapoints (the old stats bar was removed) */}
+      {/* Status bar — ONE hint spot (centered): contextual when something is
+          selected/focused, general otherwise · right: two key datapoints */}
       <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-t border-border text-[11px] text-text-muted flex-shrink-0">
-        <span className="flex-shrink-0">
-          {selectedFrame
-            ? `Selected: ${selectedFrame.type} frame (${selectedFrame.width.toFixed(0)}×${selectedFrame.height.toFixed(0)}pt)`
-            : 'Click a frame to select · Drag photos from the left panel'}
-        </span>
-        <span className="flex-1 text-center text-text-secondary truncate px-2">
-          {isCropMode
-            ? 'Crop mode: drag to reposition · scroll to zoom · ✓ accept · ✕ or Esc cancel'
-            : isSwapMode
-              ? 'Swap mode: drop on another photo to swap · Esc cancels'
-              : keyHint
-                ? keyHint.mode === 'card'
-                  ? keyHint.source === 'frames'
-                    ? `${keyHint.label} · Tab: next frame · Enter: actions · arrows: nudge`
-                    : `${keyHint.label} · ↑↓←→ browse · Enter: actions · Tab: leave`
-                  : `${keyHint.label} · Tab: next action · Esc: back`
-                : selectedFrame
-                  ? 'Del: clear photo (press again to delete the empty frame) · ⌥-drag: swap photos · arrows: turn pages'
-                  : '←→↑↓ turn pages · drag photos from the panel onto pages · click a page badge to jump to it'}
-        </span>
+        <span className="flex-1 text-center text-text-secondary truncate px-2">{statusHint}</span>
         <span className="flex items-center gap-3 flex-shrink-0">
           <span className="flex items-center gap-1" title="Placed / total photos">
             <ImageIcon size={11} /> {usedPhotos}/{totalPhotos}
