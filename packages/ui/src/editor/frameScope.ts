@@ -52,6 +52,19 @@ export function clampFrameToScope(
   };
 }
 
+/** Viewport-aware toolbar placement — ONE shared rule for page frames and
+ *  spread frames. The hover toolbar is right-anchored INSIDE the frame
+ *  (right-1 = 4px from the frame's right edge), so it extends leftward and
+ *  is fully visible whenever that edge is on-screen; it only clips when the
+ *  edge is past the viewport's right edge. Flip to the frame's left edge
+ *  only then. (An earlier rule flipped a full toolbar-width early, which
+ *  put full-width frames' toolbars at top-left at fit zoom — where the
+ *  centered spread sits only ~40px from the viewport edge — while their
+ *  toolbars were still fully visible at top-right.) */
+export function toolbarFlipsLeft(frameRightViewportPx: number, viewportWidthPx: number): boolean {
+  return viewportWidthPx > 0 && frameRightViewportPx > viewportWidthPx + 4;
+}
+
 /** Photo counts for a spread's info bar — page frames AND spread frames.
  *  A spread whose only photo lives in a spread frame (e.g. a full-spread
  *  panorama) must not read "0 photos". */

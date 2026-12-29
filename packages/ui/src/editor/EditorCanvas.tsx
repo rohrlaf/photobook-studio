@@ -29,9 +29,10 @@ import type {
   EditorActions,
   EditorFrame,
   EditorPage,
+  EditorPhoto,
   ResizeHandle,
 } from './useEditorState';
-import { SPREAD_FRAME_PAGE_INDEX, framesOfScope } from './frameScope';
+import { SPREAD_FRAME_PAGE_INDEX, framesOfScope, toolbarFlipsLeft } from './frameScope';
 import {
   PhotoTooltip,
   OrientationIcon,
@@ -587,6 +588,178 @@ function ImageSettingsMenu({
   );
 }
 
+/** Shared chrome for IMAGE frames — the hover toolbar (top-right, flipping
+ *  to top-left only when the frame's right edge is past the viewport's
+ *  right edge; see toolbarFlipsLeft in frameScope.ts) and the photo info
+ *  pill (bottom-left). Used by BOTH the page-frame path and the
+ *  spread-frame path so the chrome can never diverge between scopes; the
+ *  scope reaches every action through pageIndex (the spread sentinel -1
+ *  for spread-level frames). PHOTO FRAMES ONLY: text frames never get a
+ *  hover toolbar — it would overlay the readable text; they use the format
+ *  bubble when selected/edited instead. The toolbar counter-rotates on
+ *  rotated frames so controls stay upright. No native title attributes:
+ *  they collide with the photo tooltip. */
+function FrameChrome({
+  frame,
+  pageIndex,
+  photo,
+  geo,
+  printDpi,
+  flipLeft,
+  isSelected,
+  isEditing,
+  isMulti,
+  menuOpenHere,
+  hoveredFrameId,
+  openMenu,
+  setOpenMenu,
+  actions,
+  insideKey,
+  onEditPhoto,
+  onToggleTooltip,
+  onKeyboardOpen,
+}: {
+  frame: EditorFrame;
+  pageIndex: number;
+  photo: EditorPhoto | undefined;
+  geo: ReturnType<typeof getImageGeometry>;
+  printDpi: number | null;
+  flipLeft: boolean;
+  isSelected: boolean;
+  isEditing: boolean;
+  isMulti: boolean;
+  menuOpenHere: boolean;
+  hoveredFrameId: string | null;
+  openMenu: OpenMenu;
+  setOpenMenu: (m: OpenMenu) => void;
+  actions: EditorActions;
+  insideKey: string | null;
+  onEditPhoto: (frame: EditorFrame, pageIndex: number) => void;
+  onToggleTooltip: (frameId: string, pageIndex: number, data: TooltipData) => void;
+  onKeyboardOpen: () => void;
+}) {
+  if (frame.content.type !== 'image') return null;
+  // Chrome yields while cropping or multi-selecting (the union bbox
+  // represents the selection then).
+  if (isEditing || isMulti) return null;
+  const fk = `${pageIndex}:${frame.id}`;
+  // One chrome at a time: a selected frame's persistent toolbar yields to
+  // a hovered frame's toolbar, unless a menu is open here.
+  const toolbarVisible =
+    menuOpenHere || hoveredFrameId === frame.id || (isSelected && hoveredFrameId === null);
+  const lowDpi = printDpi !== null && printDpi < 300;
+  return (
+    <>
+      {/* Hover toolbar: image settings, crop, layers, delete. Visible on
+          hover or selected; focus-within keeps it up for keyboard users. */}
+      <div
+        className={`absolute top-1 ${flipLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
+          toolbarVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        } focus-within:opacity-100 focus-within:pointer-events-auto`}
+        style={frame.rotation ? { transform: `rotate(${-frame.rotation}deg)` } : undefined}
+      >
+        {(frame.content as any).photoId && geo && photo && (
+          <>
+            <ImageSettingsMenu
+              frame={frame}
+              pageIndex={pageIndex}
+              photo={photo}
+              openMenu={openMenu}
+              setOpenMenu={setOpenMenu}
+              actions={actions}
+              insideKey={insideKey}
+            />
+            <Button
+              data-frame-action
+              excludeFromTabOrder={insideKey !== fk}
+              className={overlayButtonChrome}
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+              }}
+              onPress={() => onEditPhoto(frame, pageIndex)}
+              aria-label="Edit photo — drag to reposition, scroll to zoom"
+            >
+              <Crop size={14} />
+            </Button>
+          </>
+        )}
+        <FrameActionButtons
+          frame={frame}
+          pageIndex={pageIndex}
+          openMenu={openMenu}
+          setOpenMenu={setOpenMenu}
+          actions={actions}
+          insideKey={insideKey}
+        />
+      </div>
+      {/* Info pill — info icon first, then orientation, ratio and effective
+          print dpi (low dpi folds in as an orange warning). Bottom-left,
+          hover-only overlay (group-hover, zero reserved space) or visible
+          when selected. CLICKING pins the shared photo tooltip (click
+          again to close); hovering never opens anything. */}
+      {photo && (
+        <div
+          data-photo-tooltip-trigger
+          data-frame-action
+          role="button"
+          tabIndex={insideKey === fk ? 0 : -1}
+          aria-label="Photo info — open details and copy filename"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.click();
+              // Keyboard open: move focus into the tooltip once it renders
+              // (mouse opens leave focus).
+              onKeyboardOpen();
+            }
+          }}
+          className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
+            isSelected
+              ? 'opacity-100 pointer-events-auto'
+              : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
+          }`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            // Clicking the badge also focuses the frame.
+            if (!isSelected) actions.selectFrame(frame.id, pageIndex);
+            // The tooltip opens immediately next to the badge
+            // (bottom-aligned with it), overlaying the photo — predictable
+            // now that it is clicked on demand.
+            const badgeRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+            onToggleTooltip(frame.id, pageIndex, {
+              photo,
+              anchor: {
+                left: badgeRect.left,
+                top: badgeRect.top,
+                right: badgeRect.right,
+                bottom: badgeRect.bottom,
+              },
+              printDpi,
+            });
+          }}
+        >
+          <Info size={11} className="opacity-60" />
+          <span className="text-white/80 flex items-center">
+            <OrientationIcon photo={photo} size={12} />
+          </span>
+          <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
+          {printDpi !== null && (
+            <span
+              className={`flex items-center gap-0.5 ${lowDpi ? 'text-orange-300' : 'text-white/80'}`}
+            >
+              {lowDpi && <AlertTriangle size={9} />}
+              {Math.round(printDpi)}dpi
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 export function EditorCanvas({
   state,
   actions,
@@ -927,6 +1100,19 @@ export function EditorCanvas({
       actions.setContentAnchor(pageIndex, frame.id, a.x, a.y);
     },
     [actions, state.photos],
+  );
+
+  // Shared by every frame's info pill (page and spread scope alike):
+  // toggle the pinned canvas photo tooltip for this frame.
+  const toggleCanvasTooltip = useCallback(
+    (frameId: string, pageIndex: number, data: TooltipData) => {
+      setCanvasTooltip((cur) =>
+        cur?.frameId === frameId
+          ? null
+          : { frameId, pageIndex, spreadIndex: state.currentSpreadIndex, data },
+      );
+    },
+    [state.currentSpreadIndex],
   );
 
   // ── Photo edit mode: enter (crop button) / exit (accept) / cancel (revert) ──
@@ -2079,25 +2265,24 @@ export function EditorCanvas({
                       photo && frame.content.type === 'image'
                         ? effectivePrintDpi(frame, photo)
                         : null;
-                    const lowDpi = printDpi !== null && printDpi < 300;
                     // WYSIWYG overflow: selected/editing image frames show the photo
                     // extending beyond the frame (dimmed), without changing the view
                     const showOverflow = (isSelected || isEditing) && !!geo && !!photo;
                     const isSwapTarget = swapDrag?.targetFrameId === frame.id;
                     const border = frameBorderState(frame, pageIndex);
                     const ext = coverExtension(frame);
-                    // Viewport-aware chrome placement: when the frame's right
-                    // edge sits near/past the viewport's right edge (zoomed or
-                    // panned view), a right-anchored toolbar gets clipped by
-                    // the viewport — flip it to the frame's left edge instead.
+                    // Viewport-aware toolbar placement — the shared rule
+                    // (toolbarFlipsLeft, frameScope.ts): the right-anchored
+                    // toolbar extends leftward inside the frame, so it flips
+                    // left only when the frame's right edge is past the
+                    // viewport's right edge.
                     const pageOffsetPx = currentSpread.pages
                       .slice(0, pageIndex)
                       .reduce((n, _p, i) => n + getPanelWidth(i), 0);
                     const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
                     const frameRightViewport =
                       spreadOffsetX + pageOffsetPx + (frame.x + frame.width) * PT_TO_PX * scale;
-                    const toolbarW = (frame.content as any).photoId ? 132 : 66;
-                    const flipToolbarLeft = viewW > 0 && frameRightViewport > viewW - toolbarW - 8;
+                    const flipToolbarLeft = toolbarFlipsLeft(frameRightViewport, viewW);
                     return (
                       <div
                         key={frame.id}
@@ -2501,150 +2686,30 @@ export function EditorCanvas({
                             </div>
                           )}
 
-                        {/* Frame hover actions — controls attached to the frame
-                        (the old right properties panel was removed):
-                        image-settings menu (aspect + fit), crop, layers menu,
-                        two-stage delete. PHOTO FRAMES ONLY (Robert): text
-                        frames never get a hover toolbar — it would overlay the
-                        readable text, and clicking its buttons swapped the
-                        chrome mid-click (button jumped to the format bubble
-                        without opening its menu). Text frames use the format
-                        bubble when selected/edited instead. The toolbar
-                        counter-rotates on rotated frames so controls always
-                        stay upright. Visible on hover or selected. No native
-                        title attributes: they collide with the photo tooltip. */}
-                        {!isEditing && !isMulti && frame.content.type === 'image' && (
-                          <div
-                            className={`absolute top-1 ${flipToolbarLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
-                              menuOpenHere ||
-                              hoveredFrameId === frame.id ||
-                              (isSelected && hoveredFrameId === null)
-                                ? 'opacity-100 pointer-events-auto'
-                                : 'opacity-0 pointer-events-none'
-                            } focus-within:opacity-100 focus-within:pointer-events-auto`}
-                            style={
-                              frame.rotation
-                                ? { transform: `rotate(${-frame.rotation}deg)` }
-                                : undefined
-                            }
-                          >
-                            {frame.content.type === 'image' &&
-                              (frame.content as any).photoId &&
-                              geo &&
-                              photo && (
-                                <>
-                                  {/* Image settings menu: aspect ratio + image fit */}
-                                  <ImageSettingsMenu
-                                    frame={frame}
-                                    pageIndex={pageIndex}
-                                    photo={photo}
-                                    openMenu={openMenu}
-                                    setOpenMenu={setOpenMenu}
-                                    actions={actions}
-                                    insideKey={insideKey}
-                                  />
-                                  <Button
-                                    data-frame-action
-                                    excludeFromTabOrder={insideKey !== fkey(pageIndex, frame.id)}
-                                    className={overlayButtonChrome}
-                                    onMouseDown={(e) => {
-                                      e.stopPropagation();
-                                      e.preventDefault();
-                                    }}
-                                    onPress={() => enterEditMode(frame, pageIndex)}
-                                    aria-label="Edit photo — drag to reposition, scroll to zoom"
-                                  >
-                                    <Crop size={14} />
-                                  </Button>
-                                </>
-                              )}
-                            <FrameActionButtons
-                              frame={frame}
-                              pageIndex={pageIndex}
-                              openMenu={openMenu}
-                              setOpenMenu={setOpenMenu}
-                              actions={actions}
-                              insideKey={insideKey}
-                            />
-                          </div>
-                        )}
-                        {/* Frame info badge — info icon first, then orientation
-                        icon, ratio and print dpi. Visible on hover like the
-                        frame actions, or when selected. CLICKING the badge
-                        selects (focuses) the frame and pins the shared photo
-                        tooltip (click again to close); hovering never opens
-                        anything. Low print dpi folds into this badge (orange
-                        warning) instead of a separate warning badge. */}
-                        {!isEditing && !isMulti && frame.content.type === 'image' && photo && (
-                          <div
-                            data-photo-tooltip-trigger
-                            data-frame-action
-                            role="button"
-                            tabIndex={insideKey === fkey(pageIndex, frame.id) ? 0 : -1}
-                            aria-label="Photo info — open details and copy filename"
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                e.currentTarget.click();
-                                // Keyboard open: move focus into the tooltip
-                                // once it renders (mouse opens leave focus).
-                                setPendingTooltipFocus(true);
-                              }
-                            }}
-                            className={`absolute bottom-1 left-1 z-[140] ${overlayInfoPillChrome} transition-opacity ${
-                              isSelected
-                                ? 'opacity-100 pointer-events-auto'
-                                : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto'
-                            }`}
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              // Clicking the badge also focuses the frame.
-                              if (!isSelected) actions.selectFrame(frame.id, pageIndex);
-                              // The tooltip opens immediately next to the badge
-                              // (bottom-aligned with it), overlaying the photo —
-                              // predictable now that it is clicked on demand.
-                              const badgeRect = (
-                                e.currentTarget as HTMLElement
-                              ).getBoundingClientRect();
-                              const data: TooltipData = {
-                                photo,
-                                anchor: {
-                                  left: badgeRect.left,
-                                  top: badgeRect.top,
-                                  right: badgeRect.right,
-                                  bottom: badgeRect.bottom,
-                                },
-                                printDpi,
-                              };
-                              setCanvasTooltip((cur) =>
-                                cur?.frameId === frame.id
-                                  ? null
-                                  : {
-                                      frameId: frame.id,
-                                      pageIndex,
-                                      spreadIndex: state.currentSpreadIndex,
-                                      data,
-                                    },
-                              );
-                            }}
-                          >
-                            <Info size={11} className="opacity-60" />
-                            <span className="text-white/80 flex items-center">
-                              <OrientationIcon photo={photo} size={12} />
-                            </span>
-                            <span className="text-white/80">{formatRatio(photo.aspectRatio)}</span>
-                            {printDpi !== null && (
-                              <span
-                                className={`flex items-center gap-0.5 ${lowDpi ? 'text-orange-300' : 'text-white/80'}`}
-                              >
-                                {lowDpi && <AlertTriangle size={9} />}
-                                {Math.round(printDpi)}dpi
-                              </span>
-                            )}
-                          </div>
-                        )}
+                        {/* Shared frame chrome (hover toolbar + photo info
+                            pill) — ONE component for page frames and spread
+                            frames, so the chrome cannot diverge between
+                            scopes. */}
+                        <FrameChrome
+                          frame={frame}
+                          pageIndex={pageIndex}
+                          photo={photo}
+                          geo={geo}
+                          printDpi={printDpi}
+                          flipLeft={flipToolbarLeft}
+                          isSelected={isSelected}
+                          isEditing={isEditing}
+                          isMulti={isMulti}
+                          menuOpenHere={menuOpenHere}
+                          hoveredFrameId={hoveredFrameId}
+                          openMenu={openMenu}
+                          setOpenMenu={setOpenMenu}
+                          actions={actions}
+                          insideKey={insideKey}
+                          onEditPhoto={enterEditMode}
+                          onToggleTooltip={toggleCanvasTooltip}
+                          onKeyboardOpen={() => setPendingTooltipFocus(true)}
+                        />
 
                         {isEditing && (
                           // Crop mode: ONLY accept/cancel visible — top-center in a
@@ -3286,17 +3351,22 @@ export function EditorCanvas({
                     ? state.photos.find((p) => p.id === (frame.content as any).photoId)
                     : undefined;
                 const geo = photo ? getImageGeometry(frame, photo) : null;
+                // Effective print resolution against the spread frame's own
+                // rendered size — same call as page frames (frame width/height
+                // are the frame's size in pt in either scope).
+                const printDpi =
+                  photo && frame.content.type === 'image' ? effectivePrintDpi(frame, photo) : null;
                 // WYSIWYG overflow: selected/editing image frames show the
                 // photo extending beyond the frame (dimmed), like page frames
                 const showOverflow = (isSelected || isEditing) && !!geo && !!photo;
                 const border = frameBorderState(frame, pageIndex);
-                // Viewport-aware toolbar placement (same flip rule as page
-                // frames): a right-anchored toolbar clips at the viewport's
-                // right edge when zoomed/panned — flip it to the left edge.
+                // Viewport-aware toolbar placement — the same shared rule
+                // as page frames (toolbarFlipsLeft, frameScope.ts); spread
+                // coordinates start at the spread's left edge, so no page
+                // offset is added.
                 const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
                 const frameRightViewport = spreadOffsetX + (frame.x + frame.width) * u;
-                const toolbarW = (frame.content as any).photoId ? 132 : 66;
-                const flipToolbarLeft = viewW > 0 && frameRightViewport > viewW - toolbarW - 8;
+                const flipToolbarLeft = toolbarFlipsLeft(frameRightViewport, viewW);
                 return (
                   <div
                     key={frame.id}
@@ -3538,61 +3608,29 @@ export function EditorCanvas({
                         );
                       })()}
 
-                    {/* Frame hover toolbar — the same controls as page
-                        frames (image settings, crop, layers, delete), all
-                        threaded with the spread-scope sentinel. PHOTO
-                        FRAMES ONLY, like page frames. */}
-                    {!isEditing && !isMulti && frame.content.type === 'image' && (
-                      <div
-                        className={`absolute top-1 ${flipToolbarLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
-                          menuOpenHere ||
-                          hoveredFrameId === frame.id ||
-                          (isSelected && hoveredFrameId === null)
-                            ? 'opacity-100 pointer-events-auto'
-                            : 'opacity-0 pointer-events-none'
-                        } focus-within:opacity-100 focus-within:pointer-events-auto`}
-                        style={
-                          frame.rotation
-                            ? { transform: `rotate(${-frame.rotation}deg)` }
-                            : undefined
-                        }
-                      >
-                        {(frame.content as any).photoId && geo && photo && (
-                          <>
-                            <ImageSettingsMenu
-                              frame={frame}
-                              pageIndex={pageIndex}
-                              photo={photo}
-                              openMenu={openMenu}
-                              setOpenMenu={setOpenMenu}
-                              actions={actions}
-                              insideKey={insideKey}
-                            />
-                            <Button
-                              data-frame-action
-                              excludeFromTabOrder={insideKey !== fk}
-                              className={overlayButtonChrome}
-                              onMouseDown={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                              }}
-                              onPress={() => enterEditMode(frame, pageIndex)}
-                              aria-label="Edit photo — drag to reposition, scroll to zoom"
-                            >
-                              <Crop size={14} />
-                            </Button>
-                          </>
-                        )}
-                        <FrameActionButtons
-                          frame={frame}
-                          pageIndex={pageIndex}
-                          openMenu={openMenu}
-                          setOpenMenu={setOpenMenu}
-                          actions={actions}
-                          insideKey={insideKey}
-                        />
-                      </div>
-                    )}
+                    {/* Shared frame chrome (hover toolbar + photo info
+                        pill) — the same FrameChrome component the page-frame
+                        path uses, threaded with the spread-scope sentinel. */}
+                    <FrameChrome
+                      frame={frame}
+                      pageIndex={pageIndex}
+                      photo={photo}
+                      geo={geo}
+                      printDpi={printDpi}
+                      flipLeft={flipToolbarLeft}
+                      isSelected={isSelected}
+                      isEditing={isEditing}
+                      isMulti={isMulti}
+                      menuOpenHere={menuOpenHere}
+                      hoveredFrameId={hoveredFrameId}
+                      openMenu={openMenu}
+                      setOpenMenu={setOpenMenu}
+                      actions={actions}
+                      insideKey={insideKey}
+                      onEditPhoto={enterEditMode}
+                      onToggleTooltip={toggleCanvasTooltip}
+                      onKeyboardOpen={() => setPendingTooltipFocus(true)}
+                    />
 
                     {/* Crop mode: accept/cancel pill (same chrome as page
                         frames) */}
