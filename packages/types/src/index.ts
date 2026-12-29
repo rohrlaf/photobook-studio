@@ -450,6 +450,16 @@ export interface LayoutTemplate {
    *  fillSpread uses these when present — each page gets its own geometry,
    *  so facing pages are designed as one unit. */
   pages?: TemplateFrame[][];
+  /**
+   * Spread-frame templates (the Spread.frames model): frames that belong to
+   * the SPREAD and span both pages across the gutter as ONE frame with ONE
+   * crop. Geometry is normalized to the FULL spread width (x/width: 0-1 of
+   * 2× page width on a facing-pages spread) and the page height (y/height) —
+   * fillSpread lands them in Spread.frames (spread coordinates). Per-page
+   * tools cannot express these; `frames` remains the per-page fallback
+   * (empty for pure spread-frame templates).
+   */
+  spreadFrames?: TemplateFrame[];
   /** Spacing between frames in points */
   spacing?: number;
   /** Page margin in points */
