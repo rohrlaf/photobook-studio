@@ -40,7 +40,7 @@ interface PhotoPanelProps {
   /** Effective print DPI per photo id (for the tooltip's Print row) */
   printDpiByPhotoId?: ReadonlyMap<string, number>;
   /** Photo of the currently selected frame — drives the "Current photo"
-   *  jump pill when its card is scrolled out of view (Robert). */
+   *  jump pill when its card is scrolled out of view. */
   selectedPhotoId?: string | null;
   /** Reports the grid's keyboard focus context for status-bar hints. */
   onKeyHintChange?: (hint: KeyHint | null) => void;
@@ -152,7 +152,7 @@ export const PhotoPanel = memo(
 
     // "Current photo" jump pill — mirrors the Pages panel's "Current spread"
     // pill: shown only when the selected frame's photo card is fully out of
-    // view, click scrolls it back (Robert's missing-feature feedback).
+    // view, click scrolls it back (quick return to the current photo).
     const [currentPhotoOutOfView, setCurrentPhotoOutOfView] = useState(false);
     const checkCurrentPhotoVisibility = useCallback(() => {
       const container = scrollRef.current;

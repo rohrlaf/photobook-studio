@@ -356,7 +356,7 @@ export function EditorView({
 
   const selectedFrame = getSelectedFrame();
   // Photo of the selected frame — feeds the Photos panel's "Current photo"
-  // jump pill (Robert's missing-feature feedback).
+  // jump pill (quick page navigation).
   const selectedPhotoId =
     selectedFrame?.content.type === 'image'
       ? ((selectedFrame.content as { photoId?: string }).photoId ?? null)
@@ -858,11 +858,11 @@ export function EditorView({
   const hasCoverSpread = state.doc.spreads[0]?.type === 'cover';
   const currentContentIndex = state.currentSpreadIndex - (hasCoverSpread ? 1 : 0) + 1;
 
-  // Status-bar hint — ONE spot (Robert: two side-by-side hint texts made it
+  // Status-bar hint — ONE spot: two side-by-side hint texts made it
   // ambiguous what applied to what). Contextual when a frame/photo is selected
   // or keyboard-focused, general otherwise. Keys render as Kbd chips.
   // Arrows REPOSITION a selected frame (they only turn pages when nothing is
-  // selected) — wording per Robert: "the arrows reposition, not nudge".
+  // ambiguous what applied to what; wording uses domain terms (reposition).
   const deleteKeyLabel = IS_MAC ? 'delete' : 'Del';
   const statusHint: ReactNode = isCropMode ? (
     <>
