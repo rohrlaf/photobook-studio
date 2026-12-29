@@ -40,6 +40,13 @@ export interface LayoutTemplate {
   photoCount?: number;
   /** Spread-level templates: per-page slots. Applying fills both facing pages. */
   pages?: LayoutSlot[][];
+  /**
+   * Spread-frame templates (the Spread.frames model): ONE frame belonging to
+   * the spread, continuous across the gutter. Geometry is normalized to the
+   * FULL spread width (x/width) and the page height (y/height) — applying
+   * lands the frame in spread.frames (spread coordinates).
+   */
+  spreadFrames?: LayoutSlot[];
 }
 
 // Margin and gap as fractions of page dimensions
@@ -92,6 +99,7 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = CORE_TEMPLATES.map((t) => ({
   description: t.description ?? '',
   photoCount: t.pages ? t.pages.reduce((n, p) => n + toSlots(p).length, 0) : t.photoCount,
   pages: t.pages?.map(toSlots),
+  spreadFrames: t.spreadFrames ? toSlots(t.spreadFrames) : undefined,
 }));
 
 /**
@@ -119,6 +127,17 @@ export function transformTemplate(
       out = adjustGapSlots(out, gapSize, gapScale);
     return out;
   };
+  if (t.spreadFrames) {
+    // Spread-frame slots are normalized to the full spread width — gap
+    // presets scale by the PAGE aspect and are meaningless here (same rule
+    // as core's fillSpread), so only mirror/flip apply.
+    const sf = (slots: LayoutSlot[]): LayoutSlot[] => {
+      let out = mirrorX ? mirrorSlots(slots) : slots;
+      if (mirrorY) out = flipSlotsY(out);
+      return out;
+    };
+    return { ...t, slots: xform(t.slots), spreadFrames: sf(t.spreadFrames) };
+  }
   if (t.pages) {
     // ES2022 lib has no Array#toReversed; build the reversed copy manually
     // (oxlint flags .reverse() even on copies).
@@ -139,7 +158,9 @@ export function getTemplatesForCount(count: number): LayoutTemplate[] {
   // Spread templates are excluded here: auto-fill (getBestTemplate /
   // getNextTemplate) is a per-page operation, spread templates need both
   // facing pages and are applied via the Layout Picker / MCP fill_spread.
-  return LAYOUT_TEMPLATES.filter((t) => !t.pages && (t.photoCount ?? t.slots.length) === count);
+  return LAYOUT_TEMPLATES.filter(
+    (t) => !t.pages && !t.spreadFrames && (t.photoCount ?? t.slots.length) === count,
+  );
 }
 
 export function getBestTemplate(count: number, preferredCategory?: string): LayoutTemplate | null {
