@@ -32,7 +32,14 @@ import type {
   EditorPhoto,
   ResizeHandle,
 } from './useEditorState';
-import { SPREAD_FRAME_PAGE_INDEX, framesOfScope, toolbarFlipsLeft } from './frameScope';
+import {
+  SPREAD_FRAME_PAGE_INDEX,
+  framesOfScope,
+  intersectionMoveRange,
+  spreadWidthOf,
+  toolbarFlipsLeft,
+} from './frameScope';
+import { ARROW_DIRS, ARROW_HOLD_TICK_MS, arrowStepForHold } from './arrowNudge';
 import { clampCropScale, cropZoomFactor, isCropAdjusted } from './cropZoom';
 import {
   PhotoTooltip,
@@ -1044,6 +1051,33 @@ export function EditorCanvas({
   const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  // Active arrow-key hold (hold-to-accelerate repositioning). Steps are
+  // driven by our own timer — OS key-repeat events are ignored — and every
+  // step routes through dragSelection, so keyboard moves share drag's
+  // snapping and guide lines. cumDx/cumDy are the cumulative delta from the
+  // origin snapshot, pre-clamped to the intersection of every selected
+  // frame's allowed range (captured at hold start) so a hold pinned against
+  // an edge cannot wind up delta the frames cannot use.
+  const arrowHoldRef = useRef<{
+    key: string;
+    shift: boolean;
+    startTime: number;
+    origin: {
+      frameId: string;
+      pageIndex: number;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }[];
+    cumDx: number;
+    cumDy: number;
+    minDx: number;
+    maxDx: number;
+    minDy: number;
+    maxDy: number;
+    timer: ReturnType<typeof setInterval>;
+  } | null>(null);
   // Absolute drag origin: frame position + mouse position at drag start
   const dragOriginRef = useRef<{
     frameX: number;
@@ -1054,7 +1088,14 @@ export function EditorCanvas({
     contentOffsetY: number;
     // Multi-selection drag: origin snapshot of every selected frame (the
     // whole selection moves by one delta; snapping uses the union bbox)
-    frames?: { frameId: string; pageIndex: number; x: number; y: number }[];
+    frames?: {
+      frameId: string;
+      pageIndex: number;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }[];
     // content-pan snapshot (valid because geometry is linear in offsets)
     baseLeft?: number;
     baseTop?: number;
@@ -1416,7 +1457,14 @@ export function EditorCanvas({
         const spread = state.doc.spreads[state.currentSpreadIndex];
         const frames = effectiveSelection.map((r) => {
           const f = framesOfScope(spread, r.pageIndex)?.find((fr) => fr.id === r.frameId);
-          return { frameId: r.frameId, pageIndex: r.pageIndex, x: f?.x ?? 0, y: f?.y ?? 0 };
+          return {
+            frameId: r.frameId,
+            pageIndex: r.pageIndex,
+            x: f?.x ?? 0,
+            y: f?.y ?? 0,
+            width: f?.width ?? 0,
+            height: f?.height ?? 0,
+          };
         });
         dragOriginRef.current = {
           frameX: frame.x,
@@ -1861,6 +1909,52 @@ export function EditorCanvas({
     ],
   );
 
+  // Refresh the debounced end of the arrow-key undo transaction: one undo
+  // step per continuous hold/burst, ending 600ms after the last step.
+  const refreshNudgeTimer = useCallback(() => {
+    if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
+    nudgeTimerRef.current = setTimeout(() => {
+      // actionsRef (not the captured actions): the timer fires after
+      // re-renders, and endTransaction must see the latest doc
+      actionsRef.current.endTransaction();
+      nudgeTxActiveRef.current = false;
+      nudgeTimerRef.current = null;
+    }, 600);
+  }, []);
+
+  // One ramp step of an arrow-key hold: grow the cumulative delta by the
+  // hold-duration step (pre-clamped to the range captured at hold start),
+  // move through dragSelection (shared snap + guide lines, grid fallback
+  // off), and keep the undo transaction alive. Reads everything through
+  // refs — the interval callback outlives the render that created it.
+  const applyArrowStep = useCallback(
+    (hold: NonNullable<typeof arrowHoldRef.current>) => {
+      refreshNudgeTimer();
+      const step = arrowStepForHold(performance.now() - hold.startTime, hold.shift);
+      const dir = ARROW_DIRS[hold.key];
+      const nextDx = Math.max(hold.minDx, Math.min(hold.maxDx, hold.cumDx + dir.x * step));
+      const nextDy = Math.max(hold.minDy, Math.min(hold.maxDy, hold.cumDy + dir.y * step));
+      if (nextDx === hold.cumDx && nextDy === hold.cumDy) return; // pinned at an edge
+      hold.cumDx = nextDx;
+      hold.cumDy = nextDy;
+      actionsRef.current.dragSelection(hold.origin, hold.cumDx, hold.cumDy, { grid: false });
+    },
+    [refreshNudgeTimer],
+  );
+
+  // End an arrow-key hold: stop the ramp timer, clamp/re-home any frame that
+  // overhung its page during the hold (same cleanup as drag mouse-up), and
+  // clear the guide lines. The undo transaction ends via its debounce
+  // shortly after keyup, so a quick re-press stays one undo step.
+  const stopArrowHold = useCallback(() => {
+    const hold = arrowHoldRef.current;
+    if (!hold) return;
+    clearInterval(hold.timer);
+    arrowHoldRef.current = null;
+    actionsRef.current.finalizeDrag();
+    actionsRef.current.clearSnapLines();
+  }, []);
+
   // ── Keyboard ──
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1903,21 +1997,18 @@ export function EditorCanvas({
           e.preventDefault();
         }
       } else if (e.key.startsWith('Arrow') && selectedFrames.length && !insideKey) {
-        // Keyboard fine-positioning: arrows nudge the selection by 1pt,
-        // Shift+arrows by 10pt. While crop mode is active on the selected
-        // frame, arrows pan the photo content inside the frame instead
-        // (same document writes as drag-to-pan: bakeAnchor + offsetX/Y).
-        // One undo entry per burst of key presses (transaction ends after
-        // 600ms idle).
+        // Keyboard positioning. While crop mode is active on the selected
+        // frame, arrows pan the photo content inside the frame (same document
+        // writes as drag-to-pan: bakeAnchor + offsetX/Y; OS key-repeat drives
+        // those steps, unchanged). Otherwise arrows move the frame selection
+        // with a hold-to-accelerate ramp (arrowNudge.ts): steps are driven by
+        // our own hold timer and OS repeat events (e.repeat) are ignored so
+        // the two mechanisms never double-count. Every step routes through
+        // dragSelection, so keyboard moves share drag's snapping and guide
+        // lines; the grid fallback is off to keep free 1pt steps. One undo
+        // entry per continuous hold (transaction ends 600ms after the last
+        // step).
         e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        if (!dx && !dy) return;
-        if (!nudgeTxActiveRef.current) {
-          actions.beginTransaction();
-          nudgeTxActiveRef.current = true;
-        }
         const cropId = editingFrameId && editingFrameId === selectedFrameId ? editingFrameId : null;
         const cropFrame = cropId
           ? framesOfScope(state.doc.spreads[state.currentSpreadIndex], selectedPageIndex)?.find(
@@ -1925,20 +2016,97 @@ export function EditorCanvas({
             )
           : undefined;
         if (cropId && cropFrame && cropFrame.content.type === 'image') {
+          const step = e.shiftKey ? 10 : 1;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          if (!dx && !dy) return;
+          if (!nudgeTxActiveRef.current) {
+            actions.beginTransaction();
+            nudgeTxActiveRef.current = true;
+          }
           bakeAnchor(cropFrame, selectedPageIndex);
           actions.panContent(selectedPageIndex, cropId, dx, dy);
-        } else {
-          actions.nudgeSelection(dx, dy);
+          refreshNudgeTimer();
+          return;
         }
-        if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
-        nudgeTimerRef.current = setTimeout(() => {
-          // actionsRef (not the captured actions): the timer fires after
-          // re-renders, and endTransaction must see the latest doc
-          actionsRef.current.endTransaction();
-          nudgeTxActiveRef.current = false;
-          nudgeTimerRef.current = null;
-        }, 600);
+        const dir = ARROW_DIRS[e.key];
+        if (!dir) return;
+        if (e.repeat) {
+          // OS repeat: our hold timer drives the steps — only track Shift
+          // state changes so pressing/releasing Shift mid-hold still works.
+          const hold = arrowHoldRef.current;
+          if (hold && hold.key === e.key) hold.shift = e.shiftKey;
+          return;
+        }
+        const held = arrowHoldRef.current;
+        if (held && held.key === e.key) return; // already held — timer drives
+        if (held) {
+          // Arrow key changed mid-hold: switch direction and restart the ramp
+          // (fine steps again); origin, cumulative delta and the single undo
+          // transaction continue.
+          held.key = e.key;
+          held.shift = e.shiftKey;
+          held.startTime = performance.now();
+          applyArrowStep(held);
+          return;
+        }
+        // Fresh hold: snapshot origins and the intersection clamp range (the
+        // selection keeps its shape at borders and frames never cross the
+        // gutter under the keyboard), begin the undo transaction, step once
+        // now (a quick tap = exactly one base step), then run the ramp timer.
+        const spread = state.doc.spreads[state.currentSpreadIndex];
+        if (!spread) return;
+        const origin = selectedFrames.flatMap((r) => {
+          const f = framesOfScope(spread, r.pageIndex)?.find((fr) => fr.id === r.frameId);
+          return f
+            ? [
+                {
+                  frameId: r.frameId,
+                  pageIndex: r.pageIndex,
+                  x: f.x,
+                  y: f.y,
+                  width: f.width,
+                  height: f.height,
+                },
+              ]
+            : [];
+        });
+        if (!origin.length) return;
+        const range = intersectionMoveRange(
+          origin.map((o) => ({
+            x: o.x,
+            y: o.y,
+            width: o.width,
+            height: o.height,
+            scopeWidth:
+              o.pageIndex === SPREAD_FRAME_PAGE_INDEX
+                ? spreadWidthOf(spread, state.doc.pageWidth, state.doc.spineWidth)
+                : panelWidthPt(spread.pages[o.pageIndex].number),
+          })),
+          state.doc.pageHeight,
+        );
+        const hold = {
+          key: e.key,
+          shift: e.shiftKey,
+          startTime: performance.now(),
+          origin,
+          cumDx: 0,
+          cumDy: 0,
+          minDx: range.minDx,
+          maxDx: range.maxDx,
+          minDy: range.minDy,
+          maxDy: range.maxDy,
+          timer: 0 as ReturnType<typeof setInterval>,
+        };
+        arrowHoldRef.current = hold;
+        if (!nudgeTxActiveRef.current) {
+          actions.beginTransaction();
+          nudgeTxActiveRef.current = true;
+        }
+        applyArrowStep(hold);
+        hold.timer = setInterval(() => applyArrowStep(hold), ARROW_HOLD_TICK_MS);
       } else if (e.key === 'Escape') {
+        stopArrowHold();
         if (swapDrag) setSwapDrag(null);
         else if (editingFrameId) cancelEditMode();
         else actions.selectFrame(null);
@@ -1948,8 +2116,25 @@ export function EditorCanvas({
         else actions.undo();
       }
     };
+    // Keyup ends the hold only for the key that owns it; window blur and any
+    // mousedown also end it (a lost keyup must never leave the ramp timer
+    // running). Capture phase for mousedown: canvas/panel handlers stop
+    // propagation and would swallow a bubble listener.
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const hold = arrowHoldRef.current;
+      if (hold && e.key === hold.key) stopArrowHold();
+    };
+    const handleHoldCancel = () => stopArrowHold();
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleHoldCancel);
+    window.addEventListener('mousedown', handleHoldCancel, true);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleHoldCancel);
+      window.removeEventListener('mousedown', handleHoldCancel, true);
+    };
   }, [
     selectedFrameId,
     selectedPageIndex,
@@ -1963,7 +2148,21 @@ export function EditorCanvas({
     bakeAnchor,
     state.doc,
     state.currentSpreadIndex,
+    panelWidthPt,
+    applyArrowStep,
+    stopArrowHold,
+    refreshNudgeTimer,
   ]);
+
+  // The keyboard effect above re-subscribes on every doc change (each ramp
+  // step mutates the doc), so its cleanup must not kill an in-flight hold —
+  // the hold timer is cleared here on unmount instead.
+  useEffect(() => {
+    return () => {
+      if (arrowHoldRef.current) clearInterval(arrowHoldRef.current.timer);
+      arrowHoldRef.current = null;
+    };
+  }, []);
 
   // Exit photo edit mode (accepting changes) when the selection moves elsewhere
   useEffect(() => {

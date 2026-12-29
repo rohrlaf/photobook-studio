@@ -23,7 +23,10 @@
   --color-accent-hover: #4a7de8;
   --color-accent-subtle: #1e2d4d;
   --color-accent-strong: #2563eb;
-  --color-snap-guide: #f59e0b;
+  /* Snap/alignment guide lines — accent blue: guides are an active-state
+     overlay (selection/active), not a warning (orange is reserved for
+     warnings per the ui-ux visual language). */
+  --color-snap-guide: #5b8def;
   --color-success: #4caf50;
   --color-warning: #ffb74d;
   --color-error: #e63946;

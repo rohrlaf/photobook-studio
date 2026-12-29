@@ -52,6 +52,29 @@ export function clampFrameToScope(
   };
 }
 
+/** Intersection of every frame's allowed move range: the delta range that
+ *  keeps ALL frames inside their own scopes (page panel, or the full spread
+ *  width for spread frames). Keyboard arrow-holds clamp their cumulative
+ *  delta to this range so the selection keeps its shape at borders, frames
+ *  never cross the gutter under the keyboard, and a hold pinned against an
+ *  edge cannot wind up delta the frames cannot use. */
+export function intersectionMoveRange(
+  frames: { x: number; y: number; width: number; height: number; scopeWidth: number }[],
+  pageHeight: number,
+): { minDx: number; maxDx: number; minDy: number; maxDy: number } {
+  let minDx = -Infinity;
+  let maxDx = Infinity;
+  let minDy = -Infinity;
+  let maxDy = Infinity;
+  for (const f of frames) {
+    minDx = Math.max(minDx, -f.x);
+    maxDx = Math.min(maxDx, f.scopeWidth - f.width - f.x);
+    minDy = Math.max(minDy, -f.y);
+    maxDy = Math.min(maxDy, pageHeight - f.height - f.y);
+  }
+  return { minDx, maxDx, minDy, maxDy };
+}
+
 /** Viewport-aware toolbar placement — ONE shared rule for page frames and
  *  spread frames. The hover toolbar is right-anchored INSIDE the frame
  *  (right-1 = 4px from the frame's right edge), so it extends leftward and
