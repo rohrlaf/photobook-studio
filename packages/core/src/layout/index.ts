@@ -7,7 +7,13 @@ import type {
   FrameConstraints,
 } from '@photobook/types';
 import { effectivePrintDpi } from './printDpi.js';
-import { createPage, createSpread, addFrameToPage, trackPlacement } from '../document/index.js';
+import {
+  createPage,
+  createSpread,
+  addFrameToPage,
+  addFrameToSpread,
+  trackPlacement,
+} from '../document/index.js';
 
 // ============================================================================
 // Gap size presets — scale the white space between frames and page edges.
@@ -391,6 +397,42 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
   // per-page flipping moves the mismatch from one edge to the other.
   // spread-hero-stack: stack frames are h=0.415 at y=0.07/0.515 so the stack
   // block spans exactly [0.07, 0.93], identical to the hero frame.
+  // Full-spread templates (Spread.frames model, #70): ONE frame belonging to
+  // the spread, continuous across the gutter — not two matched page frames.
+  // spreadFrames geometry is normalized to the FULL spread width (x/w) and
+  // the page height (y/h); fillSpread lands them in spread.frames. `frames`
+  // stays empty: per-page tools cannot express a cross-gutter frame. Both
+  // are symmetric, so mirror/flip have no visible effect.
+  //
+  // Geometry derived for the 603.78×782.36pt page with content margin
+  // M = 42.5pt (the reference book format): matted frame ar ≈ 1.61, bleed
+  // frame ar ≈ 1.54.
+  {
+    id: 'spread-full-matted',
+    name: 'Full Spread (Matted)',
+    description:
+      'One photo spanning both pages across the gutter, inset by the content margin on all four sides — equal whitespace like a matted panorama. Best for wide photos (aspect ~1.4–1.7)',
+    category: 'spread',
+    photoCount: 1,
+    orientation: 'landscape',
+    frames: [],
+    spreadFrames: [{ type: 'image', x: 0.035195, y: 0.054323, width: 0.92961, height: 0.891354 }],
+    margin: 0,
+    spacing: 0,
+  },
+  {
+    id: 'spread-full-bleed',
+    name: 'Full Spread (Bleed)',
+    description:
+      'One photo covering the entire spread — bleeds off all four outer edges and continues across the fold. Suits any aspect ratio that covers the frame (ar ≈ 1.54)',
+    category: 'spread',
+    photoCount: 1,
+    orientation: 'landscape',
+    frames: [],
+    spreadFrames: [{ type: 'image', x: 0, y: 0, width: 1, height: 1 }],
+    margin: 0,
+    spacing: 0,
+  },
   {
     id: 'spread-hero-stack',
     name: 'Hero + Stack (Spread)',
@@ -1372,6 +1414,19 @@ export function applyLayout(
       errors: [`Template not found: ${options.templateId}`],
     };
   }
+  // Spread-frame templates place ONE frame across the gutter via fillSpread;
+  // applyLayout is per-page and cannot express them — refuse instead of
+  // creating blank pages from the empty per-page fallback.
+  if (template.spreadFrames) {
+    return {
+      pagesCreated: 0,
+      photosPlaced: 0,
+      photosSkipped: 0,
+      errors: [
+        `Template '${options.templateId}' is spread-level (spreadFrames) — apply it with fillSpread on an existing spread`,
+      ],
+    };
+  }
 
   const result: LayoutResult = {
     pagesCreated: 0,
@@ -1802,6 +1857,62 @@ export function fillSpread(
     }
     return template.frames;
   };
+
+  // Spread-frame templates (template.spreadFrames): ONE continuous frame
+  // across the gutter, landing in spread.frames (spread coordinates, #70) —
+  // not on either page. Geometry is normalized to the full spread width, so
+  // the shared helpers take spreadWidth where they would take pageWidth.
+  if (template.spreadFrames) {
+    const spreadWidth = pageWidth * pageCount;
+    let slots = options.mirror ? mirrorSlots(template.spreadFrames) : template.spreadFrames;
+    if (options.mirrorY) slots = flipSlotsY(slots);
+    // Gap presets scale their deltas by the PAGE aspect — meaningless
+    // against spread-width normalization — so gapSize/gapScale are ignored
+    // here; spread-frame templates carry their own margins.
+    const imageSlots = slots.filter((f) => f.type === 'image');
+    const batch = available.slice(0, imageSlots.length);
+    const assignment = assignPhotosToSlots(batch, imageSlots, spreadWidth, pageHeight);
+    const maxCrop = options.maxCrop ?? 0;
+    for (const { photo, slot } of assignment) {
+      if (minDpi > 0) {
+        const dpi = dpiForSlot(photo, slot, spreadWidth, pageHeight);
+        if (dpi !== null && dpi < minDpi) {
+          result.warnings!.push(
+            `Low resolution: "${photo.filename}" would print at ~${Math.round(dpi)} dpi in the spread frame (target ${minDpi}) — skipped`,
+          );
+          continue;
+        }
+      }
+      if (maxCrop > 0) {
+        const crop = cropForSlot(photo, slot, spreadWidth, pageHeight);
+        if (crop > maxCrop) {
+          result.warnings!.push(
+            `Crop: "${photo.filename}" would be cropped ${(crop * 100).toFixed(0)}% in the spread frame (cap ${maxCrop * 100}%) — skipped`,
+          );
+          continue;
+        }
+      }
+      // margin 0 + effective = full spread: normalized slot → spread points.
+      const frame = createFrameFromTemplate(
+        slot,
+        spreadWidth,
+        pageHeight,
+        0,
+        spreadWidth,
+        pageHeight,
+        photo,
+      );
+      const addedFrame = addFrameToSpread(spread, frame);
+      // Placements are page-keyed; a spread frame belongs to the spread, so
+      // it is recorded against the spread's first page (the page the auditor
+      // flags spread-frame issues on).
+      trackPlacement(doc, photo.id, spread.id, spread.pages[0].id, addedFrame.id);
+      result.photosPlaced++;
+    }
+    if (batch.length > 0) result.pagesCreated++;
+    result.photosSkipped = available.length - result.photosPlaced;
+    return result;
+  }
 
   let offset = 0;
   spread.pages.forEach((page, pageIndex) => {

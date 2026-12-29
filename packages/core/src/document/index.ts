@@ -278,6 +278,18 @@ export function addFrameToPage(page: Page, frame: Omit<Frame, 'id'>): Frame {
   return newFrame;
 }
 
+/** Spread-level counterpart of addFrameToPage: the frame belongs to the
+ *  SPREAD (Spread.frames, geometry in spread coordinates) and spans both
+ *  pages across the gutter as one continuous frame. */
+export function addFrameToSpread(spread: Spread, frame: Omit<Frame, 'id'>): Frame {
+  const newFrame: Frame = {
+    ...frame,
+    id: `frame-${uuid()}`,
+  };
+  (spread.frames ??= []).push(newFrame);
+  return newFrame;
+}
+
 // ============================================================================
 // Photo Placement Tracking
 // ============================================================================
