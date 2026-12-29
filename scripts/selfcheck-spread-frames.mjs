@@ -19,6 +19,11 @@
  *   4. Template data path: core's spread-frame templates reach the editor
  *      with spreadFrames slots (normalized to full spread width) and empty
  *      per-page slots, and convert to absolute spread-coordinate geometry.
+ *   5. Toolbar flip rule: the right-anchored hover toolbar extends leftward
+ *      inside the frame, so it flips to the frame's left edge only when the
+ *      frame's right edge is past the viewport's right edge — not a full
+ *      toolbar-width early (which put full-width frames' toolbars at
+ *      top-left at fit zoom while still fully visible at top-right).
  *
  * Run: node scripts/selfcheck-spread-frames.mjs   (after pnpm build)
  */
@@ -34,6 +39,7 @@ const {
   clampFrameToScope,
   countSpreadPhotos,
   spreadSlotsToFrames,
+  toolbarFlipsLeft,
 } = await import(path.join(ROOT, 'packages/ui/src/editor/frameScope.ts'));
 const { LAYOUT_TEMPLATES, transformTemplate } = await import(
   path.join(ROOT, 'packages/ui/src/editor/layouts.ts')
@@ -186,6 +192,32 @@ assert(
   near(transformed.spreadFrames[0].x, 0) && near(transformed.spreadFrames[0].width, 1),
   'mirror/flip/gap transforms keep the bleed frame full-spread',
 );
+
+// 5. Toolbar flip rule (shared by page and spread frames). The toolbar is
+// right-anchored INSIDE the frame (right-1 = 4px), extending leftward, so
+// it is fully visible whenever the frame's right edge is on-screen.
+const VIEW_W = 1200;
+assert(
+  toolbarFlipsLeft(VIEW_W - 40, VIEW_W) === false,
+  'fit-zoom full-width frame (right edge 40px inside viewport) keeps toolbar top-right',
+);
+assert(
+  toolbarFlipsLeft(VIEW_W - 200, VIEW_W) === false,
+  'comfortably on-screen right edge keeps toolbar top-right',
+);
+assert(
+  toolbarFlipsLeft(VIEW_W + 4, VIEW_W) === false,
+  'right edge exactly at the viewport edge (toolbar right edge at viewW-4) still visible',
+);
+assert(
+  toolbarFlipsLeft(VIEW_W + 5, VIEW_W) === true,
+  "right edge past the viewport edge flips the toolbar to the frame's left edge",
+);
+assert(
+  toolbarFlipsLeft(VIEW_W + 500, VIEW_W) === true,
+  'zoomed/panned frame with right edge far off-screen flips left',
+);
+assert(toolbarFlipsLeft(500, 0) === false, 'no viewport measurement yet (viewW 0) never flips');
 
 console.log(failures === 0 ? '\nall checks passed' : `\n${failures} check(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
