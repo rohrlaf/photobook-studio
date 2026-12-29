@@ -11,6 +11,7 @@ import {
   spreadWidthOf,
   spreadSlotsToFrames,
 } from './frameScope';
+import { clampCropScale } from './cropZoom';
 
 // Minimum effective print dpi for auto-placed photos (Saal Digital target).
 // Photos that would print below this in a slot are skipped, never placed
@@ -1179,7 +1180,7 @@ export function useEditorState(
           (f) => f.id === frameId,
         );
         if (!frame || frame.content.type !== 'image') return;
-        frame.content.contentScale = Math.max(1, Math.min(4, scale));
+        frame.content.contentScale = clampCropScale(scale);
       });
     },
     [currentSpreadIndex, mutateDoc],

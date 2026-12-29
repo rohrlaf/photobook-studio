@@ -33,6 +33,7 @@ import type {
   ResizeHandle,
 } from './useEditorState';
 import { SPREAD_FRAME_PAGE_INDEX, framesOfScope, toolbarFlipsLeft } from './frameScope';
+import { clampCropScale, cropZoomFactor, isCropAdjusted } from './cropZoom';
 import {
   PhotoTooltip,
   OrientationIcon,
@@ -760,6 +761,70 @@ function FrameChrome({
   );
 }
 
+/** Crop-mode pill — ONE component for the page-frame and spread-frame
+ *  paths (same shared-chrome rule as FrameChrome), so the accept/cancel
+ *  controls and the Fill restore can never diverge between scopes. Accept =
+ *  solid white primary; Cancel and Fill = bright white ghost (the old
+ *  shared button chrome was near-invisible on the accent pill). Fill appears
+ *  only while the crop is zoomed or panned away from the default cover fit
+ *  (isCropAdjusted) and restores scale 1 / zero offset / default anchor as
+ *  one undo step via onFill. */
+function CropModePill({
+  frame,
+  onAccept,
+  onCancel,
+  onFill,
+}: {
+  frame: EditorFrame;
+  onAccept: () => void;
+  onCancel: () => void;
+  onFill: () => void;
+}) {
+  const adjusted = frame.content.type === 'image' && isCropAdjusted(frame.content);
+  return (
+    <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1.5 py-1 shadow-lg">
+      <span className="text-[10px] font-bold text-white uppercase tracking-wider select-none">
+        Crop
+      </span>
+      {adjusted && (
+        <Button
+          className="px-1.5 py-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center cursor-pointer transition-colors"
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+          }}
+          onPress={onFill}
+          aria-label="Restore fill position (cover fit)"
+        >
+          Fill
+        </Button>
+      )}
+      <Button
+        className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        }}
+        onPress={onAccept}
+        aria-label="Accept changes"
+      >
+        <Check size={14} />
+      </Button>
+      <Button
+        className="p-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        }}
+        onPress={onCancel}
+        aria-label="Cancel changes (revert)"
+      >
+        <X size={14} />
+      </Button>
+    </div>
+  );
+}
+
 export function EditorCanvas({
   state,
   actions,
@@ -1160,6 +1225,46 @@ export function EditorCanvas({
     editSnapshotRef.current = null;
     setEditingFrameId(null);
   }, [state.doc, state.currentSpreadIndex, actions]);
+
+  // ── Fill restore: back to the default cover crop as ONE undo step ──
+  const restoreFill = useCallback(
+    (frame: EditorFrame, pageIndex: number) => {
+      if (frame.content.type !== 'image') return;
+      // Flush any in-flight crop transaction (wheel zoom / arrow-key pan)
+      // first, so the restore lands as its own single history entry instead
+      // of merging into — or being duplicated by — the pending one.
+      // endTransaction is a no-op when no transaction is open.
+      if (wheelTxTimer.current) {
+        clearTimeout(wheelTxTimer.current);
+        wheelTxTimer.current = null;
+      }
+      if (nudgeTimerRef.current) {
+        clearTimeout(nudgeTimerRef.current);
+        nudgeTimerRef.current = null;
+      }
+      wheelTxActive.current = false;
+      nudgeTxActiveRef.current = false;
+      actionsRef.current.endTransaction();
+      // Read the live doc (the render's frame can be one edit stale) and
+      // reset scale/offset/anchor overrides in one updateFrame — one
+      // history push, so undo steps back over the whole restore at once.
+      const live = framesOfScope(state.doc.spreads[state.currentSpreadIndex], pageIndex)?.find(
+        (f) => f.id === frame.id,
+      );
+      if (!live || live.content.type !== 'image') return;
+      actions.updateFrame(pageIndex, frame.id, {
+        content: {
+          ...live.content,
+          contentScale: 1,
+          offsetX: 0,
+          offsetY: 0,
+          anchorX: undefined,
+          anchorY: undefined,
+        } as typeof live.content,
+      });
+    },
+    [actions, state.doc, state.currentSpreadIndex],
+  );
 
   // ── Aspect ratio lock toggle (frame hover button, next to crop) ──
   // ── Frame mouse down (select + start move; pan photo only in edit mode) ──
@@ -1886,10 +1991,13 @@ export function EditorCanvas({
       const content = frame.content;
       if (!content.photoId) return;
       e.stopPropagation();
-      const factor = e.deltaY < 0 ? 1.08 : 1 / 1.08;
+      // Gesture-proportional zoom: the per-event factor derives from the
+      // wheel delta magnitude (cropZoomFactor), so a trackpad gesture zooms
+      // continuously instead of jumping in fixed 1.08x steps. Deliberately
+      // NO magnetic snap to the fill position — scale 1 is the natural
+      // clamp floor, and snapping made fine zooming around fill impossible.
       const cur = content.contentScale ?? 1;
-      let k = Math.min(4, Math.max(1, cur * factor));
-      if (Math.abs(k - 1) < 0.06) k = 1; // snap back to exact cover fit
+      const k = clampCropScale(cur * cropZoomFactor(e.deltaY, e.deltaMode));
       if (k === cur) return;
       if (!wheelTxActive.current) {
         actions.beginTransaction();
@@ -2711,41 +2819,17 @@ export function EditorCanvas({
                         />
 
                         {isEditing && (
-                          // Crop mode: ONLY accept/cancel visible — top-center in a
-                          // distinct accent pill with a label, so the mode is obvious
-                          // vs. the regular frame controls. Context hints live in the
-                          // bottom status bar.
-                          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1.5 py-1 shadow-lg">
-                            <span className="text-[10px] font-bold text-white uppercase tracking-wider select-none">
-                              Crop
-                            </span>
-                            {/* Accept = solid white primary; Cancel = bright
-                                white ghost. The old shared button chrome was
-                                near-invisible on the accent pill; the cancel-crop
-                                button must be clearly visible. */}
-                            <Button
-                              className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
-                              onMouseDown={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                              }}
-                              onPress={() => exitEditMode()}
-                              aria-label="Accept changes"
-                            >
-                              <Check size={14} />
-                            </Button>
-                            <Button
-                              className="p-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
-                              onMouseDown={(e) => {
-                                e.stopPropagation();
-                                e.preventDefault();
-                              }}
-                              onPress={() => cancelEditMode()}
-                              aria-label="Cancel changes (revert)"
-                            >
-                              <X size={14} />
-                            </Button>
-                          </div>
+                          // Crop mode pill — the shared CropModePill (same
+                          // component the spread-frame path uses): top-center
+                          // accent pill with a label, so the mode is obvious
+                          // vs. the regular frame controls. Context hints
+                          // live in the bottom status bar.
+                          <CropModePill
+                            frame={frame}
+                            onAccept={() => exitEditMode()}
+                            onCancel={() => cancelEditMode()}
+                            onFill={() => restoreFill(frame, pageIndex)}
+                          />
                         )}
 
                         {/* Frame border — overlay child (an inset box-shadow
@@ -3631,36 +3715,15 @@ export function EditorCanvas({
                       onKeyboardOpen={() => setPendingTooltipFocus(true)}
                     />
 
-                    {/* Crop mode: accept/cancel pill (same chrome as page
-                        frames) */}
+                    {/* Crop mode pill — the same shared CropModePill the page-frame
+                        path uses, threaded with the spread-scope sentinel. */}
                     {isEditing && (
-                      <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1.5 py-1 shadow-lg">
-                        <span className="text-[10px] font-bold text-white uppercase tracking-wider select-none">
-                          Crop
-                        </span>
-                        <Button
-                          className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
-                          onMouseDown={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                          }}
-                          onPress={() => exitEditMode()}
-                          aria-label="Accept changes"
-                        >
-                          <Check size={14} />
-                        </Button>
-                        <Button
-                          className="p-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
-                          onMouseDown={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                          }}
-                          onPress={() => cancelEditMode()}
-                          aria-label="Cancel changes (revert)"
-                        >
-                          <X size={14} />
-                        </Button>
-                      </div>
+                      <CropModePill
+                        frame={frame}
+                        onAccept={() => exitEditMode()}
+                        onCancel={() => cancelEditMode()}
+                        onFill={() => restoreFill(frame, pageIndex)}
+                      />
                     )}
 
                     {/* Selection border — overlay child, like page frames */}
