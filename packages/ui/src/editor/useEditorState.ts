@@ -4,6 +4,13 @@ import { useState, useCallback, useRef, useMemo } from 'react';
 import { assignPhotosToSlots, dpiForSlot } from '@photobook/core/layout';
 import type { SpreadReview } from '@photobook/types';
 import { getNextTemplate, type LayoutTemplate, type LayoutSlot } from './layouts';
+import {
+  SPREAD_FRAME_PAGE_INDEX,
+  framesOfScope,
+  panelWidthOf,
+  spreadWidthOf,
+  spreadSlotsToFrames,
+} from './frameScope';
 
 // Minimum effective print dpi for auto-placed photos (Saal Digital target).
 // Photos that would print below this in a slot are skipped, never placed
@@ -87,8 +94,10 @@ export interface EditorSpread {
   /**
    * Spread-level frames (Spread.frames in the file format) — one frame
    * spanning both pages across the gutter. Geometry is in SPREAD
-   * coordinates (x from the spread's left edge). Render-only in the editor
-   * so far: selection/move/resize/crop of spread frames is a follow-up.
+   * coordinates (x from the spread's left edge). Fully interactive in the
+   * editor: selection/move/resize/crop work through the same actions as
+   * page frames, with the scope sentinel SPREAD_FRAME_PAGE_INDEX (-1) as
+   * the pageIndex (see frameScope.ts).
    */
   frames?: EditorFrame[];
   /** Editorial review metadata (approval lock-in) — preserved through load/save */
@@ -131,7 +140,9 @@ export interface EditorState {
   snapLines: SnapLine[];
 }
 
-/** A frame reference within the current spread (page index + frame id). */
+/** A frame reference within the current spread (page index + frame id).
+ *  pageIndex === SPREAD_FRAME_PAGE_INDEX (-1) means the frame lives in
+ *  spread.frames (spread coordinates), not on a page. */
 export interface FrameRef {
   frameId: string;
   pageIndex: number;
@@ -242,6 +253,21 @@ export function renumberContentPages(doc: EditorDoc): void {
   }
 }
 
+/** Photo ids placed anywhere in the doc — page frames AND spread-level
+ *  frames. Without the spread frames a photo living only in a spread frame
+ *  would count as "unused" and get auto-placed a second time. */
+function placedPhotoIds(doc: EditorDoc): Set<string> {
+  const ids = new Set<string>();
+  for (const s of doc.spreads) {
+    for (const f of [...s.pages.flatMap((p) => p.frames), ...(s.frames ?? [])]) {
+      if (f.content.type !== 'image') continue;
+      const pid = (f.content as { photoId?: string }).photoId;
+      if (pid) ids.add(pid);
+    }
+  }
+  return ids;
+}
+
 export function useEditorState(
   initialDoc: EditorDoc,
   initialPhotos: EditorPhoto[],
@@ -272,6 +298,24 @@ export function useEditorState(
             list.push({ pageNumber: p.number, pageId: p.id, spreadId: s.id, frameId: f.id });
             placements.set(photoId, list);
           }
+        }
+      }
+      // Spread-level frames belong to the spread, not a page — the placement
+      // cites the spread's first page so "is this photo used?" queries and
+      // the Photos panel's placed/unplaced indicators see them (same
+      // convention as EditorView's derivePlacements).
+      for (const f of s.frames ?? []) {
+        const photoId = (f.content as any)?.photoId;
+        if (f.type === 'image' && photoId) {
+          const first = s.pages[0];
+          const list = placements.get(photoId) ?? [];
+          list.push({
+            pageNumber: first?.number ?? 0,
+            pageId: first?.id,
+            spreadId: s.id,
+            frameId: f.id,
+          });
+          placements.set(photoId, list);
         }
       }
     }
@@ -362,9 +406,8 @@ export function useEditorState(
 
   const getSelectedFrame = useCallback((): EditorFrame | undefined => {
     if (!selectedFrameId) return undefined;
-    const page = getPage(selectedPageIndex);
-    return page?.frames.find((f) => f.id === selectedFrameId);
-  }, [selectedFrameId, selectedPageIndex, getPage]);
+    return framesOfScope(currentSpread, selectedPageIndex)?.find((f) => f.id === selectedFrameId);
+  }, [selectedFrameId, selectedPageIndex, currentSpread]);
 
   // ── Actions ──
 
@@ -467,9 +510,8 @@ export function useEditorState(
   const updateFrame = useCallback(
     (pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frames = framesOfScope(next.spreads[currentSpreadIndex], pageIndex);
+        const frame = frames?.find((f) => f.id === frameId);
         if (!frame) return;
         Object.assign(frame, updates);
       });
@@ -483,9 +525,8 @@ export function useEditorState(
   const updateFrameLive = useCallback(
     (pageIndex: number, frameId: string, updates: Partial<EditorFrame>) => {
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frames = framesOfScope(next.spreads[currentSpreadIndex], pageIndex);
+        const frame = frames?.find((f) => f.id === frameId);
         if (!frame) return;
         Object.assign(frame, updates);
       });
@@ -496,9 +537,14 @@ export function useEditorState(
   const removeFrame = useCallback(
     (pageIndex: number, frameId: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        page.frames = page.frames.filter((f) => f.id !== frameId);
+        const spread = next.spreads[currentSpreadIndex];
+        if (!spread) return;
+        if (pageIndex === SPREAD_FRAME_PAGE_INDEX) {
+          spread.frames = (spread.frames ?? []).filter((f) => f.id !== frameId);
+        } else {
+          const page = spread.pages[pageIndex];
+          if (page) page.frames = page.frames.filter((f) => f.id !== frameId);
+        }
       });
       if (selectedFrameId === frameId) setSelectedFrameId(null);
       setSelectedFrames((prev) =>
@@ -517,8 +563,12 @@ export function useEditorState(
         const spread = next.spreads[currentSpreadIndex];
         if (!spread) return;
         for (const r of refs) {
-          const page = spread.pages[r.pageIndex];
-          if (page) page.frames = page.frames.filter((f) => f.id !== r.frameId);
+          if (r.pageIndex === SPREAD_FRAME_PAGE_INDEX) {
+            spread.frames = (spread.frames ?? []).filter((f) => f.id !== r.frameId);
+          } else {
+            const page = spread.pages[r.pageIndex];
+            if (page) page.frames = page.frames.filter((f) => f.id !== r.frameId);
+          }
         }
       });
       setSelectedFrameId(null);
@@ -534,7 +584,73 @@ export function useEditorState(
     (pageIndex: number, frameId: string, targetX: number, targetY: number) => {
       const lines: SnapLine[] = [];
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
+        const spread = next.spreads[currentSpreadIndex];
+        if (!spread) return;
+        // Spread scope: geometry is already in spread coordinates — clamp to
+        // the full spread width, snap against spread-wide targets. (The
+        // canvas routes all live moves through dragSelection; this is the
+        // absolute-position fallback.)
+        if (pageIndex === SPREAD_FRAME_PAGE_INDEX) {
+          const frame = spread.frames?.find((f) => f.id === frameId);
+          if (!frame) return;
+          const spreadW = spreadWidthOf(spread, next.pageWidth, next.spineWidth);
+          const SNAP = 8;
+          const xTargets = [0, spreadW / 2, spreadW];
+          const yTargets = [0, next.pageHeight / 2, next.pageHeight];
+          for (const other of spread.frames ?? []) {
+            if (other.id === frameId) continue;
+            xTargets.push(other.x, other.x + other.width / 2, other.x + other.width);
+            yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+          }
+          let newX = targetX;
+          let newY = targetY;
+          let bestX: { d: number; line: number } | null = null;
+          let bestY: { d: number; line: number } | null = null;
+          for (const t of xTargets) {
+            for (const edge of [newX, newX + frame.width / 2, newX + frame.width]) {
+              const d = t - edge;
+              if (Math.abs(d) < SNAP && (!bestX || Math.abs(d) < Math.abs(bestX.d))) {
+                bestX = { d, line: t };
+              }
+            }
+          }
+          for (const t of yTargets) {
+            for (const edge of [newY, newY + frame.height / 2, newY + frame.height]) {
+              const d = t - edge;
+              if (Math.abs(d) < SNAP && (!bestY || Math.abs(d) < Math.abs(bestY.d))) {
+                bestY = { d, line: t };
+              }
+            }
+          }
+          if (bestX) {
+            newX += bestX.d;
+            // Render the guide on every page the line crosses (spread-wide
+            // alignment shows on both pages) — same as dragSelection.
+            const offsets: number[] = [];
+            let acc = 0;
+            for (const p of spread.pages) {
+              offsets.push(acc);
+              acc += panelWidthOf(p, next.pageWidth, next.spineWidth);
+            }
+            spread.pages.forEach((p, i) => {
+              const w = panelWidthOf(p, next.pageWidth, next.spineWidth);
+              const local = bestX!.line - offsets[i];
+              if (local >= -0.01 && local <= w + 0.01) {
+                lines.push({ orientation: 'vertical', position: local, pageIndex: i });
+              }
+            });
+          }
+          if (bestY) {
+            newY += bestY.d;
+            spread.pages.forEach((_p, i) => {
+              lines.push({ orientation: 'horizontal', position: bestY!.line, pageIndex: i });
+            });
+          }
+          frame.x = Math.max(0, Math.min(spreadW - frame.width, newX));
+          frame.y = Math.max(0, Math.min(next.pageHeight - frame.height, newY));
+          return;
+        }
+        const page = spread.pages[pageIndex];
         if (!page) return;
         const frame = page.frames.find((f) => f.id === frameId);
         if (!frame) return;
@@ -650,12 +766,20 @@ export function useEditorState(
         // (its origin ref still points at the old page). Position math below
         // always uses the ORIGIN page offset + origin x (absolute spread
         // coords), so re-homing mid-drag does not disturb the drag.
+        // Spread-scope origins (pageIndex -1) resolve in spread.frames and
+        // their x is already an absolute spread coordinate (offset 0).
+        const off = (pi: number) => (pi === SPREAD_FRAME_PAGE_INDEX ? 0 : offsets[pi]);
         const moving: {
           o: FrameRef & { x: number; y: number };
           f: EditorFrame;
           curPage: number;
         }[] = [];
         origin.forEach((o) => {
+          if (o.pageIndex === SPREAD_FRAME_PAGE_INDEX) {
+            const f = spread.frames?.find((fr) => fr.id === o.frameId);
+            if (f) moving.push({ o, f, curPage: SPREAD_FRAME_PAGE_INDEX });
+            return;
+          }
           for (let i = 0; i < spread.pages.length; i++) {
             const f = spread.pages[i].frames.find((fr) => fr.id === o.frameId);
             if (f) {
@@ -673,7 +797,7 @@ export function useEditorState(
           maxX = -Infinity,
           maxY = -Infinity;
         for (const m of moving) {
-          const sx = offsets[m.o.pageIndex] + m.o.x + dx;
+          const sx = off(m.o.pageIndex) + m.o.x + dx;
           const sy = m.o.y + dy;
           minX = Math.min(minX, sx);
           maxX = Math.max(maxX, sx + m.f.width);
@@ -704,6 +828,15 @@ export function useEditorState(
             yEdges.push(f.y, f.y + f.height);
           }
         });
+        // Spread-level frames are snap targets too (offset 0 — their
+        // geometry is already in spread coordinates).
+        for (const f of spread.frames ?? []) {
+          if (movingIds.has(f.id)) continue;
+          xTargets.push(f.x, f.x + f.width / 2, f.x + f.width);
+          xEdges.push(f.x, f.x + f.width);
+          yTargets.push(f.y, f.y + f.height / 2, f.y + f.height);
+          yEdges.push(f.y, f.y + f.height);
+        }
 
         const SNAP = 8; // pt — same threshold as single-frame dragging
         // Wrapper object (not `let`): TS control-flow analysis cannot track
@@ -792,7 +925,7 @@ export function useEditorState(
           oMaxX = -Infinity,
           oMaxY = -Infinity;
         for (const m of moving) {
-          const sx = offsets[m.o.pageIndex] + m.o.x;
+          const sx = off(m.o.pageIndex) + m.o.x;
           oMinX = Math.min(oMinX, sx);
           oMaxX = Math.max(oMaxX, sx + m.f.width);
           oMinY = Math.min(oMinY, m.o.y);
@@ -818,11 +951,18 @@ export function useEditorState(
         const isContentSpread =
           spread.pages.length === 2 && spread.pages.every((p) => p.number !== -1);
         for (const m of moving) {
+          // Spread-scope frames live in spread coordinates and never re-home:
+          // clamp into the full spread bounds and skip the page logic.
+          if (m.curPage === SPREAD_FRAME_PAGE_INDEX) {
+            m.f.x = Math.max(0, Math.min(spreadW - m.f.width, m.o.x + fdx));
+            m.f.y = Math.max(0, Math.min(pageH - m.f.height, m.o.y + fdy));
+            continue;
+          }
           const c = m.f.content as any;
           const panoLocked =
             m.f.content.type === 'image' &&
             (c.offsetX !== undefined || c.contentScale !== undefined);
-          const spreadX = offsets[m.o.pageIndex] + m.o.x + fdx;
+          const spreadX = off(m.o.pageIndex) + m.o.x + fdx;
           const spreadY = m.o.y + fdy;
           if (panoLocked || !isContentSpread) {
             const w = panelWidth(spread.pages[m.curPage]);
@@ -861,7 +1001,17 @@ export function useEditorState(
       }
       const isContentSpread =
         spread.pages.length === 2 && spread.pages.every((p) => p.number !== -1);
+      const spreadW =
+        offsets[offsets.length - 1] + panelWidth(spread.pages[spread.pages.length - 1]);
       for (const r of selectedFrames) {
+        // Spread-scope frames never re-home — clamp into the spread bounds.
+        if (r.pageIndex === SPREAD_FRAME_PAGE_INDEX) {
+          const f = spread.frames?.find((fr) => fr.id === r.frameId);
+          if (!f) continue;
+          f.x = Math.max(0, Math.min(spreadW - f.width, f.x));
+          f.y = Math.max(0, Math.min(pageH - f.height, f.y));
+          continue;
+        }
         // Find the frame on whichever page it currently lives on.
         let curPage = -1;
         let f: EditorFrame | undefined;
@@ -949,10 +1099,13 @@ export function useEditorState(
           loY = -Infinity,
           hiY = Infinity;
         for (const r of selectedFrames) {
-          const page = spread.pages[r.pageIndex];
-          const f = page?.frames.find((fr) => fr.id === r.frameId);
-          if (!f || !page) continue;
-          const w = page.number === -1 ? next.spineWidth || 20 : pageW;
+          const f = framesOfScope(spread, r.pageIndex)?.find((fr) => fr.id === r.frameId);
+          if (!f) continue;
+          // Spread scope: bounds are the full spread width, not a page.
+          const w =
+            r.pageIndex === SPREAD_FRAME_PAGE_INDEX
+              ? spreadWidthOf(spread, pageW, next.spineWidth)
+              : panelWidthOf(spread.pages[r.pageIndex], pageW, next.spineWidth);
           items.push({ f, w });
           loX = Math.max(loX, -f.x);
           hiX = Math.min(hiX, w - f.width - f.x);
@@ -975,9 +1128,9 @@ export function useEditorState(
   const panContent = useCallback(
     (pageIndex: number, frameId: string, dx: number, dy: number) => {
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frame = framesOfScope(next.spreads[currentSpreadIndex], pageIndex)?.find(
+          (f) => f.id === frameId,
+        );
         if (!frame || frame.content.type !== 'image') return;
         const content = frame.content;
         content.offsetX = (content.offsetX ?? 0) + dx;
@@ -991,9 +1144,9 @@ export function useEditorState(
   const setContentOffset = useCallback(
     (pageIndex: number, frameId: string, x: number, y: number) => {
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frame = framesOfScope(next.spreads[currentSpreadIndex], pageIndex)?.find(
+          (f) => f.id === frameId,
+        );
         if (!frame || frame.content.type !== 'image') return;
         frame.content.offsetX = x;
         frame.content.offsetY = y;
@@ -1007,9 +1160,9 @@ export function useEditorState(
   const setContentAnchor = useCallback(
     (pageIndex: number, frameId: string, anchorX: number, anchorY: number) => {
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frame = framesOfScope(next.spreads[currentSpreadIndex], pageIndex)?.find(
+          (f) => f.id === frameId,
+        );
         if (!frame || frame.content.type !== 'image') return;
         frame.content.anchorX = anchorX;
         frame.content.anchorY = anchorY;
@@ -1022,9 +1175,9 @@ export function useEditorState(
   const setContentZoom = useCallback(
     (pageIndex: number, frameId: string, scale: number) => {
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frame = framesOfScope(next.spreads[currentSpreadIndex], pageIndex)?.find(
+          (f) => f.id === frameId,
+        );
         if (!frame || frame.content.type !== 'image') return;
         frame.content.contentScale = Math.max(1, Math.min(4, scale));
       });
@@ -1036,9 +1189,9 @@ export function useEditorState(
   const applyAspectRatio = useCallback(
     (pageIndex: number, frameId: string, ratio: number | null, preset?: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frame = framesOfScope(next.spreads[currentSpreadIndex], pageIndex)?.find(
+          (f) => f.id === frameId,
+        );
         if (!frame) return;
 
         if (ratio === null) {
@@ -1090,10 +1243,14 @@ export function useEditorState(
   const resizeFrame = useCallback(
     (pageIndex: number, frameId: string, handle: ResizeHandle, dx: number, dy: number) => {
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
-        if (!frame) return;
+        const spread = next.spreads[currentSpreadIndex];
+        const frame = framesOfScope(spread, pageIndex)?.find((f) => f.id === frameId);
+        if (!frame || !spread) return;
+        // Spread scope clamps against the full spread width, not a page.
+        const scopeW =
+          pageIndex === SPREAD_FRAME_PAGE_INDEX
+            ? spreadWidthOf(spread, next.pageWidth, next.spineWidth)
+            : next.pageWidth;
 
         const minSize = 20;
         let { x, y, width, height } = frame;
@@ -1171,7 +1328,7 @@ export function useEditorState(
 
         x = Math.max(0, x);
         y = Math.max(0, y);
-        width = Math.min(next.pageWidth - x, width);
+        width = Math.min(scopeW - x, width);
         height = Math.min(next.pageHeight - y, height);
 
         frame.x = x;
@@ -1200,14 +1357,47 @@ export function useEditorState(
     ) => {
       const lines: SnapLine[] = [];
       mutateDoc((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
-        if (!frame) return;
+        const spread = next.spreads[currentSpreadIndex];
+        const frame = framesOfScope(spread, pageIndex)?.find((f) => f.id === frameId);
+        if (!frame || !spread) return;
+        // Spread scope: origin geometry is in spread coordinates and the
+        // frame clamps against the full spread width, not a page width.
+        const isSpreadScope = pageIndex === SPREAD_FRAME_PAGE_INDEX;
+        const pageW = isSpreadScope
+          ? spreadWidthOf(spread, next.pageWidth, next.spineWidth)
+          : next.pageWidth;
+        const pageH = next.pageHeight;
+        // Panel offsets in spread coordinates (spread scope only) — snap
+        // targets and guide lines are collected/ rendered spread-wide.
+        const offsets: number[] = [];
+        if (isSpreadScope) {
+          let acc = 0;
+          for (const p of spread.pages) {
+            offsets.push(acc);
+            acc += panelWidthOf(p, next.pageWidth, next.spineWidth);
+          }
+        }
+        // A spread-coordinate guide line renders on every page it crosses
+        // (vertical) or on all pages (horizontal) — same as dragSelection.
+        const pushLine = (orientation: 'vertical' | 'horizontal', position: number) => {
+          if (!isSpreadScope) {
+            lines.push({ orientation, position, pageIndex });
+            return;
+          }
+          spread.pages.forEach((p, i) => {
+            if (orientation === 'horizontal') {
+              lines.push({ orientation, position, pageIndex: i });
+              return;
+            }
+            const w = panelWidthOf(p, next.pageWidth, next.spineWidth);
+            const local = position - offsets[i];
+            if (local >= -0.01 && local <= w + 0.01) {
+              lines.push({ orientation, position: local, pageIndex: i });
+            }
+          });
+        };
 
         const minSize = 20;
-        const pageW = next.pageWidth;
-        const pageH = next.pageHeight;
         const SNAP_THRESHOLD = 8;
 
         // Step 1: Calculate raw new geometry from handle + delta
@@ -1294,13 +1484,34 @@ export function useEditorState(
         }
 
         // Step 2.5: Smart snapping — snap moving edges to targets
-        // Collect snap targets from page edges, center, and other frames
+        // Collect snap targets from page edges, center, and other frames.
+        // Spread scope: targets are collected in SPREAD coordinates (panel
+        // edges/centers + every frame of the spread, page frames offset by
+        // their panel origin).
         const xTargets: number[] = [0, pageW / 2, pageW];
         const yTargets: number[] = [0, pageH / 2, pageH];
-        for (const other of page.frames) {
-          if (other.id === frameId) continue;
-          xTargets.push(other.x, other.x + other.width / 2, other.x + other.width);
-          yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+        if (isSpreadScope) {
+          spread.pages.forEach((p, i) => {
+            const pw = panelWidthOf(p, next.pageWidth, next.spineWidth);
+            xTargets.push(offsets[i], offsets[i] + pw / 2, offsets[i] + pw);
+            for (const other of p.frames) {
+              if (other.id === frameId) continue;
+              const fx = offsets[i] + other.x;
+              xTargets.push(fx, fx + other.width / 2, fx + other.width);
+              yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+            }
+          });
+          for (const other of spread.frames ?? []) {
+            if (other.id === frameId) continue;
+            xTargets.push(other.x, other.x + other.width / 2, other.x + other.width);
+            yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+          }
+        } else {
+          for (const other of spread.pages[pageIndex].frames) {
+            if (other.id === frameId) continue;
+            xTargets.push(other.x, other.x + other.width / 2, other.x + other.width);
+            yTargets.push(other.y, other.y + other.height / 2, other.y + other.height);
+          }
         }
 
         // Determine which edges are moving based on handle
@@ -1329,7 +1540,7 @@ export function useEditorState(
             } else {
               w += bestSnap.delta;
             }
-            lines.push({ orientation: 'vertical', position: bestSnap.line, pageIndex });
+            pushLine('vertical', bestSnap.line);
           } else if (snapToGrid) {
             // Grid snap on the moving edge
             if (movesLeft) {
@@ -1364,7 +1575,7 @@ export function useEditorState(
             } else {
               h += bestSnap.delta;
             }
-            lines.push({ orientation: 'horizontal', position: bestSnap.line, pageIndex });
+            pushLine('horizontal', bestSnap.line);
           } else if (snapToGrid) {
             if (movesTop) {
               const snappedY = Math.round(y / gridSize) * gridSize;
@@ -1382,7 +1593,8 @@ export function useEditorState(
         w = Math.max(minSize, w);
         h = Math.max(minSize, h);
 
-        // Step 4: Constrain to page
+        // Step 4: Constrain to the scope (page panel, or full spread width
+        // for spread-level frames)
         w = Math.min(w, pageW);
         h = Math.min(h, pageH);
         x = Math.max(0, Math.min(pageW - w, x));
@@ -1461,15 +1673,7 @@ export function useEditorState(
         if (!page) return;
 
         // Find unused photos
-        const usedPhotoIds = new Set(
-          next.spreads.flatMap((s) =>
-            s.pages.flatMap((p) =>
-              p.frames
-                .filter((f) => f.content.type === 'image')
-                .map((f) => (f.content as any).photoId),
-            ),
-          ),
-        );
+        const usedPhotoIds = placedPhotoIds(next);
         const unusedPhotos = photos.filter((p) => !usedPhotoIds.has(p.id));
         if (unusedPhotos.length === 0) return;
 
@@ -1538,20 +1742,65 @@ export function useEditorState(
         if (!spread) return;
 
         // Find unused photos
-        const usedPhotoIds = new Set(
-          next.spreads.flatMap((s) =>
-            s.pages.flatMap((p) =>
-              p.frames
-                .filter((f) => f.content.type === 'image')
-                .map((f) => (f.content as any).photoId),
-            ),
-          ),
-        );
+        const usedPhotoIds = placedPhotoIds(next);
         const unusedPhotos = photos.filter((p) => !usedPhotoIds.has(p.id));
         if (unusedPhotos.length === 0) return;
 
         const pageW = next.pageWidth;
         const pageH = next.pageHeight;
+
+        // Spread-frame templates (Spread.frames model): ONE continuous frame
+        // across the gutter, landing in spread.frames (spread coordinates) —
+        // mirrors core's fillSpread: slots are normalized to the FULL spread
+        // width, so the shared helpers take spreadWidth where they would
+        // take pageWidth. Gap presets don't apply (page-aspect scaling is
+        // meaningless against spread-width normalization).
+        if (template.spreadFrames) {
+          const spreadW = spreadWidthOf(spread, pageW, next.spineWidth);
+          const slots = template.spreadFrames;
+          const batch = unusedPhotos.slice(0, slots.length);
+          const assignment = assignPhotosToSlots(batch, slots, spreadW, pageH);
+          const rects = spreadSlotsToFrames(
+            assignment.map((a) => a.slot),
+            spreadW,
+            pageH,
+          );
+          const maxZ = Math.max(0, ...(spread.frames ?? []).map((f) => f.zIndex));
+          let placed = 0;
+          let skippedLowDpi = 0;
+          assignment.forEach(({ photo, slot }, i) => {
+            const dpi = dpiForSlot(photo, slot, spreadW, pageH);
+            if (dpi !== null && dpi < MIN_PLACEMENT_DPI) {
+              skippedLowDpi++;
+              console.warn(
+                `Skipped "${photo.filename}": would print at ~${Math.round(dpi)} dpi in the spread frame (target ${MIN_PLACEMENT_DPI})`,
+              );
+              return;
+            }
+            const rect = rects[i];
+            spread.frames = [
+              ...(spread.frames ?? []),
+              {
+                id: `frame-${Date.now()}-${placed}-${Math.random().toString(36).slice(2, 8)}`,
+                type: 'image',
+                x: rect.x,
+                y: rect.y,
+                width: rect.width,
+                height: rect.height,
+                rotation: 0,
+                zIndex: maxZ + placed + 1,
+                content: { type: 'image', photoId: photo.id, fit: 'fill' },
+                constraints: {
+                  aspectRatio: photo.aspectRatio,
+                  aspectRatioPreset: 'native',
+                },
+              },
+            ];
+            placed++;
+          });
+          lastPlacementResult = { placed, skippedLowDpi };
+          return;
+        }
 
         // Spread-level templates fill BOTH facing pages (per-page slots);
         // page templates fill only the requested page. Photos flow in order
@@ -1615,9 +1864,9 @@ export function useEditorState(
   const clearFramePhoto = useCallback(
     (pageIndex: number, frameId: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frame = framesOfScope(next.spreads[currentSpreadIndex], pageIndex)?.find(
+          (f) => f.id === frameId,
+        );
         if (!frame || frame.content.type !== 'image') return;
         frame.content = { type: 'image', photoId: '', fit: 'fill' };
         frame.constraints = undefined;
@@ -1686,10 +1935,10 @@ export function useEditorState(
   const bringToFront = useCallback(
     (pageIndex: number, frameId: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const maxZ = Math.max(...page.frames.map((f) => f.zIndex));
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frames = framesOfScope(next.spreads[currentSpreadIndex], pageIndex);
+        if (!frames?.length) return;
+        const maxZ = Math.max(...frames.map((f) => f.zIndex));
+        const frame = frames.find((f) => f.id === frameId);
         if (frame) frame.zIndex = maxZ + 1;
       });
     },
@@ -1699,10 +1948,10 @@ export function useEditorState(
   const sendToBack = useCallback(
     (pageIndex: number, frameId: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const minZ = Math.min(...page.frames.map((f) => f.zIndex));
-        const frame = page.frames.find((f) => f.id === frameId);
+        const frames = framesOfScope(next.spreads[currentSpreadIndex], pageIndex);
+        if (!frames?.length) return;
+        const minZ = Math.min(...frames.map((f) => f.zIndex));
+        const frame = frames.find((f) => f.id === frameId);
         if (frame) frame.zIndex = minZ - 1;
       });
     },
@@ -1712,9 +1961,9 @@ export function useEditorState(
   const bringForward = useCallback(
     (pageIndex: number, frameId: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const sorted = [...page.frames].sort((a, b) => a.zIndex - b.zIndex);
+        const frames = framesOfScope(next.spreads[currentSpreadIndex], pageIndex);
+        if (!frames?.length) return;
+        const sorted = [...frames].sort((a, b) => a.zIndex - b.zIndex);
         const idx = sorted.findIndex((f) => f.id === frameId);
         if (idx < 0 || idx >= sorted.length - 1) return;
         // Swap zIndex with the next frame up
@@ -1731,9 +1980,9 @@ export function useEditorState(
   const sendBackward = useCallback(
     (pageIndex: number, frameId: string) => {
       mutateDocWithHistory((next) => {
-        const page = next.spreads[currentSpreadIndex]?.pages[pageIndex];
-        if (!page) return;
-        const sorted = [...page.frames].sort((a, b) => a.zIndex - b.zIndex);
+        const frames = framesOfScope(next.spreads[currentSpreadIndex], pageIndex);
+        if (!frames?.length) return;
+        const sorted = [...frames].sort((a, b) => a.zIndex - b.zIndex);
         const idx = sorted.findIndex((f) => f.id === frameId);
         if (idx <= 0) return;
         // Swap zIndex with the previous frame down

@@ -27,6 +27,7 @@ import {
   type EditorDoc,
   type EditorFrame,
 } from './useEditorState';
+import { countSpreadPhotos } from './frameScope';
 import {
   overlayBarChrome,
   overlayButtonChrome,
@@ -483,15 +484,9 @@ function SpreadCard({
   const pageNumbers = spread.pages.map((p) => p.number).join('–');
   // Photos actually placed vs image frames — empty IMAGE frames mean
   // unfinished. Text frames always have content and are never "empty".
-  const imageFrameCount = spread.pages.reduce(
-    (n, p) => n + p.frames.filter((f) => f.content.type === 'image').length,
-    0,
-  );
-  const photoCount = spread.pages.reduce(
-    (n, p) =>
-      n + p.frames.filter((f) => f.content.type === 'image' && (f.content as any).photoId).length,
-    0,
-  );
+  // Counts include SPREAD-LEVEL frames: a spread whose only photo lives in
+  // a spread frame (e.g. a full-spread panorama) must not read "0 photos".
+  const { imageFrames: imageFrameCount, placedPhotos: photoCount } = countSpreadPhotos(spread);
   const emptyFrames = imageFrameCount - photoCount;
   // Thumbnail content payload for the shared SpreadCard renderer (same
   // component the MCP Apps chat card uses) — panel chrome stays below.

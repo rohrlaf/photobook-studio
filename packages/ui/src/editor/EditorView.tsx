@@ -26,6 +26,7 @@ import {
   type EditorFrame,
   type EditorSpread,
 } from './useEditorState';
+import { SPREAD_FRAME_PAGE_INDEX } from './frameScope';
 import { EditorCanvas } from './EditorCanvas';
 import { PhotoPanel } from './PhotoPanel';
 import type { KeyHint } from './keyHint';
@@ -369,16 +370,16 @@ export function EditorView({
   const printDpiByPhotoId = useMemo(() => {
     const map = new Map<string, number>();
     for (const spread of state.doc.spreads) {
-      for (const page of spread.pages) {
-        for (const frame of page.frames) {
-          if (frame.content.type !== 'image') continue;
-          const photoId = (frame.content as any).photoId;
-          if (!photoId || map.has(photoId)) continue;
-          const photo = state.photos.find((p) => p.id === photoId);
-          if (!photo) continue;
-          const dpi = effectivePrintDpi(frame, photo);
-          if (dpi !== null) map.set(photoId, dpi);
-        }
+      // Page frames AND spread-level frames (a photo living only in a spread
+      // frame still needs its print dpi in the Photos panel tooltip).
+      for (const frame of [...spread.pages.flatMap((p) => p.frames), ...(spread.frames ?? [])]) {
+        if (frame.content.type !== 'image') continue;
+        const photoId = (frame.content as any).photoId;
+        if (!photoId || map.has(photoId)) continue;
+        const photo = state.photos.find((p) => p.id === photoId);
+        if (!photo) continue;
+        const dpi = effectivePrintDpi(frame, photo);
+        if (dpi !== null) map.set(photoId, dpi);
       }
     }
     return map;
@@ -806,6 +807,7 @@ export function EditorView({
         // Find and highlight the frame containing this photo
         if (photoId) {
           const spread = state.doc.spreads[spreadIndex];
+          let found = false;
           for (const page of spread.pages) {
             if (page.number !== pageNumber) continue;
             const frame = page.frames.find((f) => {
@@ -815,7 +817,20 @@ export function EditorView({
             if (frame) {
               setHighlightedFrameId(frame.id);
               actions.selectFrame(frame.id, spread.pages.indexOf(page));
+              found = true;
               break;
+            }
+          }
+          // The photo may live in a SPREAD-LEVEL frame (its placement cites
+          // the spread's first page) — select it with the spread-scope
+          // sentinel so the canvas highlights the cross-gutter frame.
+          if (!found) {
+            const sf = (spread.frames ?? []).find(
+              (f) => f.content.type === 'image' && (f.content as any).photoId === photoId,
+            );
+            if (sf) {
+              setHighlightedFrameId(sf.id);
+              actions.selectFrame(sf.id, SPREAD_FRAME_PAGE_INDEX);
             }
           }
         }
@@ -952,8 +967,8 @@ export function EditorView({
               className="text-sm text-text-secondary min-w-[100px] text-center tabular-nums cursor-pointer hover:text-text-primary rounded px-1"
               title={
                 currentSpreadIsCover
-                  ? `Wrap-around cover (mandatory) · back/spine/front · ${currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0} frames — click to jump to a page`
-                  : `Spread ${currentContentIndex} of ${contentSpreadCount} · Pages ${currentSpreadLabel} · ${currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0} frames — click to jump to a page`
+                  ? `Wrap-around cover (mandatory) · back/spine/front · ${(currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0) + (currentSpread?.frames?.length ?? 0)} frames — click to jump to a page`
+                  : `Spread ${currentContentIndex} of ${contentSpreadCount} · Pages ${currentSpreadLabel} · ${(currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0) + (currentSpread?.frames?.length ?? 0)} frames — click to jump to a page`
               }
             >
               <span className="text-text-primary font-medium">{currentSpreadLabel}</span>

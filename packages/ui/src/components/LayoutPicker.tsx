@@ -92,6 +92,40 @@ function PagePreview({ slots, slotCount }: { slots: LayoutSlot[]; slotCount: num
   );
 }
 
+/** Preview for spread-frame templates (the Spread.frames model): ONE wide
+ *  frame across both pages. Slot geometry is normalized to the FULL spread
+ *  width and the page height, so percentages map directly onto a two-page-
+ *  wide box. Matted templates show white margins around the frame; bleed
+ *  templates fill the whole box. The center line marks the gutter fold the
+ *  frame continues across. */
+function SpreadFramePreview({ slots }: { slots: LayoutSlot[] }) {
+  return (
+    <div
+      className="relative bg-white rounded-sm overflow-hidden shrink-0"
+      style={{ height: PREVIEW_HEIGHT, aspectRatio: '420/297' }}
+    >
+      {slots.map((slot, i) => (
+        <div
+          key={i}
+          className="absolute bg-gray-300 group-hover:bg-accent/30 transition-colors"
+          style={{
+            left: `${slot.x * 100}%`,
+            top: `${slot.y * 100}%`,
+            width: `${slot.width * 100}%`,
+            height: `${slot.height * 100}%`,
+            border: '1px solid white',
+            boxSizing: 'border-box',
+          }}
+        />
+      ))}
+      <div className="absolute top-0 bottom-0 left-1/2 w-px bg-gray-400/50 pointer-events-none" />
+      <div className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded font-medium">
+        {slots.length}
+      </div>
+    </div>
+  );
+}
+
 export function LayoutPicker({
   isOpen,
   onClose,
@@ -144,7 +178,9 @@ export function LayoutPicker({
   const allLayouts = getAllLayouts();
   const filtered = allLayouts.filter((t) => {
     const isCustom = t.id.startsWith('custom-');
-    const isSpread = !!t.pages;
+    // Spread scope covers both per-page spread templates (`pages`) and
+    // spread-frame templates (`spreadFrames` — one frame across the gutter).
+    const isSpread = !!t.pages || !!t.spreadFrames;
     if (scope === 'pages' && isSpread) return false;
     if (scope === 'spreads' && !isSpread) return false;
     // Theme doesn't apply to spreads — they are pairings, not themed pages.
@@ -381,7 +417,7 @@ export function LayoutPicker({
           <div className="grid grid-cols-3 gap-4">
             {filtered.map((template) => {
               const isCustom = template.id.startsWith('custom-');
-              const isSpread = !!template.pages;
+              const isSpread = !!template.pages || !!template.spreadFrames;
               // Live-preview the transformed template (mirror/flip/gapSize applied)
               const preview = transformTemplate(template, mirror, flip, gapSize);
               return (
@@ -400,7 +436,11 @@ export function LayoutPicker({
                     {/* Template preview — every page at the same fixed height,
                         so single pages and spread sides are identical in size
                         and all card texts align */}
-                    {isSpread && preview.pages ? (
+                    {preview.spreadFrames ? (
+                      <div className="flex justify-center w-full">
+                        <SpreadFramePreview slots={preview.spreadFrames} />
+                      </div>
+                    ) : isSpread && preview.pages ? (
                       <div className="flex gap-1 justify-center w-full">
                         <PagePreview
                           slots={preview.pages[0] ?? []}

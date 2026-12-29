@@ -31,6 +31,7 @@ import type {
   EditorPage,
   ResizeHandle,
 } from './useEditorState';
+import { SPREAD_FRAME_PAGE_INDEX, framesOfScope } from './frameScope';
 import {
   PhotoTooltip,
   OrientationIcon,
@@ -611,7 +612,12 @@ export function EditorCanvas({
 
   const visibleFrameKeys = useMemo(() => {
     if (!currentSpread) return [];
-    return currentSpread.pages.flatMap((pg, pi) => pg.frames.map((f) => fkey(pi, f.id)));
+    return [
+      ...currentSpread.pages.flatMap((pg, pi) => pg.frames.map((f) => fkey(pi, f.id))),
+      // Spread-level frames cycle last (they render after the pages in DOM
+      // order, so native Tab order matches).
+      ...(currentSpread.frames ?? []).map((f) => fkey(SPREAD_FRAME_PAGE_INDEX, f.id)),
+    ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSpread]);
 
@@ -619,10 +625,12 @@ export function EditorCanvas({
     insideFrameKey && visibleFrameKeys.includes(insideFrameKey) ? insideFrameKey : null;
 
   const frameLabel = (pageIndex: number, frame: EditorFrame) => {
-    const pageNo = currentSpread?.pages[pageIndex]?.number ?? pageIndex + 1;
-    return frame.content.type === 'text'
-      ? `Text frame · page ${pageNo}`
-      : `Image frame · page ${pageNo}`;
+    // Spread-level frames belong to the spread, not a page.
+    const scope =
+      pageIndex === SPREAD_FRAME_PAGE_INDEX
+        ? 'spread'
+        : `page ${currentSpread?.pages[pageIndex]?.number ?? pageIndex + 1}`;
+    return frame.content.type === 'text' ? `Text frame · ${scope}` : `Image frame · ${scope}`;
   };
 
   const [pendingStepInside, setPendingStepInside] = useState<string | null>(null);
@@ -953,9 +961,10 @@ export function EditorCanvas({
   const cancelEditMode = useCallback(() => {
     const snap = editSnapshotRef.current;
     if (snap) {
-      const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[snap.pageIndex]?.frames.find(
-        (f) => f.id === snap.frameId,
-      );
+      const frame = framesOfScope(
+        state.doc.spreads[state.currentSpreadIndex],
+        snap.pageIndex,
+      )?.find((f) => f.id === snap.frameId);
       if (frame && frame.content.type === 'image') {
         actions.updateFrame(snap.pageIndex, snap.frameId, {
           content: { ...frame.content, ...snap.content } as typeof frame.content,
@@ -1015,8 +1024,11 @@ export function EditorCanvas({
       // Pano halves (a spread-spanning photo stored as two offset frames, one
       // per page) select as ONE unit so they always move together — clicking
       // either half selects both (Robert: full-spread designs "are split").
+      // Spread-level frames are already one continuous frame — never pano
+      // halves, even when they carry a crop offset.
       const c0 = frame.content as any;
       const isPanoHalf =
+        pageIndex !== SPREAD_FRAME_PAGE_INDEX &&
         frame.content.type === 'image' &&
         (c0.offsetX !== undefined || c0.contentScale !== undefined);
       let panoSibling: { frameId: string; pageIndex: number } | null = null;
@@ -1052,8 +1064,11 @@ export function EditorCanvas({
       // Option/Alt+drag on an image frame starts a photo swap drag instead of
       // moving the frame — drop it on another image frame to swap photos.
       // Single-selection only: swapping makes no sense for a multi-drag.
+      // Page frames only: swapFramePhotos is page-threaded (spread-level
+      // frames have no page to swap with).
       if (
         e.altKey &&
+        pageIndex !== SPREAD_FRAME_PAGE_INDEX &&
         content.type === 'image' &&
         (content as any).photoId &&
         !isEditingThis &&
@@ -1105,10 +1120,11 @@ export function EditorCanvas({
         // Frame move: snapshot every selected frame's origin so the whole
         // selection can move by one delta (union-bbox snapping in
         // dragSelection). Read positions from the live doc, not the event
-        // target, so all selected frames are captured.
+        // target, so all selected frames are captured. Spread-scope refs
+        // (pageIndex -1) resolve in spread.frames.
         const spread = state.doc.spreads[state.currentSpreadIndex];
         const frames = effectiveSelection.map((r) => {
-          const f = spread?.pages[r.pageIndex]?.frames.find((fr) => fr.id === r.frameId);
+          const f = framesOfScope(spread, r.pageIndex)?.find((fr) => fr.id === r.frameId);
           return { frameId: r.frameId, pageIndex: r.pageIndex, x: f?.x ?? 0, y: f?.y ?? 0 };
         });
         dragOriginRef.current = {
@@ -1147,10 +1163,10 @@ export function EditorCanvas({
       e.preventDefault();
       actions.beginTransaction();
 
-      // Capture frame geometry at resize start
-      const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[pageIndex]?.frames.find(
-        (f) => f.id === state.selectedFrameId,
-      );
+      // Capture frame geometry at resize start (spread-scope refs resolve in
+      // spread.frames; their geometry is already in spread coordinates)
+      const spread = state.doc.spreads[state.currentSpreadIndex];
+      const frame = framesOfScope(spread, pageIndex)?.find((f) => f.id === state.selectedFrameId);
       if (frame) {
         resizeOriginRef.current = {
           frameX: frame.x,
@@ -1360,6 +1376,9 @@ export function EditorCanvas({
       ) {
         const moved = Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y);
         if (moved < 3) {
+          // Inline text editing is page-frames only for now (spread-level
+          // text frames stay display-only) — the page-scoped lookup below
+          // deliberately never resolves a spread-scope selection.
           const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[
             selectedPageIndex
           ]?.frames.find((f) => f.id === selectedFrameId);
@@ -1576,9 +1595,10 @@ export function EditorCanvas({
           actions.removeFrames(selectedFrames);
           e.preventDefault();
         } else if (selectedFrameId) {
-          const frame = state.doc.spreads[state.currentSpreadIndex]?.pages[
-            selectedPageIndex
-          ]?.frames.find((f) => f.id === selectedFrameId);
+          const frame = framesOfScope(
+            state.doc.spreads[state.currentSpreadIndex],
+            selectedPageIndex,
+          )?.find((f) => f.id === selectedFrameId);
           if (frame?.content.type === 'image' && (frame.content as any).photoId) {
             // First delete clears the photo but keeps the (now empty) frame;
             // a second delete removes the empty frame entirely.
@@ -1609,7 +1629,7 @@ export function EditorCanvas({
         }
         const cropId = editingFrameId && editingFrameId === selectedFrameId ? editingFrameId : null;
         const cropFrame = cropId
-          ? state.doc.spreads[state.currentSpreadIndex]?.pages[selectedPageIndex]?.frames.find(
+          ? framesOfScope(state.doc.spreads[state.currentSpreadIndex], selectedPageIndex)?.find(
               (f) => f.id === cropId,
             )
           : undefined;
@@ -1804,9 +1824,12 @@ export function EditorCanvas({
       maxX = -Infinity,
       maxY = -Infinity;
     for (const r of selectedFrames) {
-      const f = currentSpread.pages[r.pageIndex]?.frames.find((fr) => fr.id === r.frameId);
+      // Spread-scope refs resolve in spread.frames with offset 0 (their
+      // geometry is already in spread coordinates).
+      const f = framesOfScope(currentSpread, r.pageIndex)?.find((fr) => fr.id === r.frameId);
       if (!f) continue;
-      const sx = offs[r.pageIndex] + f.x * PT_TO_PX * scale;
+      const sx =
+        (r.pageIndex === SPREAD_FRAME_PAGE_INDEX ? 0 : offs[r.pageIndex]) + f.x * PT_TO_PX * scale;
       const sy = ohPx + f.y * PT_TO_PX * scale;
       minX = Math.min(minX, sx);
       maxX = Math.max(maxX, sx + f.width * PT_TO_PX * scale);
@@ -3231,11 +3254,15 @@ export function EditorCanvas({
         {/* Spread-level frames (Spread.frames) — ONE frame spanning both
             pages across the gutter, rendered as a single continuous image
             above the page frames (same paint order as the PDF export).
-            RENDER-ONLY in this PR: pointer-events none, no selection /
-            move / resize / crop — that interaction is a follow-up (the
-            editor's action layer is page-index-threaded throughout).
+            Fully interactive: click selects (one outline across both
+            pages), drag moves, handles resize, the hover toolbar offers
+            the same crop/settings/layers/delete controls as page frames —
+            all through the shared actions with the spread-scope sentinel
+            (pageIndex -1, see frameScope.ts). Geometry is in spread
+            coordinates (x from the spread's left edge).
             zIndex 4: above idle page frames (z 0-2), below the gutter
-            shadow (z 5) and all frame chrome (z 90+). */}
+            shadow (z 5) and all frame chrome (z 90+). The container stays
+            pointer-events-none so clicks between frames reach the pages. */}
         {currentSpread.frames && currentSpread.frames.length > 0 && (
           <div
             className="absolute pointer-events-none"
@@ -3246,80 +3273,235 @@ export function EditorCanvas({
               .sort((a, b) => a.zIndex - b.zIndex)
               .map((frame) => {
                 const u = PT_TO_PX * scale;
+                const pageIndex = SPREAD_FRAME_PAGE_INDEX;
+                const fk = fkey(pageIndex, frame.id);
+                const isSelected =
+                  (frame.id === selectedFrameId && selectedPageIndex === pageIndex) ||
+                  selectedFrames.some((f) => f.frameId === frame.id && f.pageIndex === pageIndex);
+                const isMulti = selectedFrames.length > 1;
+                const isEditing = frame.id === editingFrameId;
+                const menuOpenHere = openMenu?.frameId === frame.id;
                 const photo =
                   frame.content.type === 'image'
                     ? state.photos.find((p) => p.id === (frame.content as any).photoId)
                     : undefined;
                 const geo = photo ? getImageGeometry(frame, photo) : null;
+                // WYSIWYG overflow: selected/editing image frames show the
+                // photo extending beyond the frame (dimmed), like page frames
+                const showOverflow = (isSelected || isEditing) && !!geo && !!photo;
+                const border = frameBorderState(frame, pageIndex);
+                // Viewport-aware toolbar placement (same flip rule as page
+                // frames): a right-anchored toolbar clips at the viewport's
+                // right edge when zoomed/panned — flip it to the left edge.
+                const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
+                const frameRightViewport = spreadOffsetX + (frame.x + frame.width) * u;
+                const toolbarW = (frame.content as any).photoId ? 132 : 66;
+                const flipToolbarLeft = viewW > 0 && frameRightViewport > viewW - toolbarW - 8;
                 return (
                   <div
                     key={frame.id}
-                    data-spread-frame-id={frame.id}
-                    className="absolute box-border"
+                    data-frame-id={frame.id}
+                    data-page-index={pageIndex}
+                    ref={(el) => {
+                      if (el) frameRefs.current.set(fk, el);
+                      else frameRefs.current.delete(fk);
+                    }}
+                    role="group"
+                    aria-label={frameLabel(pageIndex, frame)}
+                    tabIndex={0}
+                    onFocus={(e) => {
+                      setActiveFrameKey(fk);
+                      // Selection follows keyboard focus (same rule as page
+                      // frames: tabbing through chrome activates the frame).
+                      actions.selectFrame(frame.id, pageIndex);
+                      setKeyHint(
+                        e.target === e.currentTarget
+                          ? {
+                              mode: 'card',
+                              label: frameLabel(pageIndex, frame),
+                              source: 'frames',
+                            }
+                          : {
+                              mode: 'inside',
+                              label: frameLabel(pageIndex, frame),
+                              source: 'frames',
+                            },
+                      );
+                    }}
+                    onBlur={(e) => {
+                      const rt = e.relatedTarget as HTMLElement | null;
+                      if (!e.currentTarget.contains(rt)) {
+                        setInsideFrameKey((cur) => (cur === fk ? null : cur));
+                        setKeyHint(null);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) {
+                        // Keys from chrome actions: Escape steps out; Tab
+                        // past the last action steps out too (same composite
+                        // pattern as page frames).
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          stepOutFrame(fk);
+                        } else if (e.key === 'Tab' && !e.shiftKey) {
+                          const acts = e.currentTarget.querySelectorAll('[data-frame-action]');
+                          const last = acts[acts.length - 1];
+                          if (last && e.target === last) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            stepOutFrame(fk);
+                          }
+                        }
+                        return;
+                      }
+                      // Arrows nudge via the window handler (PowerPoint
+                      // model); Tab/Shift+Tab cycle frames natively.
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        stepInsideFrame(fk);
+                      }
+                    }}
+                    onMouseDownCapture={(e) => {
+                      // Clicking a frame gives it DOM focus so arrows nudge
+                      // it and Enter/Tab continue from it (page-frame rule).
+                      const t = e.target as HTMLElement;
+                      if (
+                        t.closest(
+                          'button, select, textarea, input, [data-frame-action], [data-frame-menu-trigger], [data-format-bubble]',
+                        )
+                      )
+                        return;
+                      setActiveFrameKey(fk);
+                      frameRefs.current.get(fk)?.focus({ preventScroll: true });
+                    }}
+                    onMouseEnter={() => setHoveredFrameId(frame.id)}
+                    onMouseLeave={() => setHoveredFrameId((cur) => (cur === frame.id ? null : cur))}
+                    className="absolute box-border group pointer-events-auto"
                     style={{
                       left: frame.x * u,
                       top: ohPx + frame.y * u,
                       width: frame.width * u,
                       height: frame.height * u,
-                      overflow: 'hidden',
-                      zIndex: frame.zIndex,
+                      zIndex: menuOpenHere ? 999 : showOverflow ? 100 + frame.zIndex : frame.zIndex,
+                      // Unclipped whenever chrome (handles, toolbar) can
+                      // show; the photo itself clips in its content wrapper
+                      overflow:
+                        showOverflow ||
+                        menuOpenHere ||
+                        isSelected ||
+                        hoveredFrameId === frame.id ||
+                        activeFrameKey === fk
+                          ? 'visible'
+                          : 'hidden',
                       transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
+                      cursor: isPanningContent ? 'grabbing' : isEditing ? 'grab' : 'move',
                     }}
+                    onMouseDown={(e) => handleFrameMouseDown(e, frame, pageIndex)}
+                    onWheel={(e) => handlePhotoWheel(e, frame, pageIndex)}
                   >
-                    {frame.content.type === 'image' &&
-                      (() => {
-                        const content = frame.content;
-                        const src = content.src ?? photo?.thumbnailUrl;
-                        if (!src) {
-                          return (
-                            <div className="w-full h-full flex items-center justify-center bg-[#f0f0f0]">
-                              <ImageIcon size={24} className="text-text-muted" />
-                            </div>
-                          );
-                        }
-                        if (geo) {
-                          // Same shared geometry math as page frames, PDF
-                          // export and spread cards — one continuous crop.
+                    {frame.content.type === 'image' && (
+                      <div
+                        className="absolute inset-0"
+                        style={{ overflow: showOverflow ? 'visible' : 'hidden' }}
+                      >
+                        {(() => {
+                          const content = frame.content;
+                          const src = content.src ?? photo?.thumbnailUrl;
+                          if (!src) {
+                            return (
+                              <div className="w-full h-full flex items-center justify-center bg-[#f0f0f0]">
+                                <ImageIcon size={24} className="text-text-muted" />
+                              </div>
+                            );
+                          }
+                          if (geo) {
+                            // Same shared geometry math as page frames, PDF
+                            // export and spread cards — one continuous crop.
+                            // Selected/editing frames show the full photo as
+                            // a dimmed ghost overflowing the frame (the
+                            // page-frame WYSIWYG pattern).
+                            const imgStyle = rotatedImgStyle(
+                              geo,
+                              u,
+                              getContentRotation(frame),
+                              !!(frame.content as any).mirrorX,
+                              !!(frame.content as any).mirrorY,
+                            );
+                            return (
+                              <>
+                                <img
+                                  src={src}
+                                  className="absolute pointer-events-none select-none"
+                                  style={{
+                                    ...imgStyle,
+                                    opacity: showOverflow ? (isEditing ? 0.85 : 0.3) : 1,
+                                    outline: showOverflow
+                                      ? '1px solid rgba(255,255,255,0.55)'
+                                      : undefined,
+                                  }}
+                                  draggable={false}
+                                  onError={() => handleImgError(frame.id, src)}
+                                />
+                                {showOverflow && (
+                                  <>
+                                    {/* Full-opacity copy clipped to the frame */}
+                                    <div
+                                      className="absolute inset-0 overflow-hidden pointer-events-none"
+                                      style={{ zIndex: 5 }}
+                                    >
+                                      <img
+                                        src={src}
+                                        className="absolute select-none"
+                                        style={imgStyle}
+                                        draggable={false}
+                                        onError={() => handleImgError(frame.id, src)}
+                                      />
+                                    </div>
+                                    {/* Frame boundary — the crop region */}
+                                    <div
+                                      className="absolute inset-0 pointer-events-none"
+                                      style={{
+                                        zIndex: 6,
+                                        outline: isEditing
+                                          ? '1.5px dashed rgba(255,255,255,0.95)'
+                                          : '1px dashed rgba(255,255,255,0.75)',
+                                        outlineOffset: -1,
+                                      }}
+                                    />
+                                  </>
+                                )}
+                              </>
+                            );
+                          }
+                          // Fallback (stretch / invalid dims): classic object-fit
                           return (
                             <img
                               src={src}
-                              className="absolute select-none"
-                              style={rotatedImgStyle(
-                                geo,
-                                u,
-                                getContentRotation(frame),
-                                !!(frame.content as any).mirrorX,
-                                !!(frame.content as any).mirrorY,
-                              )}
+                              className="absolute inset-0 w-full h-full pointer-events-none"
+                              style={{
+                                objectFit:
+                                  content.fit === 'fill'
+                                    ? 'cover'
+                                    : content.fit === 'fit'
+                                      ? 'contain'
+                                      : 'fill',
+                                objectPosition: 'center center',
+                              }}
                               draggable={false}
                               onError={() => handleImgError(frame.id, src)}
                             />
                           );
-                        }
-                        // Fallback (stretch / invalid dims): classic object-fit
-                        return (
-                          <img
-                            src={src}
-                            className="absolute inset-0 w-full h-full"
-                            style={{
-                              objectFit:
-                                content.fit === 'fill'
-                                  ? 'cover'
-                                  : content.fit === 'fit'
-                                    ? 'contain'
-                                    : 'fill',
-                              objectPosition: 'center center',
-                            }}
-                            draggable={false}
-                            onError={() => handleImgError(frame.id, src)}
-                          />
-                        );
-                      })()}
+                        })()}
+                      </div>
+                    )}
                     {frame.content.type === 'text' &&
                       (() => {
                         // Same layout math as page-frame text and the PDF
                         // export: 3pt padding, baseline pad + 0.9em,
-                        // line-height 1.3 — scaled with zoom.
+                        // line-height 1.3 — scaled with zoom. Display-only:
+                        // inline text editing is page-frames only for now.
                         const c = frame.content as any;
                         const fontSizePt = c.fontSize ?? 14;
                         const padPt = 3;
@@ -3355,9 +3537,158 @@ export function EditorCanvas({
                           </div>
                         );
                       })()}
+
+                    {/* Frame hover toolbar — the same controls as page
+                        frames (image settings, crop, layers, delete), all
+                        threaded with the spread-scope sentinel. PHOTO
+                        FRAMES ONLY, like page frames. */}
+                    {!isEditing && !isMulti && frame.content.type === 'image' && (
+                      <div
+                        className={`absolute top-1 ${flipToolbarLeft ? 'left-1' : 'right-1'} z-[200] ${overlayBarChrome} transition-opacity ${
+                          menuOpenHere ||
+                          hoveredFrameId === frame.id ||
+                          (isSelected && hoveredFrameId === null)
+                            ? 'opacity-100 pointer-events-auto'
+                            : 'opacity-0 pointer-events-none'
+                        } focus-within:opacity-100 focus-within:pointer-events-auto`}
+                        style={
+                          frame.rotation
+                            ? { transform: `rotate(${-frame.rotation}deg)` }
+                            : undefined
+                        }
+                      >
+                        {(frame.content as any).photoId && geo && photo && (
+                          <>
+                            <ImageSettingsMenu
+                              frame={frame}
+                              pageIndex={pageIndex}
+                              photo={photo}
+                              openMenu={openMenu}
+                              setOpenMenu={setOpenMenu}
+                              actions={actions}
+                              insideKey={insideKey}
+                            />
+                            <Button
+                              data-frame-action
+                              excludeFromTabOrder={insideKey !== fk}
+                              className={overlayButtonChrome}
+                              onMouseDown={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                              }}
+                              onPress={() => enterEditMode(frame, pageIndex)}
+                              aria-label="Edit photo — drag to reposition, scroll to zoom"
+                            >
+                              <Crop size={14} />
+                            </Button>
+                          </>
+                        )}
+                        <FrameActionButtons
+                          frame={frame}
+                          pageIndex={pageIndex}
+                          openMenu={openMenu}
+                          setOpenMenu={setOpenMenu}
+                          actions={actions}
+                          insideKey={insideKey}
+                        />
+                      </div>
+                    )}
+
+                    {/* Crop mode: accept/cancel pill (same chrome as page
+                        frames) */}
+                    {isEditing && (
+                      <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1.5 py-1 shadow-lg">
+                        <span className="text-[10px] font-bold text-white uppercase tracking-wider select-none">
+                          Crop
+                        </span>
+                        <Button
+                          className="p-1 rounded-full bg-white text-accent hover:bg-white/85 flex items-center justify-center cursor-pointer transition-colors"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                          }}
+                          onPress={() => exitEditMode()}
+                          aria-label="Accept changes"
+                        >
+                          <Check size={14} />
+                        </Button>
+                        <Button
+                          className="p-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 flex items-center justify-center cursor-pointer transition-colors"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                          }}
+                          onPress={() => cancelEditMode()}
+                          aria-label="Cancel changes (revert)"
+                        >
+                          <X size={14} />
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Selection border — overlay child, like page frames */}
+                    {border && (
+                      <div
+                        className="absolute inset-0 pointer-events-none z-[90]"
+                        style={{
+                          borderStyle: 'solid',
+                          borderColor: border.color,
+                          borderWidth: border.width,
+                          boxSizing: 'border-box',
+                          transition: 'border-color 0.8s',
+                        }}
+                      />
+                    )}
+
+                    {/* Resize handles — same hit areas as page frames */}
+                    {isSelected &&
+                      !isMulti &&
+                      RESIZE_HANDLES.map((handle) => (
+                        <div
+                          key={handle}
+                          className="absolute z-[100] flex items-center justify-center"
+                          style={{
+                            ...getHandleHitArea(handle),
+                            cursor: HANDLE_CURSORS[handle],
+                          }}
+                          onMouseDown={(e) => handleResizeMouseDown(e, handle, pageIndex)}
+                        >
+                          <div
+                            className="w-2.5 h-2.5 bg-white border-2 rounded-sm pointer-events-none"
+                            style={{ borderColor: 'var(--color-accent-strong)' }}
+                          />
+                        </div>
+                      ))}
                   </div>
                 );
               })}
+
+            {/* Photo content snap guides while panning a spread frame's
+                photo in crop mode (spread coordinates) */}
+            {contentGuides && contentGuides.pageIndex === SPREAD_FRAME_PAGE_INDEX && (
+              <>
+                {contentGuides.x !== undefined && (
+                  <div
+                    className="absolute top-0 bottom-0 w-px pointer-events-none z-[200]"
+                    style={{
+                      left: contentGuides.x * PT_TO_PX * scale,
+                      backgroundColor: 'var(--color-snap-guide)',
+                      boxShadow: '0 0 4px var(--color-snap-guide)',
+                    }}
+                  />
+                )}
+                {contentGuides.y !== undefined && (
+                  <div
+                    className="absolute left-0 right-0 h-px pointer-events-none z-[200]"
+                    style={{
+                      top: ohPx + contentGuides.y * PT_TO_PX * scale,
+                      backgroundColor: 'var(--color-snap-guide)',
+                      boxShadow: '0 0 4px var(--color-snap-guide)',
+                    }}
+                  />
+                )}
+              </>
+            )}
           </div>
         )}
 
