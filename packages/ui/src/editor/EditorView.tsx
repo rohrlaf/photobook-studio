@@ -15,8 +15,6 @@ import {
   FilePlus2,
   FileMinus2,
   Wand2,
-  Images,
-  LayoutList,
   LayoutGrid,
   Type,
   BookmarkPlus,
@@ -39,6 +37,7 @@ import { saveCustomLayout, getCustomLayouts, type LayoutTemplate } from './layou
 import { resolveImageUrl } from '../lib/tauri';
 import { loadSidebarPrefs, saveSidebarPrefs, saveUiPosition } from '../lib/uiState';
 import { TooltipButton } from '../components/TooltipButton';
+import { SidebarTabToggle, SIDEBAR_TAB_BAR_HEIGHT_PX } from '../components/sidebarChrome';
 import { Kbd } from '../components/Kbd';
 import { ALT_KEY_LABEL, IS_MAC, MOD_KEY_LABEL } from '../lib/platform';
 import type { PinnedFrame, SpreadReview } from '@photobook/types';
@@ -1153,34 +1152,15 @@ export function EditorView({
       <div className="flex flex-1 overflow-hidden relative">
         {/* Sidebar with view toggle — absolute to avoid flex height chain issues in WKWebView */}
         <div className="relative flex-shrink-0 h-full" style={{ width: sidebarWidth }}>
-          {/* Panel toggle */}
-          <div className="absolute top-0 left-0 right-0 z-10 flex border-b border-border bg-bg-secondary">
-            <TooltipButton
-              onPress={() => setSidebarView('photos')}
-              className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
-                sidebarView === 'photos'
-                  ? 'border-accent text-text-primary bg-bg-tertiary'
-                  : 'border-transparent text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              <Images size={14} />
-              Photos
-            </TooltipButton>
-            <TooltipButton
-              onPress={() => setSidebarView('pages')}
-              className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium cursor-pointer border-b-2 transition-colors ${
-                sidebarView === 'pages'
-                  ? 'border-accent text-text-primary bg-bg-tertiary'
-                  : 'border-transparent text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              <LayoutList size={14} />
-              Pages
-            </TooltipButton>
-          </div>
+          {/* Panel toggle — both tabs from one shared definition */}
+          <SidebarTabToggle value={sidebarView} onChange={setSidebarView} />
 
-          {/* Panel content — absolute below toggle */}
-          <div className="absolute top-[37px] left-0 right-0 bottom-0">
+          {/* Panel content — absolute below toggle, offset by the shared
+              tab-bar height constant so it cannot drift from the chrome */}
+          <div
+            className="absolute left-0 right-0 bottom-0"
+            style={{ top: SIDEBAR_TAB_BAR_HEIGHT_PX }}
+          >
             {sidebarView === 'photos' ? (
               <PhotoPanel
                 photos={state.photos}

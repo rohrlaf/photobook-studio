@@ -34,6 +34,7 @@ import {
   overlayButtonDangerChrome,
 } from '../components/overlayChrome';
 import { TooltipButton } from '../components/TooltipButton';
+import { SidebarPanelHeader } from '../components/sidebarChrome';
 import { ALT_KEY_LABEL } from '../lib/platform';
 import { SpreadCard as SharedSpreadCard } from '../components/SpreadCard';
 import { COVER_OVERHANG_PT, getContentRotation, getImageGeometry } from './imageGeometry';
@@ -270,15 +271,11 @@ export function PagesPanel({
   return (
     <div className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative">
       {/* Header — original row: label + spread count only. Review feedback lives
-          on its own row below so nothing collides at narrow sidebar widths. */}
-      <div className="flex justify-between items-center px-3 py-2.5 border-b border-border">
-        <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-          Pages
-        </span>
-        <span className="text-xs text-text-muted">
-          {contentSpreads} spreads{hasCover ? ' + cover' : ''}
-        </span>
-      </div>
+          on its own row below so nothing collides at narrow sidebar widths.
+          Shared sidebar chrome: fixed h-9 row, identical to the Photos header. */}
+      <SidebarPanelHeader label="Pages">
+        {contentSpreads} spreads{hasCover ? ' + cover' : ''}
+      </SidebarPanelHeader>
 
       {/* Review summary row — GitHub-diff-style short status line. nowrap +
           shrink-0 so it never wraps or overflows the ~300px sidebar. */}

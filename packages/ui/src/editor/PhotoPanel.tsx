@@ -28,6 +28,7 @@ import { placementsBadge, placementsLabel } from '../lib/placements';
 import { dragPayload } from './dragPayload';
 import { PhotoTooltip, type TooltipData } from '../components/PhotoTooltip';
 import { TooltipButton } from '../components/TooltipButton';
+import { SidebarPanelHeader } from '../components/sidebarChrome';
 import { TooltipSelect } from '../components/TooltipSelect';
 import type { KeyHint } from './keyHint';
 
@@ -642,36 +643,30 @@ export const PhotoPanel = memo(
         data-photo-panel
         className="w-full h-full bg-bg-secondary border-r border-border flex flex-col overflow-hidden relative"
       >
-        {/* Header */}
-        <div className="flex justify-between items-center px-3 py-2.5 border-b border-border">
-          <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-            Photos
-          </span>
-          <span className="text-xs text-text-muted flex items-center gap-1.5">
-            {hasActiveFilters
-              ? `${filteredPhotos.length} / ${photos.length}`
-              : filteredPhotos.length}
-            {hasActiveFilters && (
-              <TooltipButton
-                onPress={clearAllFilters}
-                title="Clear all filters (collection, status, search)"
-                aria-label="Clear all filters"
-                className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
-              >
-                <X size={11} />
-              </TooltipButton>
-            )}
-            {/* View mode toggle — cycles squared → justified → masonry */}
+        {/* Header — shared sidebar chrome: fixed height so the trailing icon
+            buttons cannot stretch the row (was 42px here vs 37px on Pages) */}
+        <SidebarPanelHeader label="Photos">
+          {hasActiveFilters ? `${filteredPhotos.length} / ${photos.length}` : filteredPhotos.length}
+          {hasActiveFilters && (
             <TooltipButton
-              onPress={cycleViewMode}
-              title={`View: ${VIEW_LABEL[viewMode]} — click to switch`}
-              aria-label="Switch photo view mode"
-              className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
+              onPress={clearAllFilters}
+              title="Clear all filters (collection, status, search)"
+              aria-label="Clear all filters"
+              className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
             >
-              <ViewIcon size={13} />
+              <X size={11} />
             </TooltipButton>
-          </span>
-        </div>
+          )}
+          {/* View mode toggle — cycles squared → justified → masonry */}
+          <TooltipButton
+            onPress={cycleViewMode}
+            title={`View: ${VIEW_LABEL[viewMode]} — click to switch`}
+            aria-label="Switch photo view mode"
+            className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-bg-elevated cursor-pointer"
+          >
+            <ViewIcon size={13} />
+          </TooltipButton>
+        </SidebarPanelHeader>
 
         {/* Filters */}
         <div className="p-2 flex flex-col gap-1.5 border-b border-border">
