@@ -23,11 +23,13 @@ export function clampCropScale(scale: number): number {
  *  deltas that stay well under the clamp. */
 const MAX_EVENT_PX = 60;
 
-/** Exponential sensitivity: factor = exp(-px * SENSITIVITY). A clamped
- *  detent (60px) zooms ~1.13x per event — close to the old fixed step for
- *  mouse users — while a 5px trackpad delta zooms ~1.01x, so gestures track
- *  the finger continuously instead of jumping in fixed steps. */
-const SENSITIVITY = 0.002;
+/** Exponential sensitivity: factor = exp(-px * CROP_ZOOM_SENSITIVITY).
+ *  Exported as a named constant so the zoom feel stays a one-line dial.
+ *  0.003 (raised from 0.002 after feel-testing read as too slow): a clamped
+ *  60px detent zooms ~1.20x per event — brisk for mouse users — while a 5px
+ *  trackpad delta zooms ~1.015x, so gestures still track the finger
+ *  continuously instead of jumping in fixed steps. */
+export const CROP_ZOOM_SENSITIVITY = 0.003;
 
 /** Gesture-proportional crop zoom factor for one wheel event. The delta is
  *  normalized to pixels (deltaMode: 0 = px, 1 = lines, 2 = pages — same
@@ -39,7 +41,7 @@ const SENSITIVITY = 0.002;
 export function cropZoomFactor(deltaY: number, deltaMode: number): number {
   const unit = deltaMode === 1 ? 32 : deltaMode === 2 ? 400 : 1;
   const px = Math.max(-MAX_EVENT_PX, Math.min(MAX_EVENT_PX, deltaY * unit));
-  return Math.exp(-px * SENSITIVITY);
+  return Math.exp(-px * CROP_ZOOM_SENSITIVITY);
 }
 
 /** Fill-button visibility: the crop counts as adjusted when the content is

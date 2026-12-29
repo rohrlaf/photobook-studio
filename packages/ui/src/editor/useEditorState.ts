@@ -11,6 +11,7 @@ import {
   spreadWidthOf,
   spreadSlotsToFrames,
 } from './frameScope';
+import { bestAxisSnap, equalGapTargets } from './snapMath';
 import { clampCropScale } from './cropZoom';
 
 // Minimum effective print dpi for auto-placed photos (Saal Digital target).
@@ -169,13 +170,23 @@ export interface EditorActions {
   /** Remove several frames at once (multi-selection delete), one history entry. */
   removeFrames: (refs: FrameRef[]) => void;
   setFramePosition: (pageIndex: number, frameId: string, x: number, y: number) => void;
-  /** Drag the whole selection: origin snapshots + total mouse delta (pt).
-   *  Snaps the selection's union bbox against both pages of the spread
-   *  (edges, centers, gutter, equal-gap midpoints) and moves every selected
-   *  frame by the same adjusted delta. */
-  dragSelection: (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => void;
-  /** Fine-position the selection with keyboard arrows (no snapping). */
-  nudgeSelection: (dx: number, dy: number) => void;
+  /** Move the whole selection by a total delta from snapshotted origins
+   *  (pt) — used by drag moves AND keyboard arrow-holds, so both share one
+   *  snap/guide system. Snaps the selection's union bbox against both pages
+   *  of the spread (edges, centers, gutter, equal-gap midpoints), renders
+   *  the winning guide lines, and moves every selected frame by the same
+   *  adjusted delta. origin width/height let callers pre-clamp a cumulative
+   *  delta (keyboard holds). opts.grid === false disables the snap-to-grid
+   *  fallback so keyboard fine steps stay free when no guide is near. */
+  dragSelection: (
+    origin: (FrameRef & { x: number; y: number; width: number; height: number })[],
+    dx: number,
+    dy: number,
+    opts?: { grid?: boolean },
+  ) => void;
+  /** Clear live snap guide lines immediately (keyboard hold end; drag moves
+   *  clear them via endTransaction). */
+  clearSnapLines: () => void;
   /** Clamp selected frames into their current pages after a move drag. */
   finalizeDrag: () => void;
   resizeFrameAbsolute: (
@@ -732,9 +743,11 @@ export function useEditorState(
     [currentSpreadIndex, snapToGrid, gridSize, mutateDoc],
   );
 
-  // dragSelection: move the whole multi-selection by a total mouse delta.
-  // Snapping works on the selection's UNION bounding box (in spread
-  // coordinates) against targets from BOTH pages of the spread:
+  // dragSelection: move the whole multi-selection by a total delta from
+  // snapshotted origins. ONE snap/guide system for drag moves and keyboard
+  // arrow-holds (the canvas routes both through here). Snapping works on the
+  // selection's UNION bounding box (in spread coordinates) against targets
+  // from BOTH pages of the spread:
   //  - page outer edges, page centers, and the gutter (spread center),
   //  - every other frame's left/center/right + top/center/bottom edges,
   //  - equal-gap midpoints: the union center snaps to the midpoint between
@@ -744,7 +757,12 @@ export function useEditorState(
   // relative positions inside the selection never change. Each frame is
   // clamped into its own page afterwards.
   const dragSelection = useCallback(
-    (origin: (FrameRef & { x: number; y: number })[], dx: number, dy: number) => {
+    (
+      origin: (FrameRef & { x: number; y: number; width: number; height: number })[],
+      dx: number,
+      dy: number,
+      opts?: { grid?: boolean },
+    ) => {
       const lines: SnapLine[] = [];
       mutateDoc((next) => {
         const spread = next.spreads[currentSpreadIndex];
@@ -839,68 +857,33 @@ export function useEditorState(
           yEdges.push(f.y, f.y + f.height);
         }
 
-        const SNAP = 8; // pt — same threshold as single-frame dragging
-        // Wrapper object (not `let`): TS control-flow analysis cannot track
-        // assignments made inside the consider closures below.
-        const best: {
-          x: { d: number; line: number } | null;
-          y: { d: number; line: number } | null;
-        } = {
-          x: null,
-          y: null,
-        };
-        const considerX = (target: number, edgePos: number) => {
-          const d = target - edgePos;
-          if (Math.abs(d) <= SNAP && (!best.x || Math.abs(d) < Math.abs(best.x.d))) {
-            best.x = { d, line: target };
-          }
-        };
-        const considerY = (target: number, edgePos: number) => {
-          const d = target - edgePos;
-          if (Math.abs(d) <= SNAP && (!best.y || Math.abs(d) < Math.abs(best.y.d))) {
-            best.y = { d, line: target };
-          }
-        };
-        for (const t of xTargets) {
-          considerX(t, minX);
-          considerX(t, centerX);
-          considerX(t, maxX);
-        }
-        for (const t of yTargets) {
-          considerY(t, minY);
-          considerY(t, centerY);
-          considerY(t, maxY);
-        }
+        const SNAP = 8; // pt — same threshold for drag and keyboard moves
+        let bestX = bestAxisSnap([minX, centerX, maxX], xTargets, SNAP);
+        let bestY = bestAxisSnap([minY, centerY, maxY], yTargets, SNAP);
         // Equal-gap midpoints between adjacent edges (rows/columns/page edges)
-        const uniqSorted = (arr: number[]) =>
-          [...new Set(arr.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
-        const xs = uniqSorted(xEdges);
-        for (let i = 0; i + 1 < xs.length; i++) {
-          const mid = (xs[i] + xs[i + 1]) / 2;
-          // only meaningful when the union actually fits between the edges
-          if (unionW <= xs[i + 1] - xs[i] + SNAP) considerX(mid, centerX);
+        for (const mid of equalGapTargets(xEdges, unionW, SNAP)) {
+          const r = bestAxisSnap([centerX], [mid], SNAP);
+          if (r && (!bestX || Math.abs(r.d) < Math.abs(bestX.d))) bestX = r;
         }
-        const ys = uniqSorted(yEdges);
-        for (let i = 0; i + 1 < ys.length; i++) {
-          const mid = (ys[i] + ys[i + 1]) / 2;
-          if (unionH <= ys[i + 1] - ys[i] + SNAP) considerY(mid, centerY);
+        for (const mid of equalGapTargets(yEdges, unionH, SNAP)) {
+          const r = bestAxisSnap([centerY], [mid], SNAP);
+          if (r && (!bestY || Math.abs(r.d) < Math.abs(bestY.d))) bestY = r;
         }
 
-        const adjDX = best.x
-          ? best.x.d
-          : snapToGrid
-            ? Math.round(minX / gridSize) * gridSize - minX
-            : 0;
-        const adjDY = best.y
-          ? best.y.d
-          : snapToGrid
-            ? Math.round(minY / gridSize) * gridSize - minY
-            : 0;
+        // Grid fallback only when no guide snapped — and never for keyboard
+        // holds (opts.grid === false): grid quantization would destroy the
+        // free 1pt fine steps when no guide is within threshold.
+        const gridDX =
+          snapToGrid && opts?.grid !== false ? Math.round(minX / gridSize) * gridSize - minX : 0;
+        const gridDY =
+          snapToGrid && opts?.grid !== false ? Math.round(minY / gridSize) * gridSize - minY : 0;
+        const adjDX = bestX ? bestX.d : gridDX;
+        const adjDY = bestY ? bestY.d : gridDY;
 
         // Guide lines: render on every page the line crosses (spread-wide
         // alignment shows on both pages)
-        if (best.x) {
-          const line = best.x.line;
+        if (bestX) {
+          const line = bestX.line;
           spread.pages.forEach((p, i) => {
             const w = panelWidth(p);
             const local = line - offsets[i];
@@ -909,8 +892,8 @@ export function useEditorState(
             }
           });
         }
-        if (best.y) {
-          const line = best.y.line;
+        if (bestY) {
+          const line = bestY.line;
           spread.pages.forEach((_p, i) => {
             lines.push({ orientation: 'horizontal', position: line, pageIndex: i });
           });
@@ -1081,49 +1064,9 @@ export function useEditorState(
     }
   }, [selectedFrames, selectedFrameId, currentSpreadIndex, mutateDoc]);
 
-  // nudgeSelection: keyboard fine-positioning (arrow keys). No snapping —
-  // free 1pt (or 10pt with Shift) steps; history coalescing is handled by
-  // the caller via beginTransaction/endTransaction. The delta is clamped to
-  // the INTERSECTION of all frames' allowed ranges, so the selection keeps
-  // its shape at page borders instead of collapsing frame-by-frame.
-  const nudgeSelection = useCallback(
-    (dx: number, dy: number) => {
-      if (!selectedFrames.length) return;
-      mutateDoc((next) => {
-        const spread = next.spreads[currentSpreadIndex];
-        if (!spread) return;
-        const pageW = next.pageWidth;
-        const pageH = next.pageHeight;
-        const items: { f: EditorFrame; w: number }[] = [];
-        let loX = -Infinity,
-          hiX = Infinity,
-          loY = -Infinity,
-          hiY = Infinity;
-        for (const r of selectedFrames) {
-          const f = framesOfScope(spread, r.pageIndex)?.find((fr) => fr.id === r.frameId);
-          if (!f) continue;
-          // Spread scope: bounds are the full spread width, not a page.
-          const w =
-            r.pageIndex === SPREAD_FRAME_PAGE_INDEX
-              ? spreadWidthOf(spread, pageW, next.spineWidth)
-              : panelWidthOf(spread.pages[r.pageIndex], pageW, next.spineWidth);
-          items.push({ f, w });
-          loX = Math.max(loX, -f.x);
-          hiX = Math.min(hiX, w - f.width - f.x);
-          loY = Math.max(loY, -f.y);
-          hiY = Math.min(hiY, pageH - f.height - f.y);
-        }
-        if (!items.length) return;
-        const ddx = Math.max(loX, Math.min(hiX, dx));
-        const ddy = Math.max(loY, Math.min(hiY, dy));
-        for (const { f } of items) {
-          f.x += ddx;
-          f.y += ddy;
-        }
-      });
-    },
-    [selectedFrames, currentSpreadIndex, mutateDoc],
-  );
+  // clearSnapLines: drop live guide lines immediately — keyboard arrow-holds
+  // call this on keyup (drag moves clear them via endTransaction instead).
+  const clearSnapLines = useCallback(() => setSnapLines([]), []);
 
   // panContent: move the image inside its frame (crop position)
   const panContent = useCallback(
@@ -2046,7 +1989,7 @@ export function useEditorState(
     removeFrames,
     setFramePosition,
     dragSelection,
-    nudgeSelection,
+    clearSnapLines,
     finalizeDrag,
     resizeFrameAbsolute,
     resizeFrame,

@@ -32,8 +32,14 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { clampCropScale, cropZoomFactor, isCropAdjusted, CROP_SCALE_MIN, CROP_SCALE_MAX } =
-  await import(path.join(ROOT, 'packages/ui/src/editor/cropZoom.ts'));
+const {
+  clampCropScale,
+  cropZoomFactor,
+  isCropAdjusted,
+  CROP_SCALE_MIN,
+  CROP_SCALE_MAX,
+  CROP_ZOOM_SENSITIVITY,
+} = await import(path.join(ROOT, 'packages/ui/src/editor/cropZoom.ts'));
 
 let failures = 0;
 function assert(cond, label) {
@@ -51,6 +57,17 @@ assert(cropZoomFactor(10, 0) < 1, 'deltaY > 0 zooms out');
 assert(near(cropZoomFactor(0, 0), 1), 'zero delta is neutral (factor 1)');
 
 // ── 2. Proportionality (exponential mapping, pre-clamp deltas) ──
+// Sensitivity dial: exported constant, 0.003 (50% faster than the original
+// 0.002), and the per-pixel log-factor equals it exactly.
+assert(near(CROP_ZOOM_SENSITIVITY, 0.003), 'sensitivity dial is the exported 0.003 constant');
+assert(
+  near(CROP_ZOOM_SENSITIVITY / 0.002, 1.5),
+  'sensitivity is 50% faster than the original 0.002 dial',
+);
+assert(
+  near(Math.log(cropZoomFactor(-10, 0)) / 10, CROP_ZOOM_SENSITIVITY),
+  'per-pixel log-factor equals the sensitivity constant',
+);
 const f2 = cropZoomFactor(-2, 0);
 const f4 = cropZoomFactor(-4, 0);
 assert(
@@ -59,7 +76,7 @@ assert(
 );
 assert(
   cropZoomFactor(-1, 0) < 1.01,
-  'a 1px trackpad delta zooms ~1.002x, not the old fixed 1.08x step',
+  'a 1px trackpad delta zooms ~1.003x, not the old fixed 1.08x step',
 );
 assert(
   !near(cropZoomFactor(-1, 0), 1.08) && !near(cropZoomFactor(-50, 0), 1.08),
@@ -87,8 +104,8 @@ assert(
   'the clamp is symmetric (zoom-in cap == 1 / zoom-out cap)',
 );
 assert(
-  cropZoomFactor(-10000, 0) < 1.2,
-  'one clamped event zooms at most ~1.13x — no leap from a mouse detent',
+  cropZoomFactor(-10000, 0) < 1.21,
+  'one clamped event zooms at most ~1.20x — no leap from a mouse detent',
 );
 
 // ── 5. No magnetic snap; clamp bounds [1, 4] ──
