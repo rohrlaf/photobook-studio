@@ -110,7 +110,7 @@ function App() {
             .map((c: { text?: string }) => c.text ?? '')
             .join('\n');
           if (text) setFallback(text);
-          else setError('No spread data in tool result.');
+          else setError('No page data in tool result.');
         }
       } else if (msg.method === 'ui/notifications/host-context-changed') {
         const theme = (msg.params as { theme?: string } | undefined)?.theme;
@@ -180,7 +180,7 @@ function App() {
       ) : fallback ? (
         <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', opacity: 0.8 }}>{fallback}</div>
       ) : (
-        <div style={{ fontSize: 12, opacity: 0.55 }}>Loading spread…</div>
+        <div style={{ fontSize: 12, opacity: 0.55 }}>Loading pages…</div>
       )}
     </div>
   );
