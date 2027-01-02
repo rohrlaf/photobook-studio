@@ -122,19 +122,10 @@ export function AppHeader({
         ))}
       </nav>
 
-      {/* Project info + Export / Reload / Save */}
+      {/* Project info + Reload / Save / Export (workflow order) */}
       {hasProject && projectTitle && (
         <div className="flex items-center gap-3">
           <span className="text-sm text-text-secondary max-w-[200px] truncate">{projectTitle}</span>
-          {onExport && (
-            <Button
-              onPress={onExport}
-              className="flex items-center gap-2 px-3 h-9 bg-bg-elevated border border-border-light rounded-md text-sm text-text-primary cursor-pointer hover:bg-border-light transition-colors"
-            >
-              <FileDown size={16} />
-              <span>Export</span>
-            </Button>
-          )}
           {onReload && (
             <Button
               onPress={onReload}
@@ -169,6 +160,15 @@ export function AppHeader({
               {dirty && saveState === 'idle' && (
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-400 flex-shrink-0" />
               )}
+            </Button>
+          )}
+          {onExport && (
+            <Button
+              onPress={onExport}
+              className="flex items-center gap-2 px-3 h-9 bg-bg-elevated border border-border-light rounded-md text-sm text-text-primary cursor-pointer hover:bg-border-light transition-colors"
+            >
+              <FileDown size={16} />
+              <span>Export</span>
             </Button>
           )}
         </div>

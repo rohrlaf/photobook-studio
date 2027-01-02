@@ -1,5 +1,10 @@
 import { Button, Tooltip, TooltipTrigger, type ButtonProps } from 'react-aria-components';
 
+/** Shared RAC Tooltip chrome — defined once so every tooltip in the app
+ *  (buttons, selects, fields) looks identical. */
+export const tooltipChrome =
+  'max-w-[280px] rounded-md border border-border-light bg-bg-elevated px-2 py-1 text-xs leading-snug text-text-primary shadow-lg';
+
 /**
  * RAC Button with an accessible RAC Tooltip label.
  *
@@ -23,11 +28,7 @@ export function TooltipButton({ title, ...props }: ButtonProps & { title?: strin
   return (
     <TooltipTrigger>
       {button}
-      <Tooltip
-        placement="top"
-        offset={6}
-        className="max-w-[280px] rounded-md border border-border-light bg-bg-elevated px-2 py-1 text-xs leading-snug text-text-primary shadow-lg"
-      >
+      <Tooltip placement="top" offset={6} className={tooltipChrome}>
         {title}
       </Tooltip>
     </TooltipTrigger>
