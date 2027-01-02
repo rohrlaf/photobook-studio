@@ -18,13 +18,17 @@ export const overlayBarChrome =
 
 /** Base chrome for one icon button inside an overlay bar. */
 export const overlayButtonChrome =
-  'p-1 text-text-secondary hover:text-text-primary disabled:opacity-30 data-[disabled]:opacity-30 cursor-pointer transition-colors flex items-center justify-center rounded';
+  'p-1 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-30 data-[disabled]:opacity-30 cursor-pointer transition-colors flex items-center justify-center rounded';
 
 /** Destructive action variant (delete): same chrome, error-colored hover. */
 export const overlayButtonDangerChrome = `${overlayButtonChrome} hover:text-error`;
 
-/** Active/toggled-on state (menu open, aspect locked, edit mode active). */
-export const overlayButtonActiveChrome = 'bg-accent text-white hover:text-white';
+/** Active/toggled-on state (menu open, aspect locked, edit mode active).
+ *  The trailing `!` on hover:bg-accent is load-bearing: Tailwind emits
+ *  .hover\:bg-bg-tertiary AFTER .hover\:bg-accent in the generated CSS
+ *  (alphabetical candidate order), so without !important the base chrome's
+ *  hover backdrop would replace the accent background while hovered. */
+export const overlayButtonActiveChrome = 'bg-accent text-white hover:text-white hover:bg-accent!';
 
 /**
  * Interactive overlay info pill (dpi/ratio badge on frames). Same bar chrome

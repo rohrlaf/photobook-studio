@@ -1,3 +1,4 @@
+import type { RefAttributes } from 'react';
 import { Button, Tooltip, TooltipTrigger, type ButtonProps } from 'react-aria-components';
 
 /** Shared RAC Tooltip chrome — defined once so every tooltip in the app
@@ -20,9 +21,14 @@ export const tooltipChrome =
  * The `title` prop name is kept so existing call sites read unchanged; it
  * now feeds the RAC Tooltip instead of the native attribute. Note: buttons
  * rendered disabled (isDisabled sets the native disabled attribute) don't
- * fire hover events, so their tooltips don't show.
+ * fire hover events, so their tooltips don't show. Refs pass through
+ * (React 19 ref-as-prop) so triggers that need their DOM node (e.g. popover
+ * positioning) can use TooltipButton too.
  */
-export function TooltipButton({ title, ...props }: ButtonProps & { title?: string }) {
+export function TooltipButton({
+  title,
+  ...props
+}: ButtonProps & { title?: string } & RefAttributes<HTMLButtonElement>) {
   const button = <Button {...props} />;
   if (!title) return button;
   return (
