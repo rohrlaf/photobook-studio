@@ -76,7 +76,7 @@ export const CAPTION_GEOMETRY = {
   /** Gap from photo bottom edge to caption title top, in points */
   gapAbove: 24,
   /** Gap from caption title bottom to subtitle top, in points */
-  gapTitleSubtitle: 6,
+  gapTitleSubtitle: 3,
 } as const;
 
 /** Frame-height estimates for the caption styles (fontSize × 1.3 line-height,

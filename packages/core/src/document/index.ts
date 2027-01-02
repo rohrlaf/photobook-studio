@@ -140,8 +140,9 @@ function createDefaultResources(): DocumentResources {
         color: '#666666',
       },
       // Approved caption theme (see CAPTION_GEOMETRY in ../text): title in
-      // Lora 18pt regular, subtitle in Inter 8pt uppercase with 0.08em
-      // letter-spacing. Generators reference these by id only.
+      // Lora 18pt regular, subtitle in Inter 8pt plain (no uppercase
+      // transform, no letter-spacing) in near-black. Generators reference
+      // these by id only.
       {
         id: 'style-caption-title',
         name: 'Caption Title',
@@ -163,9 +164,7 @@ function createDefaultResources(): DocumentResources {
         align: 'left',
         spaceBefore: 0,
         spaceAfter: 0,
-        color: '#666666',
-        textTransform: 'uppercase',
-        letterSpacing: 0.08,
+        color: '#1a1a1a',
       },
     ],
     characterStyles: [
