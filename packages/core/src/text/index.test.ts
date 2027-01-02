@@ -31,7 +31,18 @@ const resources: DocumentResources = {
       align: 'left',
       spaceBefore: 0,
       spaceAfter: 0,
-      color: '#666666',
+      color: '#1a1a1a',
+    },
+    {
+      id: 'style-tracked-upper',
+      name: 'Tracked Upper',
+      fontFamily: 'Inter, sans-serif',
+      fontSize: 8,
+      lineHeight: 1.3,
+      align: 'left',
+      spaceBefore: 0,
+      spaceAfter: 0,
+      color: '#1a1a1a',
       textTransform: 'uppercase',
       letterSpacing: 0.08,
     },
@@ -54,11 +65,19 @@ describe('resolveTextStyle', () => {
     expect(r.lineHeight).toBe(1.3);
   });
 
-  it('resolves uppercase + letter-spacing from the paragraph style', () => {
-    const r = resolveTextStyle(doc, { text: 'kyoto', paragraphStyleId: 'style-caption-subtitle' });
+  it('resolves textTransform + letter-spacing from the paragraph style', () => {
+    const r = resolveTextStyle(doc, { text: 'kyoto', paragraphStyleId: 'style-tracked-upper' });
     expect(r.fontSize).toBe(8);
     expect(r.textTransform).toBe('uppercase');
     expect(r.letterSpacing).toBe(0.08);
+  });
+
+  it('resolves the caption subtitle with no transform, no letter-spacing, near-black', () => {
+    const r = resolveTextStyle(doc, { text: 'kyoto', paragraphStyleId: 'style-caption-subtitle' });
+    expect(r.fontSize).toBe(8);
+    expect(r.color).toBe('#1a1a1a');
+    expect(r.textTransform).toBeUndefined();
+    expect(r.letterSpacing).toBeUndefined();
   });
 
   it('lets inline props override the paragraph style', () => {
@@ -147,9 +166,9 @@ describe('createCaptionFrames', () => {
       paragraphStyleId: 'style-caption-title',
     });
     expect((title.content as any).align).toBeUndefined();
-    // Gap title → subtitle = 6pt (title height estimate 24pt)
+    // Gap title → subtitle = 3pt (title height estimate 24pt)
     expect(subtitle.y).toBe(title.y + title.height + CAPTION_GEOMETRY.gapTitleSubtitle);
-    expect(CAPTION_GEOMETRY.gapTitleSubtitle).toBe(6);
+    expect(CAPTION_GEOMETRY.gapTitleSubtitle).toBe(3);
     expect(subtitle.x).toBe(10);
     expect(subtitle.width).toBe(100);
     expect(subtitle.content).toMatchObject({
@@ -178,7 +197,7 @@ describe('createCaptionFrames', () => {
     expect((subtitle.content as any).align).toBe('right');
     // Gaps unchanged
     expect(title.y).toBe(photo.y + photo.height + 24);
-    expect(subtitle.y).toBe(title.y + title.height + 6);
+    expect(subtitle.y).toBe(title.y + title.height + 3);
     // The resolver honors the inline align over the style's 'left'
     expect(resolveTextStyle(doc, title.content).textAlign).toBe('right');
     expect(resolveTextStyle(doc, subtitle.content).textAlign).toBe('right');
@@ -217,16 +236,18 @@ describe('default document theme', () => {
     });
     expect(subtitle).toMatchObject({
       fontSize: 8,
-      textTransform: 'uppercase',
-      letterSpacing: 0.08,
+      color: '#1a1a1a',
     });
+    expect(subtitle?.textTransform).toBeUndefined();
+    expect(subtitle?.letterSpacing).toBeUndefined();
     // A style-only caption frame resolves against the default theme
     const r = resolveTextStyle(document, {
       text: 'kyoto',
       paragraphStyleId: 'style-caption-subtitle',
     });
     expect(r.fontSize).toBe(8);
-    expect(r.textTransform).toBe('uppercase');
-    expect(r.letterSpacing).toBe(0.08);
+    expect(r.color).toBe('#1a1a1a');
+    expect(r.textTransform).toBeUndefined();
+    expect(r.letterSpacing).toBeUndefined();
   });
 });
