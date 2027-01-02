@@ -5,6 +5,16 @@
   --text-base: 1rem; /* 16px */
   --text-sm: 0.875rem; /* 14px */
   --text-xs: 0.75rem; /* 12px */
+  /* Semantic small-text steps — named theme tokens instead of scattered
+     arbitrary text-[Npx] values. --text-label is the accessibility floor
+     for label text (11px; pinned by scripts/selfcheck-ui-contrast.mjs);
+     --text-micro is for non-label micro badges/status overlays (10px).
+     No line-height companion on purpose: line-height keeps inheriting
+     contextually exactly as arbitrary values did (zero rendering change);
+     add a --text-label--line-height companion here if a fixed leading is
+     ever wanted globally. */
+  --text-label: 0.6875rem; /* 11px */
+  --text-micro: 0.625rem; /* 10px */
   --text-lg: 1.125rem; /* 18px */
   --text-xl: 1.25rem; /* 20px */
   --text-2xl: 1.5rem; /* 24px */
@@ -17,8 +27,17 @@
   --color-border: #333333;
   --color-border-light: #444444;
   --color-text-primary: #e0e0e0;
-  --color-text-secondary: #999999;
-  --color-text-muted: #666666;
+  /* Dim text tokens are WCAG-AA pinned (scripts/selfcheck-ui-contrast.mjs):
+     every value below is the minimal lightness that reaches 4.5:1 on the
+     lightest background the token is actually rendered on (dark chrome).
+     text-secondary: lightest real bg is bg-elevated #333333 (info pill,
+       overlay buttons) -> #b3b3b3 = 6.02:1 (was #999999 = 4.43:1, failing).
+     text-muted: lightest real bg is bg-elevated #333333 (frame-settings
+       popover section labels) -> #9e9e9e = 4.71:1 (was #666666 = 2.20:1).
+     text-dim: lightest real bg is bg-secondary #252525 (print/sync views,
+       dialogs) -> #949494 = 5.06:1 (was #888888 = 4.33:1, failing). */
+  --color-text-secondary: #b3b3b3;
+  --color-text-muted: #9e9e9e;
   --color-accent: #5b8def;
   --color-accent-hover: #4a7de8;
   --color-accent-subtle: #1e2d4d;
@@ -33,7 +52,7 @@
   --color-error-bg: #3d1a1a;
   --color-error-text: #ff8a80;
   --color-warning-bg: #3d2e1a;
-  --color-text-dim: #888888;
+  --color-text-dim: #949494;
   --color-bg-inset: #1e1e1e;
   --color-info-bg: #2a4a6a;
   --color-info-text: #8ecbff;

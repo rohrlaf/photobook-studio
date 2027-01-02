@@ -5,7 +5,7 @@
  */
 export function Kbd({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="inline-flex items-center rounded border border-border-light bg-bg-tertiary px-1 py-px text-[10px] font-medium leading-tight text-text-secondary">
+    <kbd className="inline-flex items-center rounded border border-border-light bg-bg-tertiary px-1 py-px text-micro font-medium leading-tight text-text-secondary">
       {children}
     </kbd>
   );

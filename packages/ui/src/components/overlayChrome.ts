@@ -36,4 +36,25 @@ export const overlayButtonActiveChrome = 'bg-accent text-white hover:text-white 
  * elements share one pattern, so the badge brightens on hover like a button.
  */
 export const overlayInfoPillChrome =
-  'flex items-center gap-1.5 bg-bg-elevated/95 rounded-md px-1.5 py-1 shadow-lg border border-border text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors';
+  'flex items-center gap-1.5 bg-bg-elevated/95 rounded-md px-1.5 py-1 shadow-lg border border-border text-label font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors';
+
+/**
+ * Shared horizontal padding for the app's TOP chrome rows (app header and
+ * editor toolbar). ONE token so the two rows' left and right edges always
+ * align — they previously drifted (header px-5 vs toolbar px-3, an 8px
+ * right-edge misalignment called out as a defect). px-4 (16px) sits on the
+ * 4px spacing grid and splits the old difference evenly.
+ */
+export const topRowPaddingChrome = 'px-4';
+
+/**
+ * Shared button-gap token for the app's TOP chrome rows (app header cluster
+ * and every button group in the editor toolbar row). ONE token so both rows
+ * always use the same button gap — they previously drifted (header gap-2 =
+ * 8px vs toolbar gap-1 = 4px, called out as a defect). Current value: gap-1
+ * (4px), the toolbar row's established button gap. To retune both rows at
+ * once, change this one line (e.g. 'gap-1.5' = 6px, 'gap-2' = 8px).
+ * Structural separations keep their own spacing: the header's gap-5 between
+ * logo/nav/project sections and the toolbar's divider margins.
+ */
+export const topRowGapChrome = 'gap-1';

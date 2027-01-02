@@ -896,8 +896,8 @@ function PrintView({
                       <div
                         className={
                           s.priceModifier > 0
-                            ? 'mt-0.5 text-[11px] text-warning'
-                            : 'mt-0.5 text-[11px] text-success'
+                            ? 'mt-0.5 text-label text-warning'
+                            : 'mt-0.5 text-label text-success'
                         }
                       >
                         {s.priceModifier > 0 ? '+' : ''}
@@ -927,8 +927,8 @@ function PrintView({
                       <div
                         className={
                           b.priceModifier > 0
-                            ? 'mt-0.5 text-[11px] text-warning'
-                            : 'mt-0.5 text-[11px] text-success'
+                            ? 'mt-0.5 text-label text-warning'
+                            : 'mt-0.5 text-label text-success'
                         }
                       >
                         {b.priceModifier > 0 ? '+' : ''}
@@ -958,8 +958,8 @@ function PrintView({
                       <div
                         className={
                           p.priceModifier > 0
-                            ? 'mt-0.5 text-[11px] text-warning'
-                            : 'mt-0.5 text-[11px] text-success'
+                            ? 'mt-0.5 text-label text-warning'
+                            : 'mt-0.5 text-label text-success'
                         }
                       >
                         {p.priceModifier > 0 ? '+' : ''}
@@ -989,8 +989,8 @@ function PrintView({
                       <div
                         className={
                           c.priceModifier > 0
-                            ? 'mt-0.5 text-[11px] text-warning'
-                            : 'mt-0.5 text-[11px] text-success'
+                            ? 'mt-0.5 text-label text-warning'
+                            : 'mt-0.5 text-label text-success'
                         }
                       >
                         {c.priceModifier > 0 ? '+' : ''}
@@ -1015,7 +1015,7 @@ function PrintView({
                   <div key={i} className="flex justify-between text-[13px] text-[#ccc]">
                     <span>{item.label}</span>
                     <span
-                      className={item.amount < 0 ? 'mt-0.5 text-[11px] text-success' : undefined}
+                      className={item.amount < 0 ? 'mt-0.5 text-label text-success' : undefined}
                     >
                       {item.amount >= 0 ? '' : ''}
                       {item.amount.toFixed(2)} {estimate.currency}

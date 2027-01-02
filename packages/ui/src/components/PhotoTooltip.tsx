@@ -191,7 +191,7 @@ export function PhotoTooltip({
             <X size={12} />
           </TooltipButton>
         </div>
-        <div className="space-y-1 text-[11px] text-text-secondary">
+        <div className="space-y-1 text-label text-text-secondary">
           {/* Order mirrors the frame badge: orientation, ratio, print dpi —
             then the secondary info (captured, collection below it). */}
           <div className="flex justify-between gap-4">

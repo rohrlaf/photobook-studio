@@ -298,7 +298,7 @@ export function PagesPanel({
           shrink-0 so it never wraps or overflows the ~300px sidebar. */}
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border whitespace-nowrap overflow-hidden">
         {reviewedCount > 0 && (
-          <span className="text-[10px] text-green-500 flex items-center gap-1 shrink-0">
+          <span className="text-micro text-green-500 flex items-center gap-1 shrink-0">
             <Check size={11} />
             {reviewedCount} reviewed
           </span>
@@ -306,7 +306,7 @@ export function PagesPanel({
         {conflicts.length > 0 && (
           <TooltipButton
             onPress={() => setShowConflicts((v) => !v)}
-            className="text-[10px] font-medium text-orange-400 hover:text-orange-300 cursor-pointer flex items-center gap-1 shrink-0"
+            className="text-micro font-medium text-orange-400 hover:text-orange-300 cursor-pointer flex items-center gap-1 shrink-0"
             title="Spreads whose geometry changed since review — click to list"
           >
             <AlertTriangle size={11} />
@@ -315,7 +315,7 @@ export function PagesPanel({
         )}
         <TooltipButton
           onPress={() => setApprovedOnly((v) => !v)}
-          className={`text-[10px] font-medium px-1.5 py-0.5 rounded cursor-pointer ml-auto shrink-0 ${
+          className={`text-micro font-medium px-1.5 py-0.5 rounded cursor-pointer ml-auto shrink-0 ${
             approvedOnly ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
           }`}
           title="Show only approved/locked spreads"
@@ -328,7 +328,7 @@ export function PagesPanel({
       {showConflicts && conflicts.length > 0 && (
         <div className="border-b border-border px-3 py-2 flex flex-col gap-1 max-h-40 overflow-auto">
           {conflicts.map(({ s, i }) => (
-            <div key={s.id} className="flex items-center justify-between gap-2 text-[11px]">
+            <div key={s.id} className="flex items-center justify-between gap-2 text-label">
               <TooltipButton
                 className="text-text-secondary hover:text-text-primary cursor-pointer truncate text-left"
                 title="Jump to spread"
@@ -529,7 +529,7 @@ function SpreadCard({
           review (conflict flag); click opens the review popover. */}
       {review && statusMeta && !isCover && (
         <div
-          className={`absolute top-1 left-1 z-[100] flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white cursor-pointer ${
+          className={`absolute top-1 left-1 z-[100] flex items-center gap-1 rounded-full px-1.5 py-0.5 text-micro font-medium text-white cursor-pointer ${
             reviewConflict ? 'bg-orange-500' : statusMeta.badge
           }`}
           title={
@@ -569,7 +569,7 @@ function SpreadCard({
       {/* Info bar — label, photo count, unfinished-frame warning */}
       <div className="flex items-center justify-between px-2 py-1 border-t border-border/50">
         <span
-          className="text-[10px] text-text-muted flex items-center gap-1"
+          className="text-label text-text-muted flex items-center gap-1"
           title={
             isCover
               ? 'Mandatory wrap-around cover — panels are not page-numbered'
@@ -591,7 +591,7 @@ function SpreadCard({
             </span>
           )}
         </span>
-        <span className="text-[10px] text-text-muted">
+        <span className="text-label text-text-muted">
           {isCover ? '' : `${contentIndex}/${contentTotal}`}
         </span>
       </div>
@@ -711,7 +711,7 @@ function ReviewPopover({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-text-primary">
+        <span className="text-label font-semibold text-text-primary">
           Review · pages {spread.pages.map((p) => p.number).join('–')}
         </span>
         <TooltipButton
@@ -729,7 +729,7 @@ function ReviewPopover({
           <TooltipButton
             key={String(st)}
             onPress={() => void onSetReview(index, st)}
-            className={`flex-1 text-[10px] py-1 rounded cursor-pointer ${
+            className={`flex-1 text-micro py-1 rounded cursor-pointer ${
               (st === null ? !status : status === st)
                 ? 'bg-accent text-white'
                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
@@ -757,7 +757,7 @@ function ReviewPopover({
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="Note (optional)"
-          className="flex-1 min-w-0 text-[11px] bg-bg-tertiary border border-border rounded px-1.5 py-1 text-text-primary placeholder:text-text-muted outline-none focus:border-accent"
+          className="flex-1 min-w-0 text-label bg-bg-tertiary border border-border rounded px-1.5 py-1 text-text-primary placeholder:text-text-muted outline-none focus:border-accent"
         />
         <TooltipButton
           onPress={() => void onSetReview(index, status ?? 'seen', note)}
@@ -770,7 +770,7 @@ function ReviewPopover({
 
       {/* Meta: timestamps, hashes, conflict state */}
       {review && (
-        <div className="text-[10px] text-text-muted flex flex-col gap-0.5">
+        <div className="text-micro text-text-muted flex flex-col gap-0.5">
           <span>Reviewed {new Date(review.reviewedAt).toLocaleString()}</span>
           {review.buildHash && (
             <span className="truncate" title={review.buildHash}>

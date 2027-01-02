@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Button } from 'react-aria-components';
 import { TooltipButton } from './TooltipButton';
+import { topRowGapChrome, topRowPaddingChrome } from './overlayChrome';
 
 // ============================================================================
 // Types
@@ -73,16 +74,16 @@ export function AppHeader({
   ];
 
   return (
-    <header className="flex items-center h-14 px-5 bg-bg-secondary border-b border-border gap-5 flex-shrink-0">
+    <header
+      className={`flex items-center h-14 ${topRowPaddingChrome} bg-bg-secondary border-b border-border gap-5 flex-shrink-0`}
+    >
       {/* Logo — book icon with two-line wordmark, text block aligned to the
           icon height: Photobook bold, Studio regular tight underneath */}
       <div className="flex items-center gap-2.5">
         <BookOpen size={30} className="text-accent" strokeWidth={1.75} />
         <div className="flex flex-col justify-center">
           <div className="text-lg font-bold leading-none text-text-primary">Photobook</div>
-          <div className="text-[11px] font-normal leading-none text-text-muted mt-[3px]">
-            Studio
-          </div>
+          <div className="text-label font-normal leading-none text-text-muted mt-[3px]">Studio</div>
         </div>
       </div>
 
@@ -120,15 +121,14 @@ export function AppHeader({
         ))}
       </nav>
 
-      {/* Project info + Reload / Save / Export (workflow order). The title
-          sits outside the button cluster: button groups elsewhere in the app
-          (dialog footers, banner action rows, panel toolbars) use gap-2,
-          so the cluster uses gap-2 too, with the larger gap-3 separating it
-          from the title. */}
+      {/* Project info + Reload / Save / Export (workflow order). One shared
+          button-gap token across the whole cluster — title included — the
+          same token the editor toolbar row below uses, so the two top rows
+          never drift apart. */}
       {hasProject && projectTitle && (
-        <div className="flex items-center gap-3">
+        <div className={`flex items-center ${topRowGapChrome}`}>
           <span className="text-sm text-text-secondary max-w-[200px] truncate">{projectTitle}</span>
-          <div className="flex items-center gap-2">
+          <div className={`flex items-center ${topRowGapChrome}`}>
             {onReload && (
               <Button
                 onPress={onReload}

@@ -462,7 +462,7 @@ export function LayoutPicker({
                       <div className="text-xs font-medium text-text-primary truncate">
                         {template.name}
                       </div>
-                      <div className="text-[10px] text-text-muted capitalize">
+                      <div className="text-micro text-text-muted capitalize">
                         {isCustom ? 'Custom' : template.category}
                       </div>
                     </div>
