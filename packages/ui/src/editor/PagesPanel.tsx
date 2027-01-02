@@ -17,7 +17,7 @@ import {
   X,
   ClipboardCheck,
 } from 'lucide-react';
-import type { SpreadReview } from '@photobook/types';
+import type { SpreadReview, DocumentResources } from '@photobook/types';
 import type { SpreadViewData, SpreadViewFrame } from '@photobook/core/spread-view';
 import {
   renumberContentPages,
@@ -39,6 +39,7 @@ import { SidebarPanelHeader } from '../components/sidebarChrome';
 import { ALT_KEY_LABEL } from '../lib/platform';
 import { SpreadCard as SharedSpreadCard } from '../components/SpreadCard';
 import { COVER_OVERHANG_PT, getContentRotation, getImageGeometry } from './imageGeometry';
+import { resolveTextStyle } from '@photobook/core/text';
 
 interface PagesPanelProps {
   state: EditorState;
@@ -46,6 +47,8 @@ interface PagesPanelProps {
   onRequestDeleteSpread: (index: number) => void;
   /** Set/clear review metadata on a spread (owned by EditorView: hashing). */
   onSetReview: (index: number, status: SpreadReview['status'] | null, note?: string) => void;
+  /** Style collection — theme master for text frame thumbnails (WYSIWYG). */
+  resources?: DocumentResources;
 }
 
 // Review status presentation (proposal #57). Green = approved (success),
@@ -77,6 +80,7 @@ function buildThumbnailData(
   pageH: number,
   spineW: number,
   isCover: boolean,
+  resources?: DocumentResources,
 ): SpreadViewData {
   const ohPt = isCover ? COVER_OVERHANG_PT : 0;
   const panelH = pageH + 2 * ohPt;
@@ -86,6 +90,7 @@ function buildThumbnailData(
   // panel-local. The shared SpreadCard renders them in a row-spanning
   // overlay so a cross-gutter frame stays one continuous image.
   const rowW = spread.pages.reduce((n, p) => n + panelWidth(p.number), 0);
+  const styleDoc = { resources };
   return {
     pageWidth: pageW,
     pageHeight: pageH,
@@ -95,12 +100,12 @@ function buildThumbnailData(
       return {
         number: page.number,
         widthPt: pw,
-        frames: page.frames.map((frame) => toThumbFrame(frame, pw)),
+        frames: page.frames.map((frame) => toThumbFrame(frame, pw, styleDoc)),
       };
     }),
     ...((spread.frames ?? []).length > 0
       ? {
-          spreadFrames: (spread.frames ?? []).map((frame) => toThumbFrame(frame, rowW)),
+          spreadFrames: (spread.frames ?? []).map((frame) => toThumbFrame(frame, rowW, styleDoc)),
         }
       : {}),
   };
@@ -108,7 +113,11 @@ function buildThumbnailData(
   /** Map one frame (page-local or spread-level) to its thumbnail payload.
    *  `baseW` normalizes x/w: the panel width for page frames, the full row
    *  width for spread-level frames. */
-  function toThumbFrame(frame: EditorFrame, baseW: number): SpreadViewFrame {
+  function toThumbFrame(
+    frame: EditorFrame,
+    baseW: number,
+    doc: { resources?: DocumentResources },
+  ): SpreadViewFrame {
     // Cover board overhang: edge-touching image frames extend through
     // it, exactly like the PDF export extends them (no white slivers on
     // the wrapped board edges). Text frames never extend.
@@ -127,17 +136,23 @@ function buildThumbnailData(
       zIndex: frame.zIndex,
     };
     if (frame.content.type === 'text') {
-      const c = frame.content;
+      // Theme master: resolve style refs with inline overrides so style-only
+      // frames (e.g. migrated captions) render their true appearance in
+      // thumbnails — WYSIWYG with the canvas and PDF export.
+      const raw = frame.content as any;
+      const r = resolveTextStyle(doc, frame.content);
       return {
         ...base,
         type: 'text',
-        text: c.text,
-        fontSize: c.fontSize ?? 14,
-        fontFamily: c.fontFamily,
-        fontWeight: c.fontWeight,
-        fontStyle: c.fontStyle,
-        color: c.color,
-        textAlign: c.textAlign,
+        text: raw.text,
+        fontSize: r.fontSize ?? 14,
+        fontFamily: r.fontFamily,
+        fontWeight: r.fontWeight,
+        fontStyle: r.fontStyle,
+        color: r.color,
+        textAlign: r.textAlign,
+        letterSpacing: r.letterSpacing,
+        textTransform: r.textTransform,
         // Editor text frames are top-aligned (canvas + PDF export
         // semantics); the shared TextFrame defaults to middle.
         verticalAlign: 'top',
@@ -173,6 +188,7 @@ export function PagesPanel({
   actions,
   onRequestDeleteSpread,
   onSetReview,
+  resources,
 }: PagesPanelProps) {
   const { doc, currentSpreadIndex } = state;
   const pageW = doc.pageWidth;
@@ -365,6 +381,7 @@ export function PagesPanel({
                 firstSpreadIsCover={hasCover}
                 contentIndex={contentIndex}
                 contentTotal={contentSpreads}
+                resources={resources}
                 onSelect={() => actions.setCurrentSpread(index)}
                 onDelete={() => onRequestDeleteSpread(index)}
                 onDuplicate={() => handleDuplicateSpread(index)}
@@ -447,6 +464,7 @@ interface SpreadCardProps {
   firstSpreadIsCover: boolean;
   contentIndex: number;
   contentTotal: number;
+  resources?: DocumentResources;
   onSelect: () => void;
   onDelete: () => void;
   onDuplicate: () => void;
@@ -467,6 +485,7 @@ function SpreadCard({
   firstSpreadIsCover,
   contentIndex,
   contentTotal,
+  resources,
   onSelect,
   onDelete,
   onDuplicate,
@@ -490,7 +509,7 @@ function SpreadCard({
   const emptyFrames = imageFrameCount - photoCount;
   // Thumbnail content payload for the shared SpreadCard renderer (same
   // component the MCP Apps chat card uses) — panel chrome stays below.
-  const thumbData = buildThumbnailData(spread, photos, pageW, pageH, spineW, isCover);
+  const thumbData = buildThumbnailData(spread, photos, pageW, pageH, spineW, isCover, resources);
   const canMoveUp = index > 0 && !(index === 1 && firstSpreadIsCover);
 
   return (
