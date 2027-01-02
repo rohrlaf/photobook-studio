@@ -38,6 +38,7 @@ import {
 import * as fontkitNs from '@pdf-lib/fontkit';
 import type { PhotobookDocument } from '@photobook/types';
 import { COVER_OVERHANG_PT } from '../document/cover.js';
+import { resolveTextStyle } from '../text/index.js';
 import { getImageGeometry as imageGeometry } from '../layout/imageGeometry.js';
 
 // Dual-package hazard: @pdf-lib/fontkit ships both UMD (main) and ES
@@ -188,12 +189,16 @@ async function renderTextFrame(frame: any, dpi: number, rotation = 0): Promise<B
   const align = c.textAlign ?? 'left';
   const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
   const x = align === 'center' ? wPx / 2 : align === 'right' ? wPx - pad : pad;
-  const lines = String(c.text ?? '').split('\n');
-  const lineHeight = fontSize * 1.3;
+  const rawText = String(c.text ?? '');
+  const lines = (c.textTransform === 'uppercase' ? rawText.toUpperCase() : rawText).split('\n');
+  const lineHeight = fontSize * (c.lineHeight ?? 1.3);
+  // SVG letter-spacing is in user units (px here); em → px via the font size.
+  const letterSpacingPx = (c.letterSpacing ?? 0) * fontSize;
+  const lsAttr = letterSpacingPx ? ` letter-spacing="${letterSpacingPx}"` : '';
   const textEls = lines
     .map(
       (line, i) =>
-        `<text x="${x}" y="${pad + fontSize * 0.9 + i * lineHeight}" font-family="${family}" font-size="${fontSize}" font-weight="${weight}" font-style="${style}" fill="${color}" text-anchor="${anchor}">${escapeXml(line)}</text>`,
+        `<text x="${x}" y="${pad + fontSize * 0.9 + i * lineHeight}" font-family="${family}" font-size="${fontSize}" font-weight="${weight}" font-style="${style}" fill="${color}" text-anchor="${anchor}"${lsAttr}>${escapeXml(line)}</text>`,
     )
     .join('');
   // Rotate the w×h text layout about the canvas center into the W×H canvas
@@ -303,13 +308,24 @@ async function drawTextFrameVector(
   const font = await getEmbeddedFont(ctx.pdf, spec);
   const fontSize = c.fontSize ?? 14;
   const pad = 3;
-  const lineHeight = fontSize * 1.3;
-  const lines = String(c.text ?? '').split('\n');
+  const lineHeight = fontSize * (c.lineHeight ?? 1.3);
+  const rawText = String(c.text ?? '');
+  const lines = (c.textTransform === 'uppercase' ? rawText.toUpperCase() : rawText).split('\n');
   const align = c.textAlign ?? 'left';
   const color = hexToRgb(c.color);
+  // Letter spacing in pt (em × font size). pdf-lib has no character-spacing
+  // option, so non-zero spacing is drawn glyph by glyph below.
+  const letterSpacingPt = (c.letterSpacing ?? 0) * fontSize;
 
-  // Preflight: measure every line before drawing anything
-  const widths = lines.map((l) => font.widthOfTextAtSize(l, fontSize));
+  // Preflight: measure every line before drawing anything. With letter
+  // spacing the line width includes the trailing space after each glyph
+  // (CSS semantics), which matters for center/right alignment.
+  const widths = lines.map((l) =>
+    letterSpacingPt === 0
+      ? font.widthOfTextAtSize(l, fontSize)
+      : [...l].reduce((a, ch) => a + font.widthOfTextAtSize(ch, fontSize), 0) +
+        letterSpacingPt * [...l].length,
+  );
 
   // Rotation pivot = frame center in PDF coords (matches the raster path,
   // which rotates the layout about the canvas center). SVG rotate() is
@@ -331,16 +347,27 @@ async function drawTextFrameVector(
     const y = mediaH - (fyTop + pad + fontSize * 0.9 + i * lineHeight);
     // Rotate the baseline start about the frame center; pdf-lib rotates the
     // glyphs about the draw origin, so this reproduces center-pivot rotation.
-    const dx = x - cx;
-    const dy = y - cy;
-    page.drawText(lines[i], {
-      x: cx + dx * cos - dy * sin,
-      y: cy + dx * sin + dy * cos,
-      size: fontSize,
-      font,
-      color,
-      rotate: degrees(angleDeg),
-    });
+    const drawAt = (text: string, gx: number) => {
+      const dx = gx - cx;
+      const dy = y - cy;
+      page.drawText(text, {
+        x: cx + dx * cos - dy * sin,
+        y: cy + dx * sin + dy * cos,
+        size: fontSize,
+        font,
+        color,
+        rotate: degrees(angleDeg),
+      });
+    };
+    if (letterSpacingPt === 0) {
+      drawAt(lines[i], x);
+    } else {
+      let adv = 0;
+      for (const ch of lines[i]) {
+        drawAt(ch, x + adv);
+        adv += font.widthOfTextAtSize(ch, fontSize) + letterSpacingPt;
+      }
+    }
   }
   return true;
 }
@@ -424,11 +451,28 @@ async function renderFrame(
   if (frame.content?.type === 'text') {
     try {
       const rot = (((frame.rotation ?? 0) % 360) + 360) % 360;
+      // Theme master: resolve paragraphStyleId/characterStyleId against the
+      // document's style collection (inline props win), so a frame that
+      // carries only a style reference renders with the theme applied.
+      const resolvedFrame = {
+        ...frame,
+        content: { ...frame.content, ...resolveTextStyle(ctx.doc, frame.content) },
+      };
       // Vector text with embedded font subsets (default). Falls back to the
       // legacy raster path for unbundled font families or textMode 'raster'.
-      const vector = await drawTextFrameVector(ctx, page, frame, fx, fyTop, fw, fh, mediaH, rot);
+      const vector = await drawTextFrameVector(
+        ctx,
+        page,
+        resolvedFrame,
+        fx,
+        fyTop,
+        fw,
+        fh,
+        mediaH,
+        rot,
+      );
       if (!vector) {
-        const png = await renderTextFrame(frame, dpi, rot);
+        const png = await renderTextFrame(resolvedFrame, dpi, rot);
         const img = await pdf.embedPng(png);
         // Rotation is about the frame center; 90/270 swap the visual dims
         const swap = rot === 90 || rot === 270;

@@ -6,14 +6,16 @@ import {
   getContentRotation,
   type ImageGeometryRect,
 } from '../layout/imageGeometry.js';
+import { resolveTextStyle } from '../text/index.js';
 
 // ============================================================================
 // Spread view payload — renderer-agnostic data for showing one spread outside
 // the editor (MCP Apps, chat previews). Image placement uses the SAME shared
 // geometry math as the PDF export and the studio editor
 // (core/layout/imageGeometry), so cards render pixel-identical crops to
-// editor and print. Text frames carry the inline content styles the editor
-// and PDF export read (fontSize/fontFamily/weight/color/align).
+// editor and print. Text frames carry the resolved text styles (theme
+// master: style refs merged with inline overrides) the editor and PDF
+// export read (fontSize/fontFamily/weight/color/align).
 // ============================================================================
 
 export interface SpreadViewFrame {
@@ -38,14 +40,19 @@ export interface SpreadViewFrame {
   mirrorY?: boolean;
   /** Fallback object-fit when geo is null */
   fit?: string;
-  /** Text frames only — inline content styles (as read by editor & PDF) */
+  /** Text frames only — resolved text styles (theme master: paragraph/
+   *  character style refs merged with inline overrides, as read by the
+   *  editor & PDF export) */
   text?: string;
   fontSize?: number;
   fontFamily?: string;
-  fontWeight?: string;
+  fontWeight?: string | number;
   fontStyle?: string;
   color?: string;
   textAlign?: string;
+  /** Letter spacing in em */
+  letterSpacing?: number;
+  textTransform?: 'none' | 'uppercase';
   verticalAlign?: string;
 }
 
@@ -143,27 +150,23 @@ export async function buildSpreadViewData(
       };
     }
     if (frame.content.type === 'text') {
-      const content = frame.content as {
-        text: string;
-        fontSize?: number;
-        fontFamily?: string;
-        fontWeight?: string;
-        fontStyle?: string;
-        color?: string;
-        textAlign?: string;
-        verticalAlign?: string;
-      };
+      const content = frame.content as { text: string };
+      // Theme master: resolve style refs with inline props as overrides, so
+      // style-only frames carry their theme appearance in the payload.
+      const r = resolveTextStyle(doc, frame.content);
       return {
         ...base,
         type: 'text',
         text: content.text,
-        fontSize: content.fontSize ?? 14,
-        fontFamily: content.fontFamily,
-        fontWeight: content.fontWeight,
-        fontStyle: content.fontStyle,
-        color: content.color,
-        textAlign: content.textAlign,
-        verticalAlign: content.verticalAlign,
+        fontSize: r.fontSize ?? 14,
+        fontFamily: r.fontFamily,
+        fontWeight: r.fontWeight,
+        fontStyle: r.fontStyle,
+        color: r.color,
+        textAlign: r.textAlign,
+        letterSpacing: r.letterSpacing,
+        textTransform: r.textTransform,
+        verticalAlign: (frame.content as { verticalAlign?: string }).verticalAlign,
       };
     }
     return null;

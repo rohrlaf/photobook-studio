@@ -74,6 +74,8 @@ function createDefaultResources(): DocumentResources {
     fonts: [
       { id: 'font-inter', name: 'Inter', family: 'Inter', style: 'regular' },
       { id: 'font-inter-bold', name: 'Inter Bold', family: 'Inter', style: 'bold' },
+      { id: 'font-lora', name: 'Lora', family: 'Lora', style: 'regular' },
+      { id: 'font-lora-bold', name: 'Lora Bold', family: 'Lora', style: 'bold' },
       {
         id: 'font-playfair',
         name: 'Playfair Display',
@@ -136,6 +138,34 @@ function createDefaultResources(): DocumentResources {
         spaceBefore: 4,
         spaceAfter: 0,
         color: '#666666',
+      },
+      // Approved caption theme (see CAPTION_GEOMETRY in ../text): title in
+      // Lora 18pt regular, subtitle in Inter 8pt uppercase with 0.08em
+      // letter-spacing. Generators reference these by id only.
+      {
+        id: 'style-caption-title',
+        name: 'Caption Title',
+        fontFamily: 'Lora, Georgia, serif',
+        fontSize: 18,
+        lineHeight: 1.3,
+        align: 'left',
+        spaceBefore: 0,
+        spaceAfter: 0,
+        color: '#1a1a1a',
+        fontWeight: 'normal',
+      },
+      {
+        id: 'style-caption-subtitle',
+        name: 'Caption Subtitle',
+        fontFamily: 'Inter, sans-serif',
+        fontSize: 8,
+        lineHeight: 1.3,
+        align: 'left',
+        spaceBefore: 0,
+        spaceAfter: 0,
+        color: '#666666',
+        textTransform: 'uppercase',
+        letterSpacing: 0.08,
       },
     ],
     characterStyles: [

@@ -59,6 +59,8 @@ import {
 import { logFrontend } from '../lib/tauri';
 import { dragPayload } from './dragPayload';
 import { FONT_GROUPS } from './fonts';
+import { resolveTextStyle } from '@photobook/core/text';
+import type { DocumentResources } from '@photobook/types';
 import {
   overlayBarChrome,
   overlayButtonChrome,
@@ -98,6 +100,9 @@ interface EditorCanvasProps {
     | undefined;
   onDropPhoto: (photoId: string, pageIndex: number, x: number, y: number) => void;
   highlightedFrameId?: string | null;
+  /** Document style collection — the theme master. Text frames resolve
+   *  paragraphStyleId/characterStyleId against it (inline props win). */
+  resources?: DocumentResources;
   /** Notifies the parent when crop (photo reposition) mode activates/deactivates */
   onCropModeChange?: (active: boolean) => void;
   /** Notifies the parent when swap-drag mode activates/deactivates */
@@ -836,6 +841,7 @@ export function EditorCanvas({
   state,
   actions,
   currentSpread,
+  resources,
   onDropPhoto,
   highlightedFrameId,
   onCropModeChange,
@@ -843,6 +849,8 @@ export function EditorCanvas({
   onKeyHintChange,
 }: EditorCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
+  // Theme master: style refs resolve against the document's style collection.
+  const styleDoc = useMemo(() => ({ resources }), [resources]);
 
   // ── Keyboard navigation for frames (roving tabindex — same composite
   // pattern as the photo grid): Tab enters the canvas at one frame, arrow
@@ -2877,13 +2885,21 @@ export function EditorCanvas({
                             // (renderTextFrame in core/export/pdf.ts): 3pt padding,
                             // baseline pad + 0.9em, line-height 1.3 — all scaled
                             // with zoom so the view is WYSIWYG at every zoom level.
-                            const c = frame.content as any;
+                            // Theme master: style refs resolve against the document's
+                            // style collection, inline props win. Display only —
+                            // content updates spread `raw`, never the resolved copy,
+                            // so style props are not baked into inline content.
+                            const raw = frame.content as any;
+                            const c = { ...raw, ...resolveTextStyle(styleDoc, frame.content) };
                             const fontSizePt = c.fontSize ?? 14;
                             const padPt = 3;
-                            const lineHeightPt = fontSizePt * 1.3;
+                            const lineHeightPt = fontSizePt * (c.lineHeight ?? 1.3);
                             const u = PT_TO_PX * scale;
                             const align = (c.textAlign ?? 'left') as 'left' | 'center' | 'right';
-                            const lines = String(c.text ?? '').split('\n');
+                            const rawText = String(c.text ?? '');
+                            const lines = (
+                              c.textTransform === 'uppercase' ? rawText.toUpperCase() : rawText
+                            ).split('\n');
                             return (
                               <div
                                 className="overflow-hidden w-full h-full relative"
@@ -2908,7 +2924,7 @@ export function EditorCanvas({
                                     value={String(c.text ?? '')}
                                     onChange={(e) =>
                                       actions.updateFrameLive(pageIndex, frame.id, {
-                                        content: { ...c, text: e.target.value },
+                                        content: { ...raw, text: e.target.value },
                                       })
                                     }
                                     onBlur={() => {
@@ -2956,6 +2972,11 @@ export function EditorCanvas({
                                       fontStyle: c.fontStyle ?? 'normal',
                                       textAlign: align,
                                       color: c.color ?? '#1a1a1a',
+                                      // Letter-spacing shows while editing; text-transform
+                                      // does not (the textarea edits the raw text).
+                                      letterSpacing: c.letterSpacing
+                                        ? `${c.letterSpacing}em`
+                                        : undefined,
                                       padding: padPt * u,
                                     }}
                                   />
@@ -2987,6 +3008,9 @@ export function EditorCanvas({
                                         fontFamily: c.fontFamily ?? 'Inter',
                                         fontWeight: c.fontWeight ?? 'normal',
                                         fontStyle: c.fontStyle ?? 'normal',
+                                        letterSpacing: c.letterSpacing
+                                          ? `${c.letterSpacing}em`
+                                          : undefined,
                                         whiteSpace: 'pre-wrap',
                                         wordBreak: 'break-word',
                                       }}
@@ -3875,12 +3899,20 @@ export function EditorCanvas({
                         // export: 3pt padding, baseline pad + 0.9em,
                         // line-height 1.3 — scaled with zoom. Display-only:
                         // inline text editing is page-frames only for now.
-                        const c = frame.content as any;
+                        // Theme master: style refs resolve against the
+                        // document's style collection, inline props win.
+                        const c = {
+                          ...(frame.content as any),
+                          ...resolveTextStyle(styleDoc, frame.content),
+                        };
                         const fontSizePt = c.fontSize ?? 14;
                         const padPt = 3;
-                        const lineHeightPt = fontSizePt * 1.3;
+                        const lineHeightPt = fontSizePt * (c.lineHeight ?? 1.3);
                         const align = (c.textAlign ?? 'left') as 'left' | 'center' | 'right';
-                        const lines = String(c.text ?? '').split('\n');
+                        const rawText = String(c.text ?? '');
+                        const lines = (
+                          c.textTransform === 'uppercase' ? rawText.toUpperCase() : rawText
+                        ).split('\n');
                         return (
                           <div
                             className="overflow-hidden w-full h-full relative"
@@ -3900,6 +3932,9 @@ export function EditorCanvas({
                                   fontFamily: c.fontFamily ?? 'Inter',
                                   fontWeight: c.fontWeight ?? 'normal',
                                   fontStyle: c.fontStyle ?? 'normal',
+                                  letterSpacing: c.letterSpacing
+                                    ? `${c.letterSpacing}em`
+                                    : undefined,
                                   whiteSpace: 'pre-wrap',
                                   wordBreak: 'break-word',
                                 }}
