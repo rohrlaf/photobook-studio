@@ -148,6 +148,8 @@ export interface ExportResult {
   success: boolean;
   output_path: string;
   message: string;
+  cover_path?: string;
+  warnings?: string[];
 }
 
 // ============================================================================
@@ -296,6 +298,7 @@ export const export_ = {
     include_bleed: boolean;
     crop_marks: boolean;
     quality?: string;
+    spreads?: boolean;
   }): Promise<ExportResult> {
     return invoke<ExportResult>('export_pdf', { args });
   },

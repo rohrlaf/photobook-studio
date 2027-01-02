@@ -6,6 +6,7 @@ import {
   photos,
   sync,
   dialog,
+  export_,
   onProjectChanged,
   isRecentOwnSave,
   setWindowTitle,
@@ -34,6 +35,7 @@ import { ProjectsView } from './components/ProjectsView';
 import { Modal, DialogButton, ConfirmDialog, PromptDialog } from './components/Modal';
 import { TooltipButton } from './components/TooltipButton';
 import { TooltipSelect } from './components/TooltipSelect';
+import { ExportDialog } from './components/ExportDialog';
 
 // ============================================================================
 // Types
@@ -315,6 +317,9 @@ function App() {
   // ── Sync remote URL dialog ──
   const [syncUrlOpen, setSyncUrlOpen] = useState(false);
 
+  // ── Export dialog ──
+  const [exportOpen, setExportOpen] = useState(false);
+
   const createNewProject = () => {
     if (!tauri || !projectsDir) return;
     setNewProjectName('');
@@ -440,6 +445,29 @@ function App() {
     }
   };
 
+  // Export: save the current doc to disk first (the CLI reads photobook.json),
+  // then invoke the Tauri export command which spawns the CLI subprocess.
+  const handleExport = async (options: {
+    spreads: boolean;
+    includeBleed: boolean;
+    cropMarks: boolean;
+  }): Promise<{ innerPath: string; coverPath?: string; warnings?: string[] }> => {
+    if (!currentProject || !doc) throw new Error('No project open');
+    // Persist the latest doc so the CLI sees current state
+    await project.save(currentProject, doc as unknown as Record<string, unknown>);
+    const result = await export_.pdf({
+      project_path: currentProject,
+      include_bleed: options.includeBleed,
+      crop_marks: options.cropMarks,
+      spreads: options.spreads,
+    });
+    return {
+      innerPath: result.output_path,
+      coverPath: result.cover_path,
+      warnings: result.warnings,
+    };
+  };
+
   // Top-bar Save: in the editor, delegate to the editor's own save handler
   // (registered via onRegisterSave) so unsaved internal edits are included;
   // in other views, save the app-level document directly. saveState drives
@@ -500,6 +528,7 @@ function App() {
         projectTitle={doc?.meta.title}
         onSave={handleHeaderSave}
         onReload={handleReload}
+        onExport={currentProject && doc ? () => setExportOpen(true) : undefined}
         saveState={saveState}
         syncHasChanges={syncStatus?.has_changes}
         dirty={view === 'editor' && editorDirty}
@@ -702,6 +731,16 @@ function App() {
           confirmLabel="Init Sync"
           onSubmit={confirmSyncInit}
           onCancel={() => setSyncUrlOpen(false)}
+        />
+      )}
+
+      {/* Export dialog */}
+      {exportOpen && doc && currentProject && (
+        <ExportDialog
+          doc={doc as any}
+          projectPath={currentProject}
+          onClose={() => setExportOpen(false)}
+          onExport={handleExport}
         />
       )}
 

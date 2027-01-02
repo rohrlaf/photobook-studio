@@ -565,6 +565,13 @@ export interface PrintService {
   hasApi: boolean;
   /** API documentation URL */
   apiDocs?: string;
+  /**
+   * Preferred PDF page mode for this service's import workflow.
+   * 'spreads' = one PDF page per spread (Saal Digital maps one PDF page to
+   * one spread); 'pages' = one PDF page per single page. Defaults to 'pages'
+   * when absent.
+   */
+  preferredPdfMode?: 'spreads' | 'pages';
 }
 
 /**
