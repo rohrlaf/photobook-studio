@@ -9,6 +9,7 @@ import {
   X,
   Loader2,
   Check,
+  FileDown,
 } from 'lucide-react';
 import { Button } from 'react-aria-components';
 import { TooltipButton } from './TooltipButton';
@@ -37,6 +38,7 @@ interface AppHeaderProps {
   projectTitle?: string;
   onSave?: () => void;
   onReload?: () => void;
+  onExport?: () => void;
   saveState?: 'idle' | 'saving' | 'saved';
   syncHasChanges?: boolean;
   /** Unsaved editor changes — highlights the Save button (orange = attention) */
@@ -50,6 +52,7 @@ export function AppHeader({
   projectTitle,
   onSave,
   onReload,
+  onExport,
   saveState = 'idle',
   syncHasChanges,
   dirty = false,
@@ -119,10 +122,19 @@ export function AppHeader({
         ))}
       </nav>
 
-      {/* Project info + Save / Reload */}
+      {/* Project info + Export / Reload / Save */}
       {hasProject && projectTitle && (
         <div className="flex items-center gap-3">
           <span className="text-sm text-text-secondary max-w-[200px] truncate">{projectTitle}</span>
+          {onExport && (
+            <Button
+              onPress={onExport}
+              className="flex items-center gap-2 px-3 h-9 bg-bg-elevated border border-border-light rounded-md text-sm text-text-primary cursor-pointer hover:bg-border-light transition-colors"
+            >
+              <FileDown size={16} />
+              <span>Export</span>
+            </Button>
+          )}
           {onReload && (
             <Button
               onPress={onReload}

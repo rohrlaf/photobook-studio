@@ -22,6 +22,7 @@ export const PRINT_SERVICES: PrintService[] = [
     countries: ['DE', 'AT', 'CH', 'US', 'UK', 'FR', 'NL', 'BE', 'EU'],
     currency: 'EUR',
     hasApi: false,
+    preferredPdfMode: 'spreads',
     exportSpec: {
       format: 'pdf',
       colorSpace: 'sRGB',
@@ -237,6 +238,7 @@ export const PRINT_SERVICES: PrintService[] = [
     countries: ['DE', 'AT', 'CH', 'FR', 'NL', 'BE', 'UK', 'IE', 'EU'],
     currency: 'EUR',
     hasApi: false,
+    preferredPdfMode: 'pages',
     exportSpec: {
       format: 'pdf',
       colorSpace: 'sRGB',
@@ -337,6 +339,7 @@ export const PRINT_SERVICES: PrintService[] = [
     currency: 'EUR',
     hasApi: true,
     apiDocs: 'https://www.whitewall.com/api',
+    preferredPdfMode: 'pages',
     exportSpec: {
       format: 'pdf',
       colorSpace: 'AdobeRGB',
@@ -413,6 +416,17 @@ export const PRINT_SERVICES: PrintService[] = [
 
 export function getPrintService(id: string): PrintService | undefined {
   return PRINT_SERVICES.find((s) => s.id === id);
+}
+
+/**
+ * Returns the preferred PDF page mode for a print service.
+ * 'spreads' = one PDF page per spread (e.g. Saal Digital's importer maps
+ * one PDF page to one spread); 'pages' = one PDF page per single page.
+ * Defaults to 'pages' when the service doesn't specify a preference.
+ */
+export function getPreferredPdfMode(serviceId: string | undefined): 'spreads' | 'pages' {
+  if (!serviceId) return 'pages';
+  return getPrintService(serviceId)?.preferredPdfMode ?? 'pages';
 }
 
 export function getPrintProduct(serviceId: string, productId: string): PrintProduct | undefined {
