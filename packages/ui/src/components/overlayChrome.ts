@@ -46,3 +46,15 @@ export const overlayInfoPillChrome =
  * 4px spacing grid and splits the old difference evenly.
  */
 export const topRowPaddingChrome = 'px-4';
+
+/**
+ * Shared button-gap token for the app's TOP chrome rows (app header cluster
+ * and every button group in the editor toolbar row). ONE token so both rows
+ * always use the same button gap — they previously drifted (header gap-2 =
+ * 8px vs toolbar gap-1 = 4px, called out as a defect). Current value: gap-1
+ * (4px), the toolbar row's established button gap. To retune both rows at
+ * once, change this one line (e.g. 'gap-1.5' = 6px, 'gap-2' = 8px).
+ * Structural separations keep their own spacing: the header's gap-5 between
+ * logo/nav/project sections and the toolbar's divider margins.
+ */
+export const topRowGapChrome = 'gap-1';

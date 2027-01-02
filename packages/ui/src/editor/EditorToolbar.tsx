@@ -19,7 +19,7 @@ import {
   BookmarkPlus,
 } from 'lucide-react';
 import { TooltipButton } from '../components/TooltipButton';
-import { topRowPaddingChrome } from '../components/overlayChrome';
+import { topRowGapChrome, topRowPaddingChrome } from '../components/overlayChrome';
 import { MOD_KEY_LABEL } from '../lib/platform';
 import type { EditorState, EditorActions, EditorSpread } from './useEditorState';
 
@@ -125,10 +125,10 @@ export function EditorToolbar({
 
   return (
     <div
-      className={`flex items-center gap-1.5 ${topRowPaddingChrome} py-2 bg-bg-secondary border-b border-border flex-shrink-0 flex-wrap`}
+      className={`flex items-center ${topRowGapChrome} ${topRowPaddingChrome} py-2 bg-bg-secondary border-b border-border flex-shrink-0 flex-wrap`}
     >
       {/* Import / Undo / Redo */}
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center ${topRowGapChrome}`}>
         <TbButton onClick={onImportPhotos} title="Import more photos">
           <Import size={16} />
           <span>Import</span>
@@ -152,7 +152,7 @@ export function EditorToolbar({
       <TbDivider />
 
       {/* Page navigation + add/delete spread */}
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center ${topRowGapChrome}`}>
         <TbButton
           onClick={() => actions.setCurrentSpread(state.currentSpreadIndex - 1)}
           disabled={state.currentSpreadIndex === 0}
@@ -227,7 +227,7 @@ export function EditorToolbar({
       <TbDivider />
 
       {/* Zoom */}
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center ${topRowGapChrome}`}>
         <TbButton
           onClick={() => {
             // Keep the viewport center fixed when zooming via toolbar
@@ -277,7 +277,7 @@ export function EditorToolbar({
       <TbDivider />
 
       {/* Guides / Snap — grouped with the design tools on the right */}
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center ${topRowGapChrome}`}>
         <TbButton
           onClick={actions.toggleGuides}
           active={state.showGuides}
@@ -297,7 +297,7 @@ export function EditorToolbar({
       <TbDivider />
 
       {/* Page editing tools — right-aligned group */}
-      <div className="flex items-center gap-1">
+      <div className={`flex items-center ${topRowGapChrome}`}>
         <TbButton
           onClick={() => actions.autoFillPage(0)}
           disabled

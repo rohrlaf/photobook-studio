@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Button } from 'react-aria-components';
 import { TooltipButton } from './TooltipButton';
-import { topRowPaddingChrome } from './overlayChrome';
+import { topRowGapChrome, topRowPaddingChrome } from './overlayChrome';
 
 // ============================================================================
 // Types
@@ -123,14 +123,14 @@ export function AppHeader({
         ))}
       </nav>
 
-      {/* Project info + Reload / Save / Export (workflow order). One even
-          gap-2 across the whole cluster — title included — matching the
-          button-group token used by dialog footers, banner action rows and
-          panel toolbars; a larger title gap made the row read as uneven. */}
+      {/* Project info + Reload / Save / Export (workflow order). One shared
+          button-gap token across the whole cluster — title included — the
+          same token the editor toolbar row below uses, so the two top rows
+          never drift apart. */}
       {hasProject && projectTitle && (
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center ${topRowGapChrome}`}>
           <span className="text-sm text-text-secondary max-w-[200px] truncate">{projectTitle}</span>
-          <div className="flex items-center gap-2">
+          <div className={`flex items-center ${topRowGapChrome}`}>
             {onReload && (
               <Button
                 onPress={onReload}
