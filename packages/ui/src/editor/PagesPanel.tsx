@@ -569,7 +569,7 @@ function SpreadCard({
       {/* Info bar — label, photo count, unfinished-frame warning */}
       <div className="flex items-center justify-between px-2 py-1 border-t border-border/50">
         <span
-          className="text-[10px] text-text-muted flex items-center gap-1"
+          className="text-[11px] text-text-muted flex items-center gap-1"
           title={
             isCover
               ? 'Mandatory wrap-around cover — panels are not page-numbered'
@@ -591,7 +591,7 @@ function SpreadCard({
             </span>
           )}
         </span>
-        <span className="text-[10px] text-text-muted">
+        <span className="text-[11px] text-text-muted">
           {isCover ? '' : `${contentIndex}/${contentTotal}`}
         </span>
       </div>

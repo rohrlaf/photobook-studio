@@ -36,7 +36,7 @@ export const overlayButtonActiveChrome = 'bg-accent text-white hover:text-white 
  * elements share one pattern, so the badge brightens on hover like a button.
  */
 export const overlayInfoPillChrome =
-  'flex items-center gap-1.5 bg-bg-elevated/95 rounded-md px-1.5 py-1 shadow-lg border border-border text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors';
+  'flex items-center gap-1.5 bg-bg-elevated/95 rounded-md px-1.5 py-1 shadow-lg border border-border text-[11px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors';
 
 /**
  * Shared horizontal padding for the app's TOP chrome rows (app header and
