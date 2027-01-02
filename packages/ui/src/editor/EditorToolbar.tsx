@@ -100,7 +100,7 @@ export function EditorToolbar({
     if (v === 'c' || v === 'cover') {
       const coverIdx = state.doc.spreads.findIndex((s) => s.type === 'cover');
       if (coverIdx >= 0) actions.setCurrentSpread(coverIdx);
-      else showToast('This project has no cover spread');
+      else showToast('This project has no cover');
       return;
     }
     const n = parseInt(v, 10);
@@ -117,11 +117,12 @@ export function EditorToolbar({
   const currentSpreadLabel = currentSpreadIsCover
     ? 'Cover'
     : (currentSpread?.pages.map((p) => p.number).join('–') ?? '—');
+  // Content page count excludes cover panels (number <= 0) — same formula as App.tsx.
+  const contentPageCount = state.doc.spreads.reduce(
+    (n, s) => n + s.pages.filter((p) => p.number > 0).length,
+    0,
+  );
   const contentSpreadCount = state.doc.spreads.filter((s) => s.type !== 'cover').length;
-  // Spread numbering counts content spreads only — the cover is unnumbered.
-  // Arrows still cycle through all spreads including the cover.
-  const hasCoverSpread = state.doc.spreads[0]?.type === 'cover';
-  const currentContentIndex = state.currentSpreadIndex - (hasCoverSpread ? 1 : 0) + 1;
 
   return (
     <div
@@ -156,7 +157,7 @@ export function EditorToolbar({
         <TbButton
           onClick={() => actions.setCurrentSpread(state.currentSpreadIndex - 1)}
           disabled={state.currentSpreadIndex === 0}
-          title="Previous spread (←/↑ or PageUp)"
+          title="Previous pages (←/↑ or PageUp)"
         >
           <ChevronLeft size={16} />
         </TbButton>
@@ -180,20 +181,18 @@ export function EditorToolbar({
               setJumpValue('');
               setJumpEditing(true);
             }}
-            className="text-sm text-text-secondary min-w-[100px] text-center tabular-nums cursor-pointer hover:text-text-primary rounded px-1"
+            className="w-28 text-sm text-text-secondary text-center tabular-nums cursor-pointer hover:text-text-primary rounded px-1"
             title={
               currentSpreadIsCover
                 ? `Wrap-around cover (mandatory) · back/spine/front · ${(currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0) + (currentSpread?.frames?.length ?? 0)} frames — click to jump to a page`
-                : `Spread ${currentContentIndex} of ${contentSpreadCount} · Pages ${currentSpreadLabel} · ${(currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0) + (currentSpread?.frames?.length ?? 0)} frames — click to jump to a page`
+                : `Pages ${currentSpreadLabel} of ${contentPageCount} · ${(currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0) + (currentSpread?.frames?.length ?? 0)} frames — click to jump to a page`
             }
           >
             <span className="text-text-primary font-medium">{currentSpreadLabel}</span>
             {!currentSpreadIsCover && (
               <>
-                <span className="text-text-muted text-xs mx-1.5">·</span>
-                <span className="text-text-muted text-xs">
-                  {currentContentIndex}/{contentSpreadCount}
-                </span>
+                <span className="text-text-muted text-xs mx-1.5">of</span>
+                <span className="text-text-muted text-xs">{contentPageCount}</span>
               </>
             )}
           </span>
@@ -201,13 +200,13 @@ export function EditorToolbar({
         <TbButton
           onClick={() => actions.setCurrentSpread(state.currentSpreadIndex + 1)}
           disabled={state.currentSpreadIndex >= state.doc.spreads.length - 1}
-          title="Next spread (→/↓ or PageDown)"
+          title="Next pages (→/↓ or PageDown)"
         >
           <ChevronRight size={16} />
         </TbButton>
         <TbButton
           onClick={() => actions.addSpread(state.currentSpreadIndex)}
-          title="Insert new spread after current"
+          title="Insert new pages after current"
         >
           <FilePlus2 size={16} />
         </TbButton>
@@ -217,7 +216,7 @@ export function EditorToolbar({
           title={
             currentSpreadIsCover
               ? 'The wrap-around cover is mandatory and cannot be deleted'
-              : 'Delete current spread'
+              : 'Delete current pages'
           }
         >
           <FileMinus2 size={16} />

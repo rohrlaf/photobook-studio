@@ -195,7 +195,11 @@ export function PagesPanel({
   const pageH = doc.pageHeight;
   const spineW = doc.spineWidth || 20;
   const hasCover = doc.spreads[0]?.type === 'cover';
-  const contentSpreads = doc.spreads.filter((s) => s.type !== 'cover').length;
+  // Content page count excludes cover panels (number <= 0) — same formula as App.tsx.
+  const contentPageCount = doc.spreads.reduce(
+    (n, s) => n + s.pages.filter((p) => p.number > 0).length,
+    0,
+  );
   // 'rework' is a to-do marker, not a review — it never counts as reviewed.
   const reviewedCount = doc.spreads.filter((s) => s.review && s.review.status !== 'rework').length;
   // "Approved only" filter (proposal #57): approved + locked spreads (the
@@ -290,9 +294,7 @@ export function PagesPanel({
       {/* Header — original row: label + spread count only. Review feedback lives
           on its own row below so nothing collides at narrow sidebar widths.
           Shared sidebar chrome: fixed h-9 row, identical to the Photos header. */}
-      <SidebarPanelHeader label="Pages">
-        {contentSpreads} spreads{hasCover ? ' + cover' : ''}
-      </SidebarPanelHeader>
+      <SidebarPanelHeader label="Pages">{contentPageCount} pages</SidebarPanelHeader>
 
       {/* Review summary row — GitHub-diff-style short status line. nowrap +
           shrink-0 so it never wraps or overflows the ~300px sidebar. */}
@@ -307,7 +309,7 @@ export function PagesPanel({
           <TooltipButton
             onPress={() => setShowConflicts((v) => !v)}
             className="text-micro font-medium text-orange-400 hover:text-orange-300 cursor-pointer flex items-center gap-1 shrink-0"
-            title="Spreads whose geometry changed since review — click to list"
+            title="Pages whose geometry changed since review — click to list"
           >
             <AlertTriangle size={11} />
             {conflicts.length} changed
@@ -318,7 +320,7 @@ export function PagesPanel({
           className={`text-micro font-medium px-1.5 py-0.5 rounded cursor-pointer ml-auto shrink-0 ${
             approvedOnly ? 'bg-accent text-white' : 'text-text-muted hover:text-text-primary'
           }`}
-          title="Show only approved/locked spreads"
+          title="Show only approved/locked pages"
         >
           Approved only
         </TooltipButton>
@@ -331,7 +333,7 @@ export function PagesPanel({
             <div key={s.id} className="flex items-center justify-between gap-2 text-label">
               <TooltipButton
                 className="text-text-secondary hover:text-text-primary cursor-pointer truncate text-left"
-                title="Jump to spread"
+                title="Jump to pages"
                 onPress={() => actions.setCurrentSpread(i)}
               >
                 Pages {s.pages.map((p) => p.number).join('–')} · {s.review?.status}
@@ -359,14 +361,12 @@ export function PagesPanel({
         {!approvedOnly && (
           <InsertZone
             onInsert={() => actions.addSpread(hasCover ? 0 : -1)}
-            label={hasCover ? 'Insert first content spread' : 'Insert at beginning'}
+            label={hasCover ? 'Insert first content pages' : 'Insert at beginning'}
           />
         )}
 
         {visibleIndexes.map((index) => {
           const spread = doc.spreads[index];
-          // Numbering counts content spreads only — the cover is unnumbered
-          const contentIndex = index - (hasCover ? 1 : 0) + 1;
           return (
             <div key={spread.id} data-spread-index={index}>
               <SpreadCard
@@ -379,8 +379,6 @@ export function PagesPanel({
                 pageH={pageH}
                 spineW={spineW}
                 firstSpreadIsCover={hasCover}
-                contentIndex={contentIndex}
-                contentTotal={contentSpreads}
                 resources={resources}
                 onSelect={() => actions.setCurrentSpread(index)}
                 onDelete={() => onRequestDeleteSpread(index)}
@@ -393,7 +391,11 @@ export function PagesPanel({
               {!approvedOnly && (
                 <InsertZone
                   onInsert={() => actions.addSpread(index)}
-                  label={`Insert after spread ${index + 1}`}
+                  label={
+                    spread.type === 'cover'
+                      ? 'Insert after cover'
+                      : `Insert after pages ${spread.pages.map((p) => p.number).join('–')}`
+                  }
                 />
               )}
             </div>
@@ -401,16 +403,16 @@ export function PagesPanel({
         })}
       </div>
 
-      {/* Floating "jump to current spread" pill — only visible when the
+      {/* Floating "jump to current pages" pill — only visible when the
           current spread card is scrolled out of view */}
       {currentOutOfView && (
         <TooltipButton
           onPress={scrollToCurrent}
-          title="Scroll the list to the current spread"
+          title="Scroll the list to the current pages"
           className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-accent hover:bg-accent-hover text-white text-xs font-medium px-3 py-1.5 rounded-full shadow-lg cursor-pointer"
         >
           <LocateFixed size={13} />
-          Current spread
+          Current pages
         </TooltipButton>
       )}
     </div>
@@ -462,8 +464,6 @@ interface SpreadCardProps {
   pageH: number;
   spineW: number;
   firstSpreadIsCover: boolean;
-  contentIndex: number;
-  contentTotal: number;
   resources?: DocumentResources;
   onSelect: () => void;
   onDelete: () => void;
@@ -483,8 +483,6 @@ function SpreadCard({
   pageH,
   spineW,
   firstSpreadIsCover,
-  contentIndex,
-  contentTotal,
   resources,
   onSelect,
   onDelete,
@@ -566,7 +564,7 @@ function SpreadCard({
         />
       </div>
 
-      {/* Info bar — label, photo count, unfinished-frame warning */}
+      {/* Info bar — page-range label + unfinished-frame warning left, photo count right */}
       <div className="flex items-center justify-between px-2 py-1 border-t border-border/50">
         <span
           className="text-label text-text-muted flex items-center gap-1"
@@ -579,8 +577,6 @@ function SpreadCard({
           {isCover && <Lock size={9} className="flex-shrink-0" />}
           {isCover ? 'Cover' : <FileText size={9} className="flex-shrink-0" />}
           {!isCover && pageNumbers}
-          <ImageIcon size={9} className="flex-shrink-0" />
-          {photoCount}
           {emptyFrames > 0 && (
             <span
               className="text-orange-400 flex items-center gap-0.5"
@@ -591,8 +587,12 @@ function SpreadCard({
             </span>
           )}
         </span>
-        <span className="text-label text-text-muted">
-          {isCover ? '' : `${contentIndex}/${contentTotal}`}
+        <span
+          className="text-label text-text-muted flex items-center gap-1"
+          title={`${photoCount} photo(s) placed`}
+        >
+          <ImageIcon size={9} className="flex-shrink-0" />
+          {photoCount}
         </span>
       </div>
 
@@ -605,7 +605,7 @@ function SpreadCard({
             <TooltipButton
               onPress={() => setReviewOpen((v) => !v)}
               className={`${overlayButtonChrome} ${review ? overlayButtonActiveChrome : ''}`}
-              title={`Review spread: status, note, hashes (${ALT_KEY_LABEL}+A approve · ${ALT_KEY_LABEL}+L lock · ${ALT_KEY_LABEL}+S seen · ${ALT_KEY_LABEL}+R rework)`}
+              title={`Review pages: status, note, hashes (${ALT_KEY_LABEL}+A approve · ${ALT_KEY_LABEL}+L lock · ${ALT_KEY_LABEL}+S seen · ${ALT_KEY_LABEL}+R rework)`}
             >
               <ClipboardCheck size={14} />
             </TooltipButton>
@@ -637,7 +637,7 @@ function SpreadCard({
               onDuplicate();
             }}
             className={overlayButtonChrome}
-            title="Duplicate spread"
+            title="Duplicate pages"
           >
             <Copy size={14} />
           </TooltipButton>
@@ -646,7 +646,7 @@ function SpreadCard({
               onDelete();
             }}
             className={overlayButtonDangerChrome}
-            title="Delete spread"
+            title="Delete pages"
           >
             <FileMinus2 size={14} />
           </TooltipButton>
@@ -743,7 +743,7 @@ function ReviewPopover({
                     ? `Approve — carried across rebuilds (${ALT_KEY_LABEL}+A)`
                     : st === 'locked'
                       ? `Lock — reproduced verbatim on rebuild (${ALT_KEY_LABEL}+L)`
-                      : `Rework — redo this spread in the next rebuild (${ALT_KEY_LABEL}+R)`
+                      : `Rework — redo these pages in the next rebuild (${ALT_KEY_LABEL}+R)`
             }
           >
             {st === null ? 'None' : st[0].toUpperCase() + st.slice(1)}
@@ -795,7 +795,7 @@ function ReviewPopover({
             <span className="text-violet-400">Locked: reproduced verbatim on rebuild</span>
           )}
           {review.status === 'rework' && (
-            <span className="text-orange-400">Rework: redo this spread in the next rebuild</span>
+            <span className="text-orange-400">Rework: redo these pages in the next rebuild</span>
           )}
         </div>
       )}

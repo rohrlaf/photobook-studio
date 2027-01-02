@@ -37,7 +37,7 @@ interface LayoutPickerProps {
 const SCOPES = [
   { id: 'all', label: 'All' },
   { id: 'pages', label: 'Pages' },
-  { id: 'spreads', label: 'Spreads' },
+  { id: 'spreads', label: 'Facing pages' },
 ] as const;
 
 const THEMES = [
@@ -296,7 +296,7 @@ export function LayoutPicker({
             className={`flex items-center gap-1.5 ${scope === 'spreads' ? 'opacity-40 pointer-events-none' : ''}`}
             title={
               scope === 'spreads'
-                ? 'Spreads are page pairings — theme filters apply to page layouts'
+                ? 'Facing-page layouts pair two pages — theme filters apply to single-page layouts'
                 : undefined
             }
           >
@@ -358,7 +358,7 @@ export function LayoutPicker({
                 ? 'bg-accent text-white'
                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
             }`}
-            title="Mirror horizontally — previews update live (spread templates swap page sides)"
+            title="Mirror horizontally — previews update live (two-page templates swap page sides)"
           >
             <CaretsFromAxisDashedVertical size={14} />
           </TooltipButton>
@@ -382,7 +382,7 @@ export function LayoutPicker({
               className={`flex items-center gap-1.5 ${scope === 'spreads' ? 'opacity-40 pointer-events-none' : ''}`}
               title={
                 scope === 'spreads'
-                  ? 'Spread templates always fill both facing pages'
+                  ? 'Facing-page templates always fill both pages'
                   : 'Page templates fill only the chosen page'
               }
             >

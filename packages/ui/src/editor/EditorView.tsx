@@ -946,9 +946,9 @@ export function EditorView({
               : `page${spread.pages.length > 1 ? 's' : ''} ${spread.pages.map((p) => p.number).join('–')}`;
           return (
             <ConfirmDialog
-              title="Delete spread?"
-              message={`Delete the spread with ${label}? All frames and photo placements on it will be removed. You can undo this with Ctrl+Z.`}
-              confirmLabel="Delete spread"
+              title="Delete pages?"
+              message={`Delete ${label}? All frames and photo placements on ${spread.pages.length > 1 ? 'these pages' : 'this page'} will be removed. You can undo this with Ctrl+Z.`}
+              confirmLabel="Delete pages"
               danger
               onConfirm={() => {
                 actions.removeSpread(pendingDeleteSpreadIndex);
