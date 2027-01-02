@@ -155,9 +155,9 @@ describe('createCaptionFrames', () => {
     const frames = createCaptionFrames(photo, { title: 'Kyoto', subtitle: 'Spring 2025' });
     expect(frames).toHaveLength(2);
     const [title, subtitle] = frames;
-    // Gap photo-bottom → caption-title-top = 24pt
+    // Gap photo-bottom → caption-title-top = 18pt
     expect(title.y).toBe(20 + 50 + CAPTION_GEOMETRY.gapAbove);
-    expect(CAPTION_GEOMETRY.gapAbove).toBe(24);
+    expect(CAPTION_GEOMETRY.gapAbove).toBe(18);
     expect(title.x).toBe(10);
     expect(title.width).toBe(100);
     expect(title.content).toMatchObject({
@@ -195,8 +195,8 @@ describe('createCaptionFrames', () => {
     expect(title.width).toBe(photo.width);
     expect((title.content as any).align).toBe('right');
     expect((subtitle.content as any).align).toBe('right');
-    // Gaps unchanged
-    expect(title.y).toBe(photo.y + photo.height + 24);
+    // Gaps per current theme constants
+    expect(title.y).toBe(photo.y + photo.height + 18);
     expect(subtitle.y).toBe(title.y + title.height + 3);
     // The resolver honors the inline align over the style's 'left'
     expect(resolveTextStyle(doc, title.content).textAlign).toBe('right');
@@ -212,7 +212,7 @@ describe('createCaptionFrames', () => {
   it('places a subtitle-only caption directly below the photo', () => {
     const frames = createCaptionFrames(photo, { subtitle: 'Spring 2025' });
     expect(frames).toHaveLength(1);
-    expect(frames[0].y).toBe(photo.y + photo.height + 24);
+    expect(frames[0].y).toBe(photo.y + photo.height + 18);
     expect(frames[0].content).toMatchObject({ paragraphStyleId: 'style-caption-subtitle' });
   });
 

@@ -73,8 +73,10 @@ export function resolveTextStyle(
 // ============================================================================
 
 export const CAPTION_GEOMETRY = {
-  /** Gap from photo bottom edge to caption title top, in points */
-  gapAbove: 24,
+  /** Gap from photo bottom edge to caption title top, in points.
+   *  18pt keeps the caption visually attached to the photo; the previous
+   *  24pt read as detached from the image it describes. */
+  gapAbove: 18,
   /** Gap from caption title bottom to subtitle top, in points */
   gapTitleSubtitle: 3,
 } as const;
