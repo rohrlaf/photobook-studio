@@ -181,7 +181,7 @@ export function EditorToolbar({
               setJumpValue('');
               setJumpEditing(true);
             }}
-            className="text-sm text-text-secondary min-w-[100px] text-center tabular-nums cursor-pointer hover:text-text-primary rounded px-1"
+            className="w-28 text-sm text-text-secondary text-center tabular-nums cursor-pointer hover:text-text-primary rounded px-1"
             title={
               currentSpreadIsCover
                 ? `Wrap-around cover (mandatory) · back/spine/front · ${(currentSpread?.pages.reduce((n, p) => n + p.frames.length, 0) ?? 0) + (currentSpread?.frames?.length ?? 0)} frames — click to jump to a page`
