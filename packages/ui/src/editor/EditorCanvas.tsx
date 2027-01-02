@@ -3386,7 +3386,13 @@ export function EditorCanvas({
                 ) {
                   return null;
                 }
-                const c = sel.content as any;
+                // Theme master: toolbar displays RESOLVED values (style refs
+                // merged with inline overrides) so style-only frames show their
+                // true appearance. Writes spread `raw`, never the resolved copy,
+                // so editing a control stores an inline override (inline wins)
+                // without baking style props into the content.
+                const raw = sel.content as any;
+                const c = { ...raw, ...resolveTextStyle(styleDoc, sel.content) };
                 const u = PT_TO_PX * scale;
                 const btn = `${overlayButtonChrome} text-[11px]`;
                 const bubbleKey = fkey(pageIndex, sel.id);
@@ -3407,7 +3413,7 @@ export function EditorCanvas({
                   .slice(0, pageIndex)
                   .reduce((n, _p, i) => n + getPanelWidth(i), 0);
                 const spreadOffsetX = viewW / 2 - spreadW / 2 + effPanX;
-                const BUBBLE_W = 460; // approx rendered width of the full bubble
+                const BUBBLE_W = 560; // approx rendered width of the full bubble
                 const rawViewportLeft = spreadOffsetX + pageOffsetPx + sel.x * u;
                 const clampedViewportLeft =
                   viewW > 0
@@ -3462,7 +3468,7 @@ export function EditorCanvas({
                       value={c.fontFamily || 'Inter, sans-serif'}
                       onChange={(e) =>
                         actions.updateFrame(pageIndex, sel.id, {
-                          content: { ...c, fontFamily: e.target.value },
+                          content: { ...raw, fontFamily: e.target.value },
                         })
                       }
                       data-frame-action
@@ -3495,7 +3501,7 @@ export function EditorCanvas({
                       value={Math.round(c.fontSize ?? 14)}
                       onChange={(e) =>
                         actions.updateFrame(pageIndex, sel.id, {
-                          content: { ...c, fontSize: Number(e.target.value) },
+                          content: { ...raw, fontSize: Number(e.target.value) },
                         })
                       }
                       data-frame-action
@@ -3526,7 +3532,7 @@ export function EditorCanvas({
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
-                            ...c,
+                            ...raw,
                             fontWeight: c.fontWeight === 'bold' ? 'normal' : 'bold',
                           },
                         })
@@ -3541,7 +3547,7 @@ export function EditorCanvas({
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
-                            ...c,
+                            ...raw,
                             fontStyle: c.fontStyle === 'italic' ? 'normal' : 'italic',
                           },
                         })
@@ -3561,7 +3567,7 @@ export function EditorCanvas({
                         className={`${btn} ${(c.textAlign ?? 'left') === a ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                         onPress={() =>
                           actions.updateFrame(pageIndex, sel.id, {
-                            content: { ...c, textAlign: a },
+                            content: { ...raw, textAlign: a },
                           })
                         }
                         aria-label={`Align ${a}`}
@@ -3569,6 +3575,41 @@ export function EditorCanvas({
                         <Icon size={12} />
                       </Button>
                     ))}
+                    {/* Text case toggle — writes an inline textTransform
+                        override (inline wins over the paragraph style). */}
+                    <Button
+                      {...bubbleAction}
+                      className={`${btn} ${c.textTransform === 'uppercase' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
+                      onPress={() =>
+                        actions.updateFrame(pageIndex, sel.id, {
+                          content: {
+                            ...raw,
+                            textTransform: c.textTransform === 'uppercase' ? 'none' : 'uppercase',
+                          },
+                        })
+                      }
+                      aria-label="Uppercase"
+                    >
+                      AA
+                    </Button>
+                    {/* Letter spacing (em) — small numeric input, inline override. */}
+                    <input
+                      type="number"
+                      value={c.letterSpacing ?? 0}
+                      onChange={(e) =>
+                        actions.updateFrame(pageIndex, sel.id, {
+                          content: { ...raw, letterSpacing: Number(e.target.value) || 0 },
+                        })
+                      }
+                      data-frame-action
+                      tabIndex={bubbleTabIndex}
+                      step={0.01}
+                      min={-0.05}
+                      max={0.5}
+                      className="w-[52px] bg-bg-tertiary border border-border rounded px-1 py-0.5 text-[11px] text-text-primary"
+                      aria-label="Letter spacing (em)"
+                      title="Letter spacing (em)"
+                    />
                     {/* Same frame actions as the in-frame toolbar — the bubble
                         is the single chrome for a selected text frame. */}
                     <div className="mx-1 self-stretch border-l border-border-light" />

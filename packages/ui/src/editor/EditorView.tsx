@@ -1196,6 +1196,7 @@ export function EditorView({
                 actions={actions}
                 onRequestDeleteSpread={setPendingDeleteSpreadIndex}
                 onSetReview={setReview}
+                resources={doc.resources}
               />
             )}
           </div>

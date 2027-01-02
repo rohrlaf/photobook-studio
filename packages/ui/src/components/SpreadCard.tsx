@@ -128,6 +128,8 @@ function TextFrame({ f, pageWidth }: { f: SpreadViewFrame; pageWidth: number }) 
     lineHeight: 1.3,
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
+    letterSpacing: f.letterSpacing ? `${f.letterSpacing}em` : undefined,
+    textTransform: f.textTransform === 'uppercase' ? 'uppercase' : undefined,
   };
   return <div style={style}>{f.text}</div>;
 }

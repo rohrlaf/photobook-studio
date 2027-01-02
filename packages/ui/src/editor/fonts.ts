@@ -2,6 +2,11 @@
  * Font choices for text frames — macOS system fonts, available both in the
  * WKWebView editor and in PDF export via fontconfig (see ensureMacOSFonts in
  * core/export/pdf.ts), so WYSIWYG holds between screen and print.
+ *
+ * shortcut: true system-font enumeration (querying every installed face) is
+ * not feasible in WKWebView — the Local Font Access API is Chromium-only and
+ * no Rust enumeration command exists. Upgrade path: add a Tauri command that
+ * lists fonts via core-text / fontconfig and merge them into FONT_GROUPS.
  */
 export const FONT_GROUPS: { label: string; fonts: { value: string; label: string }[] }[] = [
   {
