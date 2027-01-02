@@ -902,7 +902,7 @@ export function EditorView({
 
       {/* Status bar — ONE hint spot (centered): contextual when something is
           selected/focused, general otherwise · right: two key datapoints */}
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-t border-border text-[11px] text-text-muted flex-shrink-0">
+      <div className="flex items-center gap-2 px-3 py-1.5 bg-bg-secondary border-t border-border text-label text-text-muted flex-shrink-0">
         <span className="flex-1 text-center text-text-secondary truncate px-2">{statusHint}</span>
         <span className="flex items-center gap-3 flex-shrink-0">
           <span className="flex items-center gap-1" title="Placed / total photos">

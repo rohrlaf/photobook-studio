@@ -270,12 +270,12 @@ function CropModePill({
   const adjusted = frame.content.type === 'image' && isCropAdjusted(frame.content);
   return (
     <div className="absolute top-1 left-1/2 -translate-x-1/2 z-[130] flex items-center gap-1.5 bg-accent rounded-full pl-3 pr-1.5 py-1 shadow-lg">
-      <span className="text-[10px] font-bold text-white uppercase tracking-wider select-none">
+      <span className="text-micro font-bold text-white uppercase tracking-wider select-none">
         Crop
       </span>
       {adjusted && (
         <Button
-          className="px-1.5 py-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 text-[10px] font-bold uppercase tracking-wider flex items-center justify-center cursor-pointer transition-colors"
+          className="px-1.5 py-1 rounded-full text-white/90 hover:text-white hover:bg-white/20 text-micro font-bold uppercase tracking-wider flex items-center justify-center cursor-pointer transition-colors"
           onMouseDown={(e) => {
             e.stopPropagation();
             e.preventDefault();
@@ -2512,7 +2512,7 @@ export function EditorCanvas({
                           !isEditing &&
                           failedImageFrames.has(frame.id) && (
                             <div
-                              className="absolute top-1 left-1 z-[140] flex items-center gap-1 bg-red-500/90 text-white text-[10px] font-medium px-1.5 py-0.5 rounded pointer-events-none"
+                              className="absolute top-1 left-1 z-[140] flex items-center gap-1 bg-red-500/90 text-white text-micro font-medium px-1.5 py-0.5 rounded pointer-events-none"
                               title="Image failed to load — check the file path"
                             >
                               <AlertTriangle size={10} />
@@ -2886,7 +2886,7 @@ export function EditorCanvas({
                 const raw = sel.content as any;
                 const c = { ...raw, ...resolveTextStyle(styleDoc, sel.content) };
                 const u = PT_TO_PX * scale;
-                const btn = `${overlayButtonChrome} text-[11px]`;
+                const btn = `${overlayButtonChrome} text-label`;
                 const bubbleKey = fkey(pageIndex, sel.id);
                 const bubbleAction = {
                   'data-frame-action': true,
@@ -2966,7 +2966,7 @@ export function EditorCanvas({
                         }
                         data-frame-action
                         tabIndex={bubbleTabIndex}
-                        className="bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-[11px] text-text-primary max-w-[128px] cursor-pointer"
+                        className="bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-label text-text-primary max-w-[128px] cursor-pointer"
                         aria-label="Font family"
                       >
                         {(() => {
@@ -3001,7 +3001,7 @@ export function EditorCanvas({
                         }
                         data-frame-action
                         tabIndex={bubbleTabIndex}
-                        className="w-[76px] bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
+                        className="w-[76px] bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-label text-text-primary cursor-pointer"
                         aria-label="Font size (pt)"
                       >
                         {(() => {
@@ -3112,7 +3112,7 @@ export function EditorCanvas({
                         }
                         data-frame-action
                         tabIndex={bubbleTabIndex}
-                        className="w-[96px] bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
+                        className="w-[96px] bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-label text-text-primary cursor-pointer"
                         aria-label="Letter spacing (em)"
                       >
                         {(() => {
@@ -3150,7 +3150,7 @@ export function EditorCanvas({
 
               {/* Panel label — outside clipped area */}
               {panelLabel && (
-                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[11px] text-text-muted whitespace-nowrap pointer-events-none">
+                <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-label text-text-muted whitespace-nowrap pointer-events-none">
                   {panelLabel}
                 </div>
               )}

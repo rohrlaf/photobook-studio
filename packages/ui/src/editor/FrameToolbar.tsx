@@ -389,7 +389,7 @@ function ImageSettingsMenu({
             e.preventDefault(); // keep focus in the panel
           }}
         >
-          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-text-muted">
+          <div className="px-3 py-1 text-label uppercase tracking-wide text-text-muted">
             Aspect ratio
           </div>
           {[
@@ -427,7 +427,7 @@ function ImageSettingsMenu({
             );
           })}
           <div className="my-1 border-t border-border-light" />
-          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-text-muted">
+          <div className="px-3 py-1 text-label uppercase tracking-wide text-text-muted">
             Image fit
           </div>
           {(['fill', 'fit'] as const).map((fitMode) => (
@@ -449,7 +449,7 @@ function ImageSettingsMenu({
             </Button>
           ))}
           <div className="my-1 border-t border-border-light" />
-          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-text-muted">
+          <div className="px-3 py-1 text-label uppercase tracking-wide text-text-muted">
             Rotate & mirror
           </div>
           <div className="flex items-center gap-1 px-3 pb-1.5">

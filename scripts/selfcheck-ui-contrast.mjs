@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * Self-check for UI text contrast (WCAG 2.1 AA): pins the dim text tokens in
+ * Self-check for UI text contrast (WCAG 2.1 AA) and the small-text type
+ * floor: pins the dim text tokens and the semantic type-scale tokens in
  * packages/ui/src/index.css against the backgrounds they are actually
- * rendered on, so a future palette edit cannot silently drop text below
- * 4.5:1 (normal text) or non-text UI below 3:1 again.
+ * rendered on, so a future palette/type edit cannot silently drop text
+ * below 4.5:1 (normal text), non-text UI below 3:1, or label text below
+ * the 11px floor again.
  *
- * The token values are PARSED FROM index.css — this asserts the real
+ * All token values are PARSED FROM index.css — this asserts the real
  * shipped values, not copies. The (foreground, background) pairs list the
  * real render contexts audited in the ui-a11y pass:
  *
@@ -25,6 +27,9 @@
  * controls — passes 3:1; as NORMAL-size text it is 3.23:1 and remains a
  * known gap flagged in the ui-a11y PR, since fixing it means darkening the
  * accent palette, which is a separate design decision).
+ *
+ * Type floor: --text-label (the semantic 11px label step) must stay
+ * >= 11px; --text-micro (10px) is for non-label micro badges/status only.
  *
  * Run: node scripts/selfcheck-ui-contrast.mjs
  */
@@ -60,6 +65,23 @@ for (const name of required) {
     console.error(`FAIL: --color-${name} not found in index.css`);
     process.exit(1);
   }
+}
+
+// ---- type scale: parse --text-* tokens, pin the label floor at theme level ----
+const textTokens = {};
+for (const m of css.matchAll(/--text-([a-z0-9-]+):\s*([0-9.]+)rem/g)) {
+  textTokens[m[1]] = parseFloat(m[2]) * 16; // rem -> px (root 16px)
+}
+const LABEL_FLOOR_PX = 11; // a11y minimum for label text
+if (textTokens['label'] === undefined) {
+  console.error('FAIL: --text-label token not found in index.css');
+  process.exit(1);
+}
+if (textTokens['label'] < LABEL_FLOOR_PX) {
+  console.error(
+    `FAIL: --text-label is ${textTokens['label']}px, below the ${LABEL_FLOOR_PX}px label floor`,
+  );
+  process.exit(1);
 }
 
 // ---- WCAG relative luminance + contrast ratio ----
@@ -140,4 +162,17 @@ if (failures > 0) {
   console.error(`\nFAIL: ${failures} contrast pair(s) below threshold`);
   process.exit(1);
 }
-console.log(`\nOK: all ${pairs.length} asserted pairs meet their thresholds`);
+
+console.log('\nType scale (tokens parsed from index.css):');
+for (const [name, px] of Object.entries(textTokens).sort((a, b) => a[1] - b[1])) {
+  const mark =
+    name === 'label'
+      ? `  <-- label floor (>= ${LABEL_FLOOR_PX}px, asserted)`
+      : name === 'micro'
+        ? '  (micro badges/status only, not label text)'
+        : '';
+  console.log(`  --text-${name}: ${px}px${mark}`);
+}
+console.log(
+  `\nOK: all ${pairs.length} asserted pairs meet their thresholds; label floor ${textTokens['label']}px >= ${LABEL_FLOOR_PX}px`,
+);

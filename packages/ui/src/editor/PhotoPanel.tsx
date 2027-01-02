@@ -585,7 +585,7 @@ export const PhotoPanel = memo(
                   setActivePhotoId(photo.id);
                   setInsidePhotoId(photo.id);
                 }}
-                className="absolute top-1 right-1 bg-black/85 text-accent text-[10px] font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
+                className="absolute top-1 right-1 bg-black/85 text-accent text-micro font-bold px-1.5 py-0.5 rounded shadow-lg border border-accent/40 flex items-center gap-1 cursor-pointer hover:bg-accent hover:text-white transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto data-[focus-visible]:ring-2 data-[focus-visible]:ring-inset data-[focus-visible]:ring-accent"
                 title={`Jump to ${placementsLabel(photo.placements)}${photo.placements.length > 1 ? ' — click again to cycle through pages' : ''}`}
               >
                 <FileText size={9} />
@@ -606,7 +606,7 @@ export const PhotoPanel = memo(
               className="absolute bottom-0 left-0 right-0 flex items-center gap-1 px-1.5 py-1 bg-black/75 cursor-pointer transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
             >
               <Info size={10} className="text-white/60 flex-shrink-0" />
-              <span className="text-[10px] text-white/80 truncate flex-1">{photo.filename}</span>
+              <span className="text-micro text-white/80 truncate flex-1">{photo.filename}</span>
               <TooltipButton
                 onPress={() => {
                   // RAC press events stop propagation to parents by default,
@@ -755,7 +755,7 @@ export const PhotoPanel = memo(
         {/* Justified row height — slider only shown in justified mode */}
         {viewMode === 'justified' && (
           <div className="px-2 py-1.5 border-b border-border flex items-center gap-2">
-            <span className="text-[10px] text-text-muted flex-shrink-0">Row height</span>
+            <span className="text-micro text-text-muted flex-shrink-0">Row height</span>
             <Slider
               aria-label="Justified row height"
               minValue={60}
@@ -777,7 +777,7 @@ export const PhotoPanel = memo(
                 <SliderThumb className="absolute top-1/2 h-3.5 w-3.5 rounded-full border border-border-light bg-white shadow cursor-grab data-[dragging]:cursor-grabbing data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[focus-visible]:ring-offset-2 data-[focus-visible]:ring-offset-bg-primary" />
               </SliderTrack>
             </Slider>
-            <span className="text-[10px] text-text-muted w-9 text-right flex-shrink-0">
+            <span className="text-micro text-text-muted w-9 text-right flex-shrink-0">
               {rowHeight}px
             </span>
           </div>

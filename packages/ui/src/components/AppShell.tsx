@@ -83,9 +83,7 @@ export function AppHeader({
         <BookOpen size={30} className="text-accent" strokeWidth={1.75} />
         <div className="flex flex-col justify-center">
           <div className="text-lg font-bold leading-none text-text-primary">Photobook</div>
-          <div className="text-[11px] font-normal leading-none text-text-muted mt-[3px]">
-            Studio
-          </div>
+          <div className="text-label font-normal leading-none text-text-muted mt-[3px]">Studio</div>
         </div>
       </div>
 
