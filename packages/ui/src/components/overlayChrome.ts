@@ -37,3 +37,12 @@ export const overlayButtonActiveChrome = 'bg-accent text-white hover:text-white 
  */
 export const overlayInfoPillChrome =
   'flex items-center gap-1.5 bg-bg-elevated/95 rounded-md px-1.5 py-1 shadow-lg border border-border text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary cursor-pointer transition-colors';
+
+/**
+ * Shared horizontal padding for the app's TOP chrome rows (app header and
+ * editor toolbar). ONE token so the two rows' left and right edges always
+ * align — they previously drifted (header px-5 vs toolbar px-3, an 8px
+ * right-edge misalignment called out as a defect). px-4 (16px) sits on the
+ * 4px spacing grid and splits the old difference evenly.
+ */
+export const topRowPaddingChrome = 'px-4';

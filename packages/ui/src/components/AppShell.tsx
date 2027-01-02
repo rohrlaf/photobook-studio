@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Button } from 'react-aria-components';
 import { TooltipButton } from './TooltipButton';
+import { topRowPaddingChrome } from './overlayChrome';
 
 // ============================================================================
 // Types
@@ -73,7 +74,9 @@ export function AppHeader({
   ];
 
   return (
-    <header className="flex items-center h-14 px-5 bg-bg-secondary border-b border-border gap-5 flex-shrink-0">
+    <header
+      className={`flex items-center h-14 ${topRowPaddingChrome} bg-bg-secondary border-b border-border gap-5 flex-shrink-0`}
+    >
       {/* Logo — book icon with two-line wordmark, text block aligned to the
           icon height: Photobook bold, Studio regular tight underneath */}
       <div className="flex items-center gap-2.5">
@@ -120,13 +123,12 @@ export function AppHeader({
         ))}
       </nav>
 
-      {/* Project info + Reload / Save / Export (workflow order). The title
-          sits outside the button cluster: button groups elsewhere in the app
-          (dialog footers, banner action rows, panel toolbars) use gap-2,
-          so the cluster uses gap-2 too, with the larger gap-3 separating it
-          from the title. */}
+      {/* Project info + Reload / Save / Export (workflow order). One even
+          gap-2 across the whole cluster — title included — matching the
+          button-group token used by dialog footers, banner action rows and
+          panel toolbars; a larger title gap made the row read as uneven. */}
       {hasProject && projectTitle && (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <span className="text-sm text-text-secondary max-w-[200px] truncate">{projectTitle}</span>
           <div className="flex items-center gap-2">
             {onReload && (
