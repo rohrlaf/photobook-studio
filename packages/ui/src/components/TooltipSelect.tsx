@@ -1,5 +1,6 @@
 import {
   Button,
+  Focusable,
   ListBox,
   ListBoxItem,
   Popover,
@@ -9,6 +10,7 @@ import {
   TooltipTrigger,
 } from 'react-aria-components';
 import { ChevronDown } from 'lucide-react';
+import { tooltipChrome } from './TooltipButton';
 
 /**
  * RAC Select with an accessible RAC Tooltip on its trigger button.
@@ -100,5 +102,49 @@ export function TooltipSelect({
         </ListBox>
       </Popover>
     </Select>
+  );
+}
+
+/**
+ * Text-toolbar select field: a native <select> carrying the same RAC
+ * tooltip TooltipButton gives the toolbar buttons, plus a leading lucide
+ * icon rendered as a SEPARATE flex item next to the select — never inside
+ * its chrome. An icon overlaid inside a native select's chrome overlaps
+ * the select text in WKWebView (the native control does not honor the
+ * padding reserved for the icon), clipping the first characters of the
+ * displayed value.
+ *
+ * The icon and the select are sibling consumers of ONE TooltipTrigger
+ * (RAC's Focusable adapter passes the trigger props to native elements),
+ * so hovering either one opens the same tooltip and keyboard focus on the
+ * select opens it too. The icon span keeps tabIndex -1 — hover-only, never
+ * a tab stop; the select keeps its own tabIndex, which wins over
+ * Focusable's default (mergeProps: child props win). role="img" keeps the
+ * icon out of the accessibility tree's widget roles while satisfying
+ * Focusable's interactive-role dev check.
+ */
+export function BubbleField({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactElement<React.DOMAttributes<Element>, string>;
+}) {
+  return (
+    <TooltipTrigger>
+      <span className="flex items-center gap-1">
+        <Focusable>
+          <span role="img" tabIndex={-1} className="flex items-center text-text-muted">
+            {icon}
+          </span>
+        </Focusable>
+        <Focusable>{children}</Focusable>
+      </span>
+      <Tooltip placement="top" offset={6} className={tooltipChrome}>
+        {title}
+      </Tooltip>
+    </TooltipTrigger>
   );
 }

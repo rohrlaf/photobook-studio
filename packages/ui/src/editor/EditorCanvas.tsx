@@ -71,17 +71,9 @@ import {
   overlayButtonActiveChrome,
   overlayInfoPillChrome,
 } from '../components/overlayChrome';
-import {
-  Button,
-  Menu,
-  MenuItem,
-  Popover,
-  Separator,
-  Tooltip,
-  TooltipTrigger,
-  Focusable,
-} from 'react-aria-components';
-import { TooltipButton, tooltipChrome } from '../components/TooltipButton';
+import { Button, Menu, MenuItem, Popover, Separator } from 'react-aria-components';
+import { TooltipButton } from '../components/TooltipButton';
+import { BubbleField } from '../components/TooltipSelect';
 
 const PT_TO_PX = 1.333; // 1pt ≈ 1.333px at 96dpi
 
@@ -218,7 +210,7 @@ function FrameActionButtons({
           Image rotation lives in the settings menu. */}
       {frame.content.type === 'text' && (
         <>
-          <Button
+          <TooltipButton
             ref={rotateTriggerRef}
             data-frame-menu-trigger
             {...chromeAction}
@@ -228,9 +220,10 @@ function FrameActionButtons({
             aria-label="Rotate"
             aria-haspopup="menu"
             aria-expanded={menuOpen('rotate')}
+            title="Rotate frame"
           >
             <RotateCw size={14} />
-          </Button>
+          </TooltipButton>
           <Popover
             isOpen={menuOpen('rotate')}
             triggerRef={rotateTriggerRef}
@@ -289,7 +282,7 @@ function FrameActionButtons({
       )}
       {/* Layers menu — natural order with icons and a divider:
           front-most actions first, then a divider, then back-most. */}
-      <Button
+      <TooltipButton
         ref={layersTriggerRef}
         data-frame-menu-trigger
         {...chromeAction}
@@ -299,9 +292,10 @@ function FrameActionButtons({
         aria-label="Layer order"
         aria-haspopup="menu"
         aria-expanded={menuOpen('layers')}
+        title="Layer order"
       >
         <Layers size={14} />
-      </Button>
+      </TooltipButton>
       <Popover
         isOpen={menuOpen('layers')}
         triggerRef={layersTriggerRef}
@@ -357,7 +351,7 @@ function FrameActionButtons({
         </div>
       </Popover>
       {/* Two-stage delete: first clears the photo, second removes the frame */}
-      <Button
+      <TooltipButton
         {...chromeAction}
         className={overlayButtonDangerChrome}
         onMouseDown={(e) => {
@@ -372,42 +366,15 @@ function FrameActionButtons({
           }
         }}
         aria-label="Delete — first clears the photo, press again to delete the frame"
+        title={
+          frame.content.type === 'image' && (frame.content as any).photoId
+            ? 'Clear photo — press again to delete the frame'
+            : 'Delete frame'
+        }
       >
         <Trash2 size={14} />
-      </Button>
+      </TooltipButton>
     </>
-  );
-}
-
-/** Text-toolbar select field: a native <select> carrying the same RAC
- *  tooltip TooltipButton gives the toolbar buttons, plus a leading lucide
- *  icon overlaid inside the control's chrome. TooltipTrigger passes its
- *  trigger props through context, which RAC components (Button) consume
- *  themselves — a native element needs RAC's Focusable adapter to receive
- *  them. The icon is pointer-events-none so hovering it still hovers the
- *  select and shows the tooltip. The select keeps its own tabIndex, which
- *  wins over Focusable's default (mergeProps: child props win). */
-function BubbleField({
-  title,
-  icon,
-  children,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  children: React.ReactElement<React.DOMAttributes<Element>, string>;
-}) {
-  return (
-    <span className="relative flex items-center">
-      <span className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 text-text-muted">
-        {icon}
-      </span>
-      <TooltipTrigger>
-        <Focusable>{children}</Focusable>
-        <Tooltip placement="top" offset={6} className={tooltipChrome}>
-          {title}
-        </Tooltip>
-      </TooltipTrigger>
-    </span>
   );
 }
 
@@ -462,7 +429,7 @@ function ImageSettingsMenu({
       {/* Blue only while the menu is open — blue is the active/toggled
           color, and this button opens a menu rather than toggling a state
           (the locked aspect ratio is shown by the ✓ inside the menu) */}
-      <Button
+      <TooltipButton
         ref={triggerRef}
         data-frame-menu-trigger
         {...chromeAction}
@@ -478,9 +445,10 @@ function ImageSettingsMenu({
         aria-label="Image settings — aspect ratio and fit"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title="Image settings — aspect ratio and fit"
       >
         <SlidersHorizontal size={14} />
-      </Button>
+      </TooltipButton>
       <Popover
         isOpen={open}
         triggerRef={triggerRef}
@@ -727,7 +695,7 @@ function FrameChrome({
               actions={actions}
               insideKey={insideKey}
             />
-            <Button
+            <TooltipButton
               data-frame-action
               excludeFromTabOrder={insideKey !== fk}
               className={overlayButtonChrome}
@@ -737,9 +705,10 @@ function FrameChrome({
               }}
               onPress={() => onEditPhoto(frame, pageIndex)}
               aria-label="Edit photo — drag to reposition, scroll to zoom"
+              title="Edit photo — drag to reposition, scroll to zoom"
             >
               <Crop size={14} />
-            </Button>
+            </TooltipButton>
           </>
         )}
         <FrameActionButtons
@@ -3519,7 +3488,7 @@ export function EditorCanvas({
                         }
                         data-frame-action
                         tabIndex={bubbleTabIndex}
-                        className="bg-bg-tertiary border border-border rounded pl-5 pr-1 py-0.5 text-[11px] text-text-primary max-w-[128px] cursor-pointer"
+                        className="bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-[11px] text-text-primary max-w-[128px] cursor-pointer"
                         aria-label="Font family"
                       >
                         {(() => {
@@ -3554,7 +3523,7 @@ export function EditorCanvas({
                         }
                         data-frame-action
                         tabIndex={bubbleTabIndex}
-                        className="w-[76px] bg-bg-tertiary border border-border rounded pl-5 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
+                        className="w-[76px] bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
                         aria-label="Font size (pt)"
                       >
                         {(() => {
@@ -3578,7 +3547,7 @@ export function EditorCanvas({
                     </BubbleField>
                     <TooltipButton
                       {...bubbleAction}
-                      className={`${btn} font-bold ${c.fontWeight === 'bold' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
+                      className={`${btn} font-bold ${c.fontWeight === 'bold' ? overlayButtonActiveChrome : ''}`}
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
@@ -3594,7 +3563,7 @@ export function EditorCanvas({
                     </TooltipButton>
                     <TooltipButton
                       {...bubbleAction}
-                      className={`${btn} italic ${c.fontStyle === 'italic' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
+                      className={`${btn} italic ${c.fontStyle === 'italic' ? overlayButtonActiveChrome : ''}`}
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
@@ -3616,7 +3585,7 @@ export function EditorCanvas({
                       <TooltipButton
                         key={a}
                         {...bubbleAction}
-                        className={`${btn} ${(c.textAlign ?? 'left') === a ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
+                        className={`${btn} ${(c.textAlign ?? 'left') === a ? overlayButtonActiveChrome : ''}`}
                         onPress={() =>
                           actions.updateFrame(pageIndex, sel.id, {
                             content: { ...raw, textAlign: a },
@@ -3635,7 +3604,7 @@ export function EditorCanvas({
                         renders wider and taller than its neighbors). */}
                     <TooltipButton
                       {...bubbleAction}
-                      className={`${btn} ${c.textTransform === 'uppercase' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
+                      className={`${btn} ${c.textTransform === 'uppercase' ? overlayButtonActiveChrome : ''}`}
                       onPress={() =>
                         actions.updateFrame(pageIndex, sel.id, {
                           content: {
@@ -3665,7 +3634,7 @@ export function EditorCanvas({
                         }
                         data-frame-action
                         tabIndex={bubbleTabIndex}
-                        className="w-[96px] bg-bg-tertiary border border-border rounded pl-5 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
+                        className="w-[96px] bg-bg-tertiary border border-border rounded pl-1 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
                         aria-label="Letter spacing (em)"
                       >
                         {(() => {

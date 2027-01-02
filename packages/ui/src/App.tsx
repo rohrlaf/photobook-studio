@@ -34,7 +34,6 @@ import {
 import { ProjectsView } from './components/ProjectsView';
 import { Modal, DialogButton, ConfirmDialog, PromptDialog } from './components/Modal';
 import { TooltipButton } from './components/TooltipButton';
-import { TooltipSelect } from './components/TooltipSelect';
 import { ExportDialog } from './components/ExportDialog';
 
 // ============================================================================
@@ -137,8 +136,6 @@ function App() {
     }
   }, [projectsDir]);
 
-  // Editor state (used by PhotosView for jump-to-page)
-  const [, setCurrentPageIndex] = useState(0);
   // Restored spread/page passed to the editor on (re)open — set in openProject
   const [editorInitialPosition, setEditorInitialPosition] = useState<
     { spreadIndex: number; pageIndex: number } | undefined
@@ -153,9 +150,6 @@ function App() {
 
   const tauri = isTauri();
 
-  // Flatten pages for navigation (includes cover panels so cover placements
-  // can be jumped to)
-  const allPages = doc?.spreads.flatMap((s) => s.pages) ?? [];
   // Content pages only — cover panels (number <= 0) don't add to the page
   // count or the price calculation
   const contentPageCount =
@@ -249,14 +243,13 @@ function App() {
       const loadedDoc = (await project.load(path)) as unknown as PhotobookDoc;
       setDoc(loadedDoc);
       setCurrentProject(path);
-      setCurrentPageIndex(0);
       // Restore persisted UI state when (re)opening the SAME project — covers
       // top-bar Reload, the external-change banner, and app-launch reopen of
       // the last project. Opening a different project starts fresh.
       const storedView = loadUiView();
       const storedPos = loadUiPosition();
       const sameProject = storedView?.projectPath === path || storedPos?.projectPath === path;
-      const restorableViews: View[] = ['editor', 'photos', 'print', 'sync'];
+      const restorableViews: View[] = ['editor', 'print', 'sync'];
       if (sameProject && storedView && restorableViews.includes(storedView.view as View)) {
         setView(storedView.view as View);
       } else {
@@ -599,19 +592,6 @@ function App() {
           />
         )}
 
-        {view === 'photos' && doc && (
-          <PhotosView
-            doc={doc}
-            onJumpToPage={(pageNum) => {
-              const idx = allPages.findIndex((p) => p.number === pageNum);
-              if (idx >= 0) {
-                setCurrentPageIndex(idx);
-                setView('editor');
-              }
-            }}
-          />
-        )}
-
         {view === 'print' && doc && currentProject && (
           <PrintView
             doc={doc}
@@ -750,118 +730,6 @@ function App() {
           {infoToast}
         </div>
       )}
-    </div>
-  );
-}
-
-// ============================================================================
-// Photos View
-// ============================================================================
-
-function PhotosView({
-  doc,
-  onJumpToPage,
-}: {
-  doc: PhotobookDoc;
-  onJumpToPage: (pageNumber: number) => void;
-}) {
-  const [filter, setFilter] = useState<'all' | 'used' | 'unused'>('all');
-  const [selectedCollection, setSelectedCollection] = useState<string | null>(null);
-
-  const allPhotos = doc.collections.flatMap((c) =>
-    c.photos.map((p) => ({ ...p, collectionName: c.name, collectionId: c.id })),
-  );
-
-  const filteredPhotos = allPhotos.filter((p) => {
-    if (selectedCollection && p.collectionId !== selectedCollection) return false;
-    if (filter === 'used') return p.placements.length > 0;
-    if (filter === 'unused') return p.placements.length === 0;
-    return true;
-  });
-
-  return (
-    <div className="mx-auto w-full max-w-[1200px] overflow-auto p-6">
-      <h2 className="mb-6 text-2xl font-bold text-text-primary">Photos</h2>
-
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <TooltipSelect
-          value={filter}
-          onChange={(v) => setFilter(v as typeof filter)}
-          options={[
-            { id: 'all', label: `All photos (${allPhotos.length})` },
-            {
-              id: 'used',
-              label: `✅ Used (${allPhotos.filter((p) => p.placements.length > 0).length})`,
-            },
-            {
-              id: 'unused',
-              label: `⏳ Unused (${allPhotos.filter((p) => p.placements.length === 0).length})`,
-            },
-          ]}
-          title="Filter photos by usage"
-          ariaLabel="Filter photos by usage"
-        />
-
-        <TooltipSelect
-          value={selectedCollection ?? ''}
-          onChange={(v) => setSelectedCollection(v || null)}
-          options={[
-            { id: '', label: 'All collections' },
-            ...doc.collections.map((c) => ({
-              id: c.id,
-              label: `📁 ${c.name} (${c.photos.length})`,
-            })),
-          ]}
-          title="Filter by collection"
-          ariaLabel="Filter by collection"
-        />
-      </div>
-
-      <div className="flex flex-col gap-0.5">
-        {filteredPhotos.map((photo) => (
-          <div
-            key={photo.id}
-            className="flex items-center gap-3 rounded-md bg-bg-secondary px-3 py-2"
-          >
-            <div className="w-6 shrink-0 text-center text-base">
-              {photo.placements.length > 0 ? '✅' : '⏳'}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px]">{photo.filename}</div>
-              <div className="text-xs text-text-dim">
-                📁 {photo.collectionName} · {photo.width}×{photo.height} ·{' '}
-                {photo.aspectRatio.toFixed(2)}:1
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {photo.placements.length > 0 ? (
-                <>
-                  <span className="text-xs text-text-dim">
-                    On page{photo.placements.length > 1 ? 's' : ''}:
-                  </span>
-                  {photo.placements.map((p, i) => (
-                    <TooltipButton
-                      key={i}
-                      className="cursor-pointer whitespace-nowrap rounded border-none bg-info-bg px-2 py-0.5 text-[11px] font-semibold text-info-text"
-                      onPress={() => onJumpToPage(p.pageNumber)}
-                      title={`Jump to page ${p.pageNumber}`}
-                    >
-                      {p.pageNumber}
-                    </TooltipButton>
-                  ))}
-                </>
-              ) : (
-                <span className="text-xs text-text-dim">Not placed</span>
-              )}
-            </div>
-          </div>
-        ))}
-        {filteredPhotos.length === 0 && (
-          <div className="px-5 py-10 text-center text-text-muted">
-            <p>No photos match the current filter.</p>
-          </div>
-        )}
-      </div>
     </div>
   );
 }
