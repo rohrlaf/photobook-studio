@@ -415,6 +415,10 @@ export interface ParagraphStyle {
   spaceBefore: number; // in points
   spaceAfter: number; // in points
   color?: string;
+  fontWeight?: 'normal' | 'bold' | 'light';
+  /** Letter spacing in em (fraction of the font size) */
+  letterSpacing?: number;
+  textTransform?: 'none' | 'uppercase';
 }
 
 export interface CharacterStyle {

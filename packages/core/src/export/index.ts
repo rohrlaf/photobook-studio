@@ -5,6 +5,7 @@ import { writeIDML } from '../idml/index.js';
 import { copyPhotosToLinks } from '../photos/index.js';
 import { ensureCover } from '../document/cover.js';
 import { exportPdf } from './pdf.js';
+import { resolveTextStyle } from '../text/index.js';
 export { exportPdf } from './pdf.js';
 export type { PdfExportOptions, PdfExportResult } from './pdf.js';
 
@@ -274,16 +275,13 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
               };
             }
             if (frame.content.type === 'text') {
-              const textContent = frame.content as { text: string; paragraphStyleId?: string };
-              const style = doc.resources.paragraphStyles.find(
-                (s) => s.id === textContent.paragraphStyleId,
-              );
+              const resolved = resolveTextStyle(doc, frame.content);
               return {
                 ...base,
                 type: 'text',
-                text: textContent.text,
-                fontSize: style?.fontSize ?? 12,
-                fontFamily: style?.fontFamily ?? 'Inter',
+                text: (frame.content as { text: string }).text,
+                fontSize: resolved.fontSize ?? 12,
+                fontFamily: resolved.fontFamily ?? 'Inter',
               };
             }
             return null;
@@ -320,13 +318,15 @@ function generatePrintHTML(doc: PhotobookDocument, projectRoot: string): string 
               return `<div class="frame" style="${style}"><img src="file://${imgPath}" style="object-fit:${fit};width:100%;height:100%;" /></div>`;
             }
             if (frame.content.type === 'text') {
-              const textContent = frame.content as { text: string; paragraphStyleId?: string };
-              const pStyle = doc.resources.paragraphStyles.find(
-                (s) => s.id === textContent.paragraphStyleId,
-              );
-              const fontSize = pStyle ? (pStyle.fontSize * 0.3528).toFixed(2) : '4.23';
-              const fontFamily = pStyle?.fontFamily ?? 'Inter';
-              return `<div class="frame" style="${style}display:flex;align-items:center;padding:2%;font-size:${fontSize}mm;font-family:'${fontFamily}',sans-serif;color:#1a1a1a;line-height:1.4;">${escapeHtml(textContent.text)}</div>`;
+              const textContent = frame.content as { text: string };
+              const r = resolveTextStyle(doc, frame.content);
+              const fontSize = r.fontSize !== undefined ? (r.fontSize * 0.3528).toFixed(2) : '4.23';
+              const fontFamily = r.fontFamily ?? 'Inter';
+              const extra = [
+                r.textTransform === 'uppercase' ? 'text-transform:uppercase;' : '',
+                r.letterSpacing ? `letter-spacing:${r.letterSpacing}em;` : '',
+              ].join('');
+              return `<div class="frame" style="${style}display:flex;align-items:center;padding:2%;font-size:${fontSize}mm;font-family:'${fontFamily}',sans-serif;color:${r.color ?? '#1a1a1a'};line-height:${r.lineHeight ?? 1.4};text-align:${r.textAlign ?? 'left'};${extra}">${escapeHtml(textContent.text)}</div>`;
             }
             return '';
           })

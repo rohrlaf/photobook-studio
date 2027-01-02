@@ -41,7 +41,7 @@ import { TooltipButton } from '../components/TooltipButton';
 import { SidebarTabToggle, SIDEBAR_TAB_BAR_HEIGHT_PX } from '../components/sidebarChrome';
 import { Kbd } from '../components/Kbd';
 import { ALT_KEY_LABEL, IS_MAC, MOD_KEY_LABEL } from '../lib/platform';
-import type { PinnedFrame, SpreadReview } from '@photobook/types';
+import type { PinnedFrame, SpreadReview, DocumentResources } from '@photobook/types';
 import { buildHash, geometryHash } from '@photobook/core/review';
 
 // ============================================================================
@@ -53,6 +53,10 @@ interface PhotobookDocLike {
   page: { width: number; height: number; bleed: number; facingPages: boolean; binding?: string };
   hasCover?: boolean;
   spineWidth?: number;
+  /** Style collection — the theme master for text frames (editor resolves
+   *  paragraphStyleId/characterStyleId against it; preserved on save via
+   *  toAppDoc's ...original spread). */
+  resources?: DocumentResources;
   collections: {
     id: string;
     name: string;
@@ -1220,6 +1224,7 @@ export function EditorView({
           state={state}
           actions={actions}
           currentSpread={currentSpread}
+          resources={doc.resources}
           onDropPhoto={handleDropPhoto}
           highlightedFrameId={highlightedFrameId}
           onCropModeChange={setIsCropMode}

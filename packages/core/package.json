@@ -25,6 +25,10 @@
     "./spread-view": {
       "types": "./dist/export/spreadView.d.ts",
       "import": "./dist/export/spreadView.js"
+    },
+    "./text": {
+      "types": "./dist/text/index.d.ts",
+      "import": "./dist/text/index.js"
     }
   },
   "scripts": {

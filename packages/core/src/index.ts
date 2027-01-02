@@ -8,5 +8,6 @@ export * from './audit/index.js';
 export * from './photos/index.js';
 export * from './export/index.js';
 export * from './skills/index.js';
+export * from './text/index.js';
 // Re-export print for backward compatibility
 export * from '@photobook/print';
