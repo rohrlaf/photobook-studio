@@ -22,6 +22,9 @@ import {
   AlignRight,
   SlidersHorizontal,
   Info,
+  Type,
+  ALargeSmall,
+  MoveHorizontal,
 } from 'lucide-react';
 import type { KeyHint } from './keyHint';
 import type {
@@ -68,7 +71,17 @@ import {
   overlayButtonActiveChrome,
   overlayInfoPillChrome,
 } from '../components/overlayChrome';
-import { Button, Menu, MenuItem, Popover, Separator } from 'react-aria-components';
+import {
+  Button,
+  Menu,
+  MenuItem,
+  Popover,
+  Separator,
+  Tooltip,
+  TooltipTrigger,
+  Focusable,
+} from 'react-aria-components';
+import { TooltipButton, tooltipChrome } from '../components/TooltipButton';
 
 const PT_TO_PX = 1.333; // 1pt ≈ 1.333px at 96dpi
 
@@ -363,6 +376,38 @@ function FrameActionButtons({
         <Trash2 size={14} />
       </Button>
     </>
+  );
+}
+
+/** Text-toolbar select field: a native <select> carrying the same RAC
+ *  tooltip TooltipButton gives the toolbar buttons, plus a leading lucide
+ *  icon overlaid inside the control's chrome. TooltipTrigger passes its
+ *  trigger props through context, which RAC components (Button) consume
+ *  themselves — a native element needs RAC's Focusable adapter to receive
+ *  them. The icon is pointer-events-none so hovering it still hovers the
+ *  select and shows the tooltip. The select keeps its own tabIndex, which
+ *  wins over Focusable's default (mergeProps: child props win). */
+function BubbleField({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactElement<React.DOMAttributes<Element>, string>;
+}) {
+  return (
+    <span className="relative flex items-center">
+      <span className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 text-text-muted">
+        {icon}
+      </span>
+      <TooltipTrigger>
+        <Focusable>{children}</Focusable>
+        <Tooltip placement="top" offset={6} className={tooltipChrome}>
+          {title}
+        </Tooltip>
+      </TooltipTrigger>
+    </span>
   );
 }
 
@@ -3464,69 +3509,74 @@ export function EditorCanvas({
                       }
                     }}
                   >
-                    <select
-                      value={c.fontFamily || 'Inter, sans-serif'}
-                      onChange={(e) =>
-                        actions.updateFrame(pageIndex, sel.id, {
-                          content: { ...raw, fontFamily: e.target.value },
-                        })
-                      }
-                      data-frame-action
-                      tabIndex={bubbleTabIndex}
-                      className="bg-bg-tertiary border border-border rounded px-1 py-0.5 text-[11px] text-text-primary max-w-[128px] cursor-pointer"
-                      aria-label="Font family"
-                    >
-                      {(() => {
-                        const current = c.fontFamily || 'Inter, sans-serif';
-                        const known = FONT_GROUPS.some((g) =>
-                          g.fonts.some((f) => f.value === current),
-                        );
-                        return (
-                          <>
-                            {!known && <option value={current}>{current} (current)</option>}
-                            {FONT_GROUPS.map((g) => (
-                              <optgroup key={g.label} label={g.label}>
-                                {g.fonts.map((f) => (
-                                  <option key={f.value} value={f.value}>
-                                    {f.label}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </>
-                        );
-                      })()}
-                    </select>
-                    <select
-                      value={Math.round(c.fontSize ?? 14)}
-                      onChange={(e) =>
-                        actions.updateFrame(pageIndex, sel.id, {
-                          content: { ...raw, fontSize: Number(e.target.value) },
-                        })
-                      }
-                      data-frame-action
-                      tabIndex={bubbleTabIndex}
-                      className="w-[76px] bg-bg-tertiary border border-border rounded px-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
-                      aria-label="Font size (pt)"
-                    >
-                      {(() => {
-                        const cur = Math.round(c.fontSize ?? 14);
-                        const sizes = [
-                          8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44, 48, 54, 60, 72, 96,
-                        ];
-                        return (
-                          <>
-                            {!sizes.includes(cur) && <option value={cur}>{cur} pt</option>}
-                            {sizes.map((sz) => (
-                              <option key={sz} value={sz}>
-                                {sz} pt
-                              </option>
-                            ))}
-                          </>
-                        );
-                      })()}
-                    </select>
-                    <Button
+                    <BubbleField title="Font family" icon={<Type size={12} />}>
+                      <select
+                        value={c.fontFamily || 'Inter, sans-serif'}
+                        onChange={(e) =>
+                          actions.updateFrame(pageIndex, sel.id, {
+                            content: { ...raw, fontFamily: e.target.value },
+                          })
+                        }
+                        data-frame-action
+                        tabIndex={bubbleTabIndex}
+                        className="bg-bg-tertiary border border-border rounded pl-5 pr-1 py-0.5 text-[11px] text-text-primary max-w-[128px] cursor-pointer"
+                        aria-label="Font family"
+                      >
+                        {(() => {
+                          const current = c.fontFamily || 'Inter, sans-serif';
+                          const known = FONT_GROUPS.some((g) =>
+                            g.fonts.some((f) => f.value === current),
+                          );
+                          return (
+                            <>
+                              {!known && <option value={current}>{current} (current)</option>}
+                              {FONT_GROUPS.map((g) => (
+                                <optgroup key={g.label} label={g.label}>
+                                  {g.fonts.map((f) => (
+                                    <option key={f.value} value={f.value}>
+                                      {f.label}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              ))}
+                            </>
+                          );
+                        })()}
+                      </select>
+                    </BubbleField>
+                    <BubbleField title="Font size (pt)" icon={<ALargeSmall size={12} />}>
+                      <select
+                        value={Math.round(c.fontSize ?? 14)}
+                        onChange={(e) =>
+                          actions.updateFrame(pageIndex, sel.id, {
+                            content: { ...raw, fontSize: Number(e.target.value) },
+                          })
+                        }
+                        data-frame-action
+                        tabIndex={bubbleTabIndex}
+                        className="w-[76px] bg-bg-tertiary border border-border rounded pl-5 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
+                        aria-label="Font size (pt)"
+                      >
+                        {(() => {
+                          const cur = Math.round(c.fontSize ?? 14);
+                          const sizes = [
+                            8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44, 48, 54, 60, 72,
+                            96,
+                          ];
+                          return (
+                            <>
+                              {!sizes.includes(cur) && <option value={cur}>{cur} pt</option>}
+                              {sizes.map((sz) => (
+                                <option key={sz} value={sz}>
+                                  {sz} pt
+                                </option>
+                              ))}
+                            </>
+                          );
+                        })()}
+                      </select>
+                    </BubbleField>
+                    <TooltipButton
                       {...bubbleAction}
                       className={`${btn} font-bold ${c.fontWeight === 'bold' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                       onPress={() =>
@@ -3538,10 +3588,11 @@ export function EditorCanvas({
                         })
                       }
                       aria-label="Bold"
+                      title="Bold"
                     >
                       B
-                    </Button>
-                    <Button
+                    </TooltipButton>
+                    <TooltipButton
                       {...bubbleAction}
                       className={`${btn} italic ${c.fontStyle === 'italic' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                       onPress={() =>
@@ -3553,15 +3604,16 @@ export function EditorCanvas({
                         })
                       }
                       aria-label="Italic"
+                      title="Italic"
                     >
                       I
-                    </Button>
+                    </TooltipButton>
                     {[
                       { a: 'left' as const, Icon: AlignLeft },
                       { a: 'center' as const, Icon: AlignCenter },
                       { a: 'right' as const, Icon: AlignRight },
                     ].map(({ a, Icon }) => (
-                      <Button
+                      <TooltipButton
                         key={a}
                         {...bubbleAction}
                         className={`${btn} ${(c.textAlign ?? 'left') === a ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
@@ -3571,13 +3623,17 @@ export function EditorCanvas({
                           })
                         }
                         aria-label={`Align ${a}`}
+                        title={`Align ${a}`}
                       >
                         <Icon size={12} />
-                      </Button>
+                      </TooltipButton>
                     ))}
                     {/* Text case toggle — writes an inline textTransform
-                        override (inline wins over the paragraph style). */}
-                    <Button
+                        override (inline wins over the paragraph style). The
+                        label sits in a fixed 12px box at 9px so the button
+                        matches the icon buttons' size (a plain 11px "AA"
+                        renders wider and taller than its neighbors). */}
+                    <TooltipButton
                       {...bubbleAction}
                       className={`${btn} ${c.textTransform === 'uppercase' ? 'bg-accent text-white' : 'text-text-secondary hover:bg-bg-tertiary'}`}
                       onPress={() =>
@@ -3589,27 +3645,47 @@ export function EditorCanvas({
                         })
                       }
                       aria-label="Uppercase"
+                      title="Uppercase (AA)"
                     >
-                      AA
-                    </Button>
-                    {/* Letter spacing (em) — small numeric input, inline override. */}
-                    <input
-                      type="number"
-                      value={c.letterSpacing ?? 0}
-                      onChange={(e) =>
-                        actions.updateFrame(pageIndex, sel.id, {
-                          content: { ...raw, letterSpacing: Number(e.target.value) || 0 },
-                        })
-                      }
-                      data-frame-action
-                      tabIndex={bubbleTabIndex}
-                      step={0.01}
-                      min={-0.05}
-                      max={0.5}
-                      className="w-[52px] bg-bg-tertiary border border-border rounded px-1 py-0.5 text-[11px] text-text-primary"
-                      aria-label="Letter spacing (em)"
-                      title="Letter spacing (em)"
-                    />
+                      <span className="flex h-3 items-center text-[9px] font-bold leading-none">
+                        AA
+                      </span>
+                    </TooltipButton>
+                    {/* Letter spacing (em) — select mirroring the font-size
+                        control: same chrome, unit shown in every option
+                        label, value maps 1:1 to the stored em fraction.
+                        Inline override (inline wins over the style). */}
+                    <BubbleField title="Letter spacing (em)" icon={<MoveHorizontal size={12} />}>
+                      <select
+                        value={c.letterSpacing ?? 0}
+                        onChange={(e) =>
+                          actions.updateFrame(pageIndex, sel.id, {
+                            content: { ...raw, letterSpacing: Number(e.target.value) },
+                          })
+                        }
+                        data-frame-action
+                        tabIndex={bubbleTabIndex}
+                        className="w-[96px] bg-bg-tertiary border border-border rounded pl-5 pr-1 py-0.5 text-[11px] text-text-primary cursor-pointer"
+                        aria-label="Letter spacing (em)"
+                      >
+                        {(() => {
+                          const cur = c.letterSpacing ?? 0;
+                          const spacings = [
+                            -0.05, 0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.15, 0.2, 0.3, 0.5,
+                          ];
+                          return (
+                            <>
+                              {!spacings.includes(cur) && <option value={cur}>{cur} em</option>}
+                              {spacings.map((s) => (
+                                <option key={s} value={s}>
+                                  {s} em
+                                </option>
+                              ))}
+                            </>
+                          );
+                        })()}
+                      </select>
+                    </BubbleField>
                     {/* Same frame actions as the in-frame toolbar — the bubble
                         is the single chrome for a selected text frame. */}
                     <div className="mx-1 self-stretch border-l border-border-light" />
