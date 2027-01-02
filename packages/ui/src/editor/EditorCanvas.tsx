@@ -2377,21 +2377,31 @@ export function EditorCanvas({
     return { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
   })();
 
-  // Frame border as { color, width } — drawn as an overlay CHILD (an inset
-  // box-shadow paints below the <img> and is invisible on filled photo
+  // Frame border as { color, width, dashed } — drawn as an overlay CHILD (an
+  // inset box-shadow paints below the <img> and is invisible on filled photo
   // frames), which also allows per-side control for the cover overhang
   // extension. Null = no visible border (unselected, idle frame).
+  // Selected idle = dashed accent outline; actively manipulating (move-drag,
+  // resize, crop-mode pan/zoom) = thick solid accent outline.
   const frameBorderState = (
     frame: EditorFrame,
     pageIndex: number,
-  ): { color: string; width: number } | null => {
+  ): { color: string; width: number; dashed?: boolean } | null => {
     if (swapDrag?.targetFrameId === frame.id) return { color: 'var(--color-accent)', width: 3 };
     if (swapDrag?.frameId === frame.id) return { color: 'var(--color-accent-strong)', width: 2 };
     if (frame.id === highlightedFrameId) return { color: 'var(--color-accent)', width: 3 };
     if (dragOverFrameId === frame.id) return { color: 'var(--color-accent)', width: 2 };
     if (flashFrameId === frame.id) return { color: 'var(--color-accent-strong)', width: 2 };
-    if (frame.id === selectedFrameId && pageIndex === selectedPageIndex)
-      return { color: 'var(--color-accent-strong)', width: 2 };
+    if (frame.id === selectedFrameId && pageIndex === selectedPageIndex) {
+      const manipulating =
+        (isDragging && !!dragOriginRef.current?.frames?.some((f) => f.frameId === frame.id)) ||
+        !!isResizing ||
+        isPanningContent ||
+        editingFrameId === frame.id;
+      return manipulating
+        ? { color: 'var(--color-accent-strong)', width: 3 }
+        : { color: 'var(--color-accent-strong)', width: 2, dashed: true };
+    }
     return null;
   };
 
@@ -3101,7 +3111,7 @@ export function EditorCanvas({
                           <div
                             className="absolute inset-0 pointer-events-none z-[90]"
                             style={{
-                              borderStyle: 'solid',
+                              borderStyle: border.dashed ? 'dashed' : 'solid',
                               borderColor: border.color,
                               borderWidth: border.width,
                               borderTopWidth: ext.top ? 0 : border.width,
@@ -3317,13 +3327,22 @@ export function EditorCanvas({
                   if (!ext.top && !ext.bottom) return null;
                   const u = PT_TO_PX * scale;
                   const t = border.width;
-                  const seg = (key: string, style: React.CSSProperties) => (
-                    <div
-                      key={key}
-                      className="absolute pointer-events-none"
-                      style={{ ...style, background: border.color }}
-                    />
-                  );
+                  // Dashed borders need a dash pattern on the overhang strips
+                  // too (they are solid background fills, not CSS borders).
+                  // Horizontal strips dash along x, vertical strips along y.
+                  const seg = (key: string, style: React.CSSProperties) => {
+                    const horizontal = (style.width ?? 0) > (style.height ?? 0);
+                    const background = border.dashed
+                      ? `repeating-linear-gradient(${horizontal ? '90deg' : '180deg'}, ${border.color} 0 6px, transparent 6px 12px)`
+                      : border.color;
+                    return (
+                      <div
+                        key={key}
+                        className="absolute pointer-events-none"
+                        style={{ ...style, background }}
+                      />
+                    );
+                  };
                   return (
                     <>
                       {ext.top && (
@@ -4072,7 +4091,7 @@ export function EditorCanvas({
                       <div
                         className="absolute inset-0 pointer-events-none z-[90]"
                         style={{
-                          borderStyle: 'solid',
+                          borderStyle: border.dashed ? 'dashed' : 'solid',
                           borderColor: border.color,
                           borderWidth: border.width,
                           boxSizing: 'border-box',
