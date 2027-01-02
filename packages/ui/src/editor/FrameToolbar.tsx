@@ -24,6 +24,19 @@ import {
 import type { EditorFrame, EditorActions, EditorPhoto } from './useEditorState';
 import { getImageGeometry, getContentRotation } from './imageGeometry';
 
+/** Optical glyph normalization for the frame-action icons. Lucide glyphs
+ *  fill their 24-unit viewBox unevenly: rotate/settings ink spans 18 units
+ *  vertically while crop/layers/trash/flip-horizontal span 20 — at one icon
+ *  size the latter render ~10% taller (measured on the real rendered
+ *  toolbar: 12.8px vs 11.7px ink height at size 14) and read as oversized
+ *  and off-baseline next to their siblings. Scaling the over-filling glyphs
+ *  by (18+2 stroke)/(20+2 stroke) inside their unchanged icon box equalizes
+ *  ink height across all frame-action buttons without changing button
+ *  geometry. Measured ink spans (units of the 24 viewBox, stroke excluded):
+ *  sliders 18x18, crop 20x20, rotate-cw/ccw 18x18, flip-h 18x20,
+ *  flip-v 20x18, layers 20x20, trash 18x20. */
+const tallGlyphStyle = { transform: 'scale(0.909)' } as const;
+
 /** Menu state shared by the frame toolbar and the text format bubble. */
 export type OpenMenu = { frameId: string; kind: 'settings' | 'rotate' | 'layers' } | null;
 
@@ -201,7 +214,7 @@ export function FrameActionButtons({
         aria-expanded={menuOpen('layers')}
         title="Layer order"
       >
-        <Layers size={14} />
+        <Layers size={14} style={tallGlyphStyle} />
       </TooltipButton>
       <Popover
         isOpen={menuOpen('layers')}
@@ -279,7 +292,7 @@ export function FrameActionButtons({
             : 'Delete frame'
         }
       >
-        <Trash2 size={14} />
+        <Trash2 size={14} style={tallGlyphStyle} />
       </TooltipButton>
     </>
   );
@@ -376,7 +389,7 @@ function ImageSettingsMenu({
             e.preventDefault(); // keep focus in the panel
           }}
         >
-          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
+          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-text-muted">
             Aspect ratio
           </div>
           {[
@@ -414,7 +427,7 @@ function ImageSettingsMenu({
             );
           })}
           <div className="my-1 border-t border-border-light" />
-          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
+          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-text-muted">
             Image fit
           </div>
           {(['fill', 'fit'] as const).map((fitMode) => (
@@ -436,7 +449,7 @@ function ImageSettingsMenu({
             </Button>
           ))}
           <div className="my-1 border-t border-border-light" />
-          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-text-muted">
+          <div className="px-3 py-1 text-[11px] uppercase tracking-wide text-text-muted">
             Rotate & mirror
           </div>
           <div className="flex items-center gap-1 px-3 pb-1.5">
@@ -468,7 +481,7 @@ function ImageSettingsMenu({
                 },
               },
               {
-                icon: <FlipHorizontal size={13} />,
+                icon: <FlipHorizontal size={13} style={tallGlyphStyle} />,
                 label: 'Mirror horizontally',
                 active: !!(frame.content as any).mirrorX,
                 action: () => {
@@ -582,7 +595,7 @@ export function FrameToolbar({
             aria-label="Edit photo — drag to reposition, scroll to zoom"
             title="Edit photo — drag to reposition, scroll to zoom"
           >
-            <Crop size={14} />
+            <Crop size={14} style={tallGlyphStyle} />
           </TooltipButton>
         </>
       )}

@@ -1915,75 +1915,6 @@ export function EditorCanvas({
       onWheel={handleWheel}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {/* Spread-level print guides — outer edges only (layflat binding).
-          Hidden while a menu is open: this SVG stacks above the pages
-          container and would draw over open dropdowns. */}
-      {showGuides && doc.bleed > 0 && !openMenu && (
-        <svg
-          className="absolute top-0 left-0 pointer-events-none z-[2]"
-          width={spreadW}
-          height={spreadH}
-          style={{
-            transform: `translate(${viewW / 2 - spreadW / 2 + effPanX}px, ${viewH / 2 - spreadH / 2 + effPanY}px)`,
-          }}
-        >
-          {/* Bleed line — outer edge of entire spread */}
-          <rect
-            x={doc.bleed * PT_TO_PX * scale}
-            y={doc.bleed * PT_TO_PX * scale}
-            width={spreadW - 2 * doc.bleed * PT_TO_PX * scale}
-            height={spreadH - 2 * doc.bleed * PT_TO_PX * scale}
-            fill="none"
-            stroke="rgba(230, 57, 70, 0.5)"
-            strokeWidth={1}
-            strokeDasharray="6 4"
-          />
-          {/* Safe zone — inside entire spread */}
-          <rect
-            x={(doc.bleed + 28.35) * PT_TO_PX * scale}
-            y={(doc.bleed + 28.35) * PT_TO_PX * scale}
-            width={spreadW - 2 * (doc.bleed + 28.35) * PT_TO_PX * scale}
-            height={spreadH - 2 * (doc.bleed + 28.35) * PT_TO_PX * scale}
-            fill="none"
-            stroke="rgba(91, 141, 239, 0.4)"
-            strokeWidth={1}
-            strokeDasharray="4 4"
-          />
-        </svg>
-      )}
-
-      {/* Spine fold guides — dashed lines inside the spine panel delimiting
-          the flat readable spine area (editor-only, nothing prints) */}
-      {showFoldGuides && (
-        <svg
-          className="absolute top-0 left-0 pointer-events-none z-[2]"
-          width={spreadW}
-          height={spreadH}
-          style={{
-            transform: `translate(${viewW / 2 - spreadW / 2 + effPanX}px, ${viewH / 2 - spreadH / 2 + effPanY}px)`,
-          }}
-        >
-          <line
-            x1={spineX + foldPx}
-            y1={0}
-            x2={spineX + foldPx}
-            y2={spreadH}
-            stroke="rgba(224, 162, 60, 0.8)"
-            strokeWidth={1}
-            strokeDasharray="5 4"
-          />
-          <line
-            x1={spineX + spineW - foldPx}
-            y1={0}
-            x2={spineX + spineW - foldPx}
-            y2={spreadH}
-            stroke="rgba(224, 162, 60, 0.8)"
-            strokeWidth={1}
-            strokeDasharray="5 4"
-          />
-        </svg>
-      )}
-
       <div
         className="absolute top-0 left-0 flex"
         style={{
@@ -1993,6 +1924,73 @@ export function EditorCanvas({
           transform: `translate(${viewW / 2 - spreadW / 2 + effPanX}px, ${viewH / 2 - spreadH / 2 + effPanY}px)`,
         }}
       >
+        {/* Spread-level print guides — outer edges only (layflat binding).
+            Rendered INSIDE the pages container at z-80: above page content
+            and frames, below all interactive chrome (selection overlay z-90,
+            handles z-95/100, pills/bubble z-130/140, toolbar z-200). As
+            siblings of the pages container they painted above its whole
+            stacking context (z-auto via transform+filter) and their dashed
+            lines crossed the floating frame toolbar and format bubble. */}
+        {showGuides && doc.bleed > 0 && !openMenu && (
+          <svg
+            className="absolute top-0 left-0 pointer-events-none z-[80]"
+            width={spreadW}
+            height={spreadH}
+          >
+            {/* Bleed line — outer edge of entire spread */}
+            <rect
+              x={doc.bleed * PT_TO_PX * scale}
+              y={doc.bleed * PT_TO_PX * scale}
+              width={spreadW - 2 * doc.bleed * PT_TO_PX * scale}
+              height={spreadH - 2 * doc.bleed * PT_TO_PX * scale}
+              fill="none"
+              stroke="rgba(230, 57, 70, 0.5)"
+              strokeWidth={1}
+              strokeDasharray="6 4"
+            />
+            {/* Safe zone — inside entire spread */}
+            <rect
+              x={(doc.bleed + 28.35) * PT_TO_PX * scale}
+              y={(doc.bleed + 28.35) * PT_TO_PX * scale}
+              width={spreadW - 2 * (doc.bleed + 28.35) * PT_TO_PX * scale}
+              height={spreadH - 2 * (doc.bleed + 28.35) * PT_TO_PX * scale}
+              fill="none"
+              stroke="rgba(91, 141, 239, 0.4)"
+              strokeWidth={1}
+              strokeDasharray="4 4"
+            />
+          </svg>
+        )}
+
+        {/* Spine fold guides — dashed lines inside the spine panel delimiting
+            the flat readable spine area (editor-only, nothing prints) */}
+        {showFoldGuides && (
+          <svg
+            className="absolute top-0 left-0 pointer-events-none z-[80]"
+            width={spreadW}
+            height={spreadH}
+          >
+            <line
+              x1={spineX + foldPx}
+              y1={0}
+              x2={spineX + foldPx}
+              y2={spreadH}
+              stroke="rgba(224, 162, 60, 0.8)"
+              strokeWidth={1}
+              strokeDasharray="5 4"
+            />
+            <line
+              x1={spineX + spineW - foldPx}
+              y1={0}
+              x2={spineX + spineW - foldPx}
+              y2={spreadH}
+              stroke="rgba(224, 162, 60, 0.8)"
+              strokeWidth={1}
+              strokeDasharray="5 4"
+            />
+          </svg>
+        )}
+
         {currentSpread.pages.map((page, pageIndex) => {
           const panelW = getPanelWidth(pageIndex);
           const panelLabel = getPanelLabel(page, pageIndex);
